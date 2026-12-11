@@ -36,8 +36,7 @@ export function sourceTitle(kind: GazeSourceKind, signal?: GazeStatus["signal"])
 
 export const WEBXR_HINT =
   "Head gaze follows where your head points, not your eyes, so keep the video in the middle of your view. " +
-  "It works inside a VR session of the WebXR plugin and, if the headset's browser reports head orientation, " +
-  "while the video plays fullscreen in the headset.";
+  "It works inside a VR session of the WebXR plugin.";
 
 // --- which signal counts --------------------------------------------------------------
 

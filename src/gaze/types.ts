@@ -5,8 +5,7 @@
 /**
  * tobii: Tobii 4C / ET5 / IS5 over WebUSB via the vendored tobiifree SDK.
  * webxr: a VR headset's HEAD gaze (where the head points, not the eyes):
- *   the viewer pose of a WebXR session published by stash-webxr, or the
- *   browser's deviceorientation while a video plays fullscreen.
+ *   the viewer pose of a WebXR session published by stash-webxr.
  * mouse: development stand-in.
  */
 export type GazeSourceKind = "tobii" | "webxr" | "mouse";
