@@ -144,7 +144,7 @@ export function createSteadyPresence(steadyMs: number = GATE_STEADY_MS): (person
 export type RowTone = "blue" | "orange" | "muted" | "red";
 
 export interface SensorRow {
-  key: "camera" | "microphone" | "vision";
+  key: "camera" | "microphone" | "vision" | "xr";
   label: string;
   value: string;
   tone: RowTone;
@@ -196,6 +196,25 @@ export function micRow(state: MicState, message?: string): SensorRow {
   const row: SensorRow = { key: "microphone", label: "Microphone", value, tone };
   if (state === "error" && message) row.hint = message;
   return row;
+}
+
+/**
+ * WebXR hand tracking (xrViewer.ts), shown while an XR session runs: with
+ * hands it replaces the webcam for action prompts; without the feature it
+ * says what's missing. undefined (no row) outside a session.
+ */
+export function xrHandsRow(state: "no-host" | "no-session" | "no-hand-tracking" | "hands"): SensorRow | undefined {
+  if (state === "hands") return { key: "xr", label: "VR hands", value: "tracking", tone: "blue" };
+  if (state === "no-hand-tracking") {
+    return {
+      key: "xr",
+      label: "VR hands",
+      value: "not tracked",
+      tone: "muted",
+      hint: "Turn on hand tracking in the headset and put the controllers down to have hand prompts checked in VR.",
+    };
+  }
+  return undefined;
 }
 
 const VISION_TEXT: Record<VisionState, [string, RowTone]> = {

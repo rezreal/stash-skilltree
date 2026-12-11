@@ -161,9 +161,17 @@ function createSwings(amp: number): Swings {
 
 // --- the per-frame tracker -------------------------------------------------------------
 
+/** wrists body-relative (wristRel's units), by hand; a missing hand is not seen */
+export type RelHands = { left?: { x: number; y: number }; right?: { x: number; y: number } };
+
 export interface StrokeTracker {
   /** one webcam frame; returns whether the viewer is stroking right now */
   push(t: number, pose: readonly NormPoint[] | undefined, aspect?: number): StrokeState;
+  /**
+   * the same from wrists already placed body-relative (WebXR hand tracking,
+   * xrBody.ts); `hint` says why neither hand is there
+   */
+  pushRel(t: number, hands: RelHands, hint?: string): StrokeState;
   /** strokes per minute over the last few seconds, undefined before two swings */
   ratePerMin(t: number): number | undefined;
   /** what keeps the camera from judging (framing), when the last frame was unknown */
@@ -185,28 +193,40 @@ export function createStrokeTracker(cal?: StrokeCalibration): StrokeTracker {
 
   const inZone = (p: { x: number; y: number }) => Math.abs(p.x - cx) <= S.zoneX && Math.abs(p.y - cy) <= S.zoneY;
 
+  function judge(t: number, placed: RelHands, framing: () => string): StrokeState {
+    let seen = false;
+    let stroking = false;
+    for (const h of hands) {
+      const p = placed[h];
+      if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+      seen = true;
+      const sw = swings.get(h)!;
+      if (!inZone(p)) continue;
+      sw.push(t, p.y);
+      // the last two swings close together, the last one recent
+      const last = sw.times[sw.times.length - 1];
+      const prev = sw.times[sw.times.length - 2];
+      if (last !== undefined && prev !== undefined && t - last <= gap && last - prev <= 2 * gap) stroking = true;
+    }
+    if (!seen) {
+      hint = framing();
+      return "unknown";
+    }
+    hint = undefined;
+    return stroking ? "in" : "out";
+  }
+
   return {
     push(t, pose, aspect = 4 / 3) {
-      let seen = false;
-      let stroking = false;
+      const placed: RelHands = {};
       for (const h of hands) {
         const p = wristRel(pose, h, aspect);
-        if (!p) continue;
-        seen = true;
-        const sw = swings.get(h)!;
-        if (!inZone(p)) continue;
-        sw.push(t, p.y);
-        // the last two swings close together, the last one recent
-        const last = sw.times[sw.times.length - 1];
-        const prev = sw.times[sw.times.length - 2];
-        if (last !== undefined && prev !== undefined && t - last <= gap && last - prev <= 2 * gap) stroking = true;
+        if (p) placed[h] = p;
       }
-      if (!seen) {
-        hint = strokeFraming(pose, aspect).hint ?? FRAMING_HINTS.hands;
-        return "unknown";
-      }
-      hint = undefined;
-      return stroking ? "in" : "out";
+      return judge(t, placed, () => strokeFraming(pose, aspect).hint ?? FRAMING_HINTS.hands);
+    },
+    pushRel(t, placed, why) {
+      return judge(t, placed, () => why ?? FRAMING_HINTS.hands);
     },
     ratePerMin(t) {
       let best: number | undefined;
@@ -257,20 +277,53 @@ export function calibrateStroke(
   resting: readonly PoseSample[],
   savedAt: string,
 ): { ok: true; calibration: StrokeCalibration } | { ok: false; problem: string } {
+  const place = (s: PoseSample): RelSample => {
+    const out: RelSample = { t: s.t };
+    for (const hand of ["left", "right"] as const) {
+      const p = wristRel(s.pose, hand, s.aspect);
+      if (p) out[hand] = p;
+    }
+    return out;
+  };
+  const last = stroking[stroking.length - 1];
+  return calibrateStrokeRel(stroking.map(place), resting.map(place), savedAt, {
+    framing: () => strokeFraming(last?.pose, last?.aspect).hint ?? FRAMING_HINTS.hands,
+    unseen: "The camera didn't see your hand at your lap often enough.",
+    frames: "Too few camera frames. Keep the camera on and try again.",
+  });
+}
+
+/** a sample with the wrists already body-relative (wristRel's units) */
+export type RelSample = { t: number } & RelHands;
+
+/**
+ * calibrateStroke over wrists already placed body-relative (the webcam's
+ * wristRel or WebXR hand tracking, xrBody.ts). `words` adapts the problems
+ * to the sensor.
+ */
+export function calibrateStrokeRel(
+  stroking: readonly RelSample[],
+  resting: readonly RelSample[],
+  savedAt: string,
+  words: { framing: () => string; unseen: string; frames: string } = {
+    framing: () => FRAMING_HINTS.hands,
+    unseen: "Your hand at your lap wasn't seen often enough.",
+    frames: "Too few frames. Try again.",
+  },
+): { ok: true; calibration: StrokeCalibration } | { ok: false; problem: string } {
   const S = STROKE;
-  if (stroking.length < 10) return { ok: false, problem: "Too few camera frames. Keep the camera on and try again." };
+  if (stroking.length < 10) return { ok: false, problem: words.frames };
   let best: { hand: "left" | "right"; pts: { t: number; x: number; y: number }[]; amp: number } | undefined;
   for (const hand of ["left", "right"] as const) {
     const pts = stroking.flatMap((s) => {
-      const p = wristRel(s.pose, hand, s.aspect);
+      const p = s[hand];
       return p ? [{ t: s.t, ...p }] : [];
     });
     const amp = spread(pts.map((p) => p.y));
     if (!best || amp > best.amp) best = { hand, pts, amp };
   }
   if (!best || best.pts.length < S.minCoverage * stroking.length) {
-    const framing = strokeFraming(stroking[stroking.length - 1]?.pose, stroking[stroking.length - 1]?.aspect);
-    return { ok: false, problem: `The camera didn't see your hand at your lap often enough. ${framing.hint ?? FRAMING_HINTS.hands}.` };
+    return { ok: false, problem: `${words.unseen} ${words.framing()}.` };
   }
   if (best.amp < S.minAmplitude) return { ok: false, problem: "No clear up-and-down movement. Stroke with longer movements, then try again." };
   const sw = createSwings(Math.max(S.minSwing, S.swingShare * best.amp));
@@ -279,7 +332,7 @@ export function calibrateStroke(
   const rateHz = span > 0 ? sw.times.length / 2 / span : 0;
   if (rateHz < S.minRateHz) return { ok: false, problem: "That was too slow to tell from resting. Stroke at your usual pace, then try again." };
   const rest = resting.flatMap((s) => {
-    const p = wristRel(s.pose, best.hand, s.aspect);
+    const p = s[best.hand];
     return p ? [p.y] : [];
   });
   if (rest.length >= 5 && spread(rest) > S.maxRestShare * best.amp) {

@@ -12,9 +12,14 @@
 // - Gaze target eyes_closed needs no region and no video analysis: it is
 //   checked by the eye tracker OR the webcam (either is enough), uses the
 //   webcam frames and raises the webcam to the action rate like an action.
+// - In a VR headset with WebXR hand tracking running (availability xrHands)
+//   action prompts are judged from the XR frames instead of the webcam;
+//   actions XR can't judge (eyes, mouth, still, kneel, stand, lie_down, the
+//   yoga poses; see xrBody.ts) are then not checkable, whatever the camera.
 
 import type { Id } from "../core/types.ts";
 import type { PersonParts } from "../perception/vision.ts";
+import { xrCanJudge } from "../prompts/xrBody.ts";
 import type { GazeTarget, PromptEvents, PromptPhase, PromptSpec } from "../prompts/types.ts";
 
 export const DEFAULT_LEAD_SEC = 1;
@@ -95,7 +100,11 @@ export interface SensorAvailability {
   camera: boolean;
   /** an eye tracker (or the mouse stand-in) is connected */
   tracker: boolean;
+  /** a WebXR session tracks hands (xrViewer.ts): action prompts use it instead of the webcam */
+  xrHands?: boolean;
 }
+
+export const NOT_IN_VR = "not checkable with VR hand tracking";
 
 
 /** Why `spec` can't be checked now, or undefined when it can. */
@@ -110,6 +119,7 @@ export function uncheckableReason(spec: PromptSpec, a: SensorAvailability): stri
       if (needsPerson(spec.target) && !a.vision) return "video analysis unavailable";
       return undefined;
     case "action":
+      if (a.xrHands) return xrCanJudge(spec.action) ? undefined : NOT_IN_VR;
       return a.camera ? undefined : "camera off";
     default:
       return "not checked here";

@@ -149,7 +149,11 @@ Watch policy = rules composed per scene from its tags:
   the hips in shoulder widths, with a per-browser stroke-camera calibration
   at /skilltree/stroke-camera (framing, 5 s stroke, 3 s rest); windows over
   10 s score poses, mouth closed, still, stroking and hands off by the share
-  of time in them), gaze targets on the person in the video (MediaPipe
+  of time in them; in a VR headset, while a WebXR session tracks hands,
+  the action prompts are judged from hand tracking and the head pose
+  instead (README "Hand tracking"), with a separate calibration recorded in
+  VR, and actions XR can't judge are not checkable), gaze targets on the
+  person in the video (MediaPipe
   pose/face/hand on the video frames mapped to screen coordinates), spend
   prompts (hold-to-confirm or voice; declining fails the clip). A missed
   prompt up to 10 s long is replayed once (the clip seeks back to it);

@@ -192,6 +192,26 @@ export interface ViewerFrame {
   handToMouth?: boolean;
   /** mean landmark motion since the previous frame, normalized units */
   motion?: number;
+  /**
+   * Evidence from WebXR hand tracking in a headset (src/prompts/xrBody.ts)
+   * instead of a webcam: the action checks read it in place of `pose`.
+   */
+  xr?: XRViewerEvidence;
+}
+
+/** Body poses the XR evidence judges (the rest are not checkable in a headset). */
+export type XRPoseAction = "arms_up" | "hands_on_head" | "hands_together";
+
+export interface XRViewerEvidence {
+  /** per-pose verdicts; a pose action missing here is not checkable from XR */
+  poses: Partial<Record<XRPoseAction, { state: "in" | "out" | "unknown"; hint?: string }>>;
+  /**
+   * the wrists body-relative like stroke.ts's wristRel (hip midpoint origin,
+   * shoulder widths, y down), by the viewer's own left / right hand
+   */
+  hands: { left?: { x: number; y: number }; right?: { x: number; y: number } };
+  /** why the hands can't be judged right now (lost tracking) */
+  hint?: string;
 }
 
 /** Recognised speech from the local recognizer. */

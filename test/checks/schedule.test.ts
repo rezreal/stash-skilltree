@@ -8,6 +8,7 @@ import {
   scheduleChecks,
   selectSpecs,
   uncheckableReason,
+  NOT_IN_VR,
   usesWebcam,
   wantsAnalysis,
 } from "../../src/checks/schedule.ts";
@@ -71,6 +72,17 @@ describe("uncheckableReason", () => {
     assert.match(uncheckableReason(eyes, { ...all, vision: false })!, /video analysis/);
     assert.equal(uncheckableReason(off, { ...all, vision: false }), undefined);
     assert.match(uncheckableReason(act, { ...all, camera: false })!, /camera/);
+  });
+  it("with VR hand tracking: actions XR judges are checkable without a camera, the rest never", () => {
+    const vr = { ...all, camera: false, xrHands: true };
+    const act = (action: PromptSpec["action"]) => spec({ check: "action", start: 0, end: 5, action });
+    for (const a of ["nod", "stroking", "hands_off", "arms_up", "hand_to_mouth"] as const) assert.equal(uncheckableReason(act(a), vr), undefined, a);
+    for (const a of ["kneel", "eyes_closed", "mouth_open", "still"] as const) {
+      assert.equal(uncheckableReason(act(a), vr), NOT_IN_VR, a);
+      // a camera doesn't make them checkable while XR judges actions
+      assert.equal(uncheckableReason(act(a), { ...vr, camera: true }), NOT_IN_VR, a);
+    }
+    assert.equal(uncheckableReason(act("kneel"), { ...all, xrHands: false }), undefined);
   });
 });
 

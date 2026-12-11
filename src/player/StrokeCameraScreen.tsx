@@ -10,6 +10,8 @@
 // device). The camera is the shared one (useViewerPresence), started by the
 // viewer's click and analysed at the action rate while the page is open;
 // frames never leave the browser.
+// Below it, the separate calibration for WebXR hand tracking in a headset
+// (XRStrokeCalibration.tsx).
 import { useViewerPresence } from "../checks/useViewerPresence.ts";
 import { VIEWER_RATE } from "../perception/viewer.ts";
 import {
@@ -25,6 +27,7 @@ import { router } from "./api.ts";
 import { PLAY_ROUTE } from "./common.tsx";
 import { loadStrokeCalibration, saveStrokeCalibration } from "./storage.ts";
 import { useTicker } from "./useTrack.ts";
+import { XRStrokeCalibration } from "./XRStrokeCalibration.tsx";
 
 const STROKE_MS = 5000;
 const REST_MS = 3000;
@@ -280,6 +283,7 @@ export function StrokeCameraScreen() {
             </div>
           </div>
         )}
+        <XRStrokeCalibration />
       </div>
     </div>
   );

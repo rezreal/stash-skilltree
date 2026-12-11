@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cameraErrorHelp, cameraRow, createSteadyPresence, gatePhase, isNoCamera, micErrorHelp, micRow, visionRow } from "../../src/checks/gate.ts";
+import { cameraErrorHelp, cameraRow, createSteadyPresence, gatePhase, isNoCamera, micErrorHelp, micRow, visionRow, xrHandsRow } from "../../src/checks/gate.ts";
 
 describe("cameraErrorHelp", () => {
   it("explains every code", () => {
@@ -84,5 +84,14 @@ describe("sensor rows", () => {
     assert.equal(visionRow("running").tone, "blue");
     assert.equal(visionRow("loading").value, "loading…");
     assert.equal(visionRow("error", "no wasm").hint, "no wasm");
+  });
+});
+
+describe("xrHandsRow", () => {
+  it("shows only while an XR session runs", () => {
+    assert.equal(xrHandsRow("no-host"), undefined);
+    assert.equal(xrHandsRow("no-session"), undefined);
+    assert.equal(xrHandsRow("hands")?.value, "tracking");
+    assert.match(xrHandsRow("no-hand-tracking")?.hint ?? "", /hand tracking/);
   });
 });
