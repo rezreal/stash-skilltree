@@ -8,6 +8,7 @@ import {
   sessionAdjuster,
   sessionAttending,
   trackScoreToReport,
+  webcamRequiredHere,
   type ScoredTrack,
 } from "../../src/session/checksWiring.ts";
 import type { AttentionReading } from "../../src/player/gazeView.ts";
@@ -57,7 +58,15 @@ describe("camera gate and presence", () => {
       assert.equal(presenceWanted({ required: true, permission, finished: true }), false);
       assert.equal(presenceWanted({ required: false, permission, finished: false }), permission === "granted");
       assert.equal(presenceWanted({ required: false, permission, finished: true }), false);
+      assert.equal(presenceWanted({ required: false, permission, finished: false, headset: true }), false);
     }
+  });
+
+  it("a VR headset never requires the webcam", () => {
+    assert.equal(webcamRequiredHere(true, false), true);
+    assert.equal(webcamRequiredHere(true, true), false);
+    assert.equal(webcamRequiredHere(false, false), false);
+    assert.equal(needsCameraGate(webcamRequiredHere(true, true), false), false);
   });
 });
 

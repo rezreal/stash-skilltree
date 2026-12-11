@@ -8,6 +8,8 @@
 //   it there is no gate: presence starts silently when the site already has
 //   camera permission (never a browser prompt mid-clip), otherwise the
 //   session runs without presence and webcam action prompts aren't checked.
+//   In a VR headset's browser there is no camera facing the viewer: no gate
+//   and no presence, whatever the setting says.
 // - Microphone: a clip with repeat prompts gets the mic gate (after the
 //   camera gate) whenever speech recognition is on; there is no way past it
 //   without the mic other than switching speech recognition off.
@@ -37,6 +39,14 @@ export type PresenceLike = { present: boolean; reason: string };
 /** The camera's permission as CameraGate's useCameraPermission sees it. */
 export type CameraPermission = "granted" | "denied" | "prompt" | "unknown";
 
+/**
+ * The webcamRequired setting as it applies here: never in a VR headset's own
+ * browser, which has no camera facing the viewer (checks/headset.ts).
+ */
+export function webcamRequiredHere(setting: boolean, headset: boolean): boolean {
+  return setting && !headset;
+}
+
 /** The camera gate stands before the session: required and not passed yet. */
 export function needsCameraGate(required: boolean, gatePassed: boolean): boolean {
   return required && !gatePassed;
@@ -60,9 +70,15 @@ export function clipNeedsMic(
  * Presence (the shared webcam) runs while the session does: always when the
  * webcam is required (the gate turned it on), otherwise only when camera
  * permission is already granted, so the browser never prompts mid-clip.
+ * Never in a VR headset (no camera faces the viewer).
  */
-export function presenceWanted(input: { required: boolean; permission: CameraPermission; finished: boolean }): boolean {
-  if (input.finished) return false;
+export function presenceWanted(input: {
+  required: boolean;
+  permission: CameraPermission;
+  finished: boolean;
+  headset?: boolean;
+}): boolean {
+  if (input.finished || input.headset) return false;
   return input.required || input.permission === "granted";
 }
 

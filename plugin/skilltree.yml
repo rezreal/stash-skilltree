@@ -204,7 +204,9 @@ settings:
       away. The pictures are analysed in the browser and never leave it; the
       camera turns off when the session ends. Off: sessions start without a
       camera too; when no camera is available, presence and webcam action
-      prompts are skipped.
+      prompts are skipped. In a VR headset's own browser (Quest, Pico,
+      Wolvic) there is no camera facing you, so sessions never ask for one
+      there.
     type: BOOLEAN
   promptsEnabled:
     displayName: Check prompts in clips

@@ -36,6 +36,7 @@
 import type { ReactNode } from "react";
 import type { SceneInput } from "../core/types.ts";
 import { CameraGate, useCameraPermission } from "../checks/CameraGate.tsx";
+import { detectVrHeadset } from "../checks/headset.ts";
 import { ChecksSensorRows } from "../checks/ChecksSensorRows.tsx";
 import { MicGate } from "../checks/MicGate.tsx";
 import { PromptBanner } from "../checks/PromptBanner.tsx";
@@ -87,6 +88,7 @@ import {
   clipNeedsMic,
   needsCameraGate,
   presenceWanted,
+  webcamRequiredHere,
   sessionAdjuster,
   sessionAttending,
   TRACK_REPORT_MS,
@@ -159,7 +161,8 @@ export function SkilltreeStashOverlay(props: { ctx: StashPlayerContext }) {
   // the camera gate: only when the webcam is required (default); playback is
   // held until a person is in view of the running camera
   const checkSettings = checksSettings(pluginSettings);
-  const webcamRequired = checkSettings.webcamRequired;
+  // a VR headset has no camera facing the viewer: no gate there
+  const webcamRequired = webcamRequiredHere(checkSettings.webcamRequired, detectVrHeadset());
   // ranked clips start fullscreen while the Watch click still counts (the gate shows in it too)
   const autoFullscreen = wantsAutoFullscreen(props.ctx, parseBool(pluginSettings.autoFullscreen, true));
   const fullscreenTried = React.useRef(false);
@@ -330,7 +333,8 @@ function SessionOverlay(props: {
   const { handle, data, test } = props;
   const rawSettings = usePluginSettings();
   const settings = checksSettings(rawSettings);
-  const required = settings.webcamRequired;
+  const headset = detectVrHeadset();
+  const required = webcamRequiredHere(settings.webcamRequired, headset);
   const permission = useCameraPermission();
 
   // the session reads these on its ticks and at the clip's end; they are
@@ -398,7 +402,7 @@ function SessionOverlay(props: {
   const getVideo = React.useCallback(() => handle.video(), [handle]);
 
   // --- checks: webcam presence + prompt checks ---
-  const viewer = useViewerPresence({ enabled: presenceWanted({ required, permission, finished }) });
+  const viewer = useViewerPresence({ enabled: presenceWanted({ required, permission, finished, headset }) });
   viewerRef.current = viewer;
   // where the gaze lands on the person: counted while the clip plays in front
   const readingRef = React.useRef(attention.reading);
