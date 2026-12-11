@@ -10,6 +10,7 @@ import { IDENTITY_CALIBRATION } from "../gaze/types.ts";
 import {
   createMouseSource,
   createTobiiSource,
+  createWebXRSource,
   parseCalibration,
   readWindowGeometry,
   serializeCalibration,
@@ -61,16 +62,9 @@ function emitSample(s: MappedSample): void {
 
 function start(kind: GazeSettings["source"]): Runtime | undefined {
   if (kind === "off") return undefined;
-  if (kind === "webxr") {
-    return {
-      source: kind,
-      status: { kind, connection: "error", message: "WebXR gaze isn't available yet." },
-      stop: () => undefined,
-    };
-  }
   let gaze: GazeSource;
   try {
-    gaze = kind === "tobii" ? createTobiiSource() : createMouseSource({});
+    gaze = kind === "tobii" ? createTobiiSource() : kind === "webxr" ? createWebXRSource() : createMouseSource({});
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { source: kind, status: { kind, connection: "error", message }, stop: () => undefined };
@@ -86,7 +80,7 @@ function start(kind: GazeSettings["source"]): Runtime | undefined {
     if (recent.length > 512) recent = recent.slice(-256);
     let mapped: MappedSample;
     try {
-      mapped = mapGazeSample(s, readWindowGeometry(), currentCalibration(), rt.status?.screen);
+      mapped = mapGazeSample(s, readWindowGeometry(), currentCalibration(), rt.status?.screen, rt.status?.space);
     } catch {
       mapped = { t: s.t, valid: false };
     }
@@ -99,8 +93,9 @@ function start(kind: GazeSettings["source"]): Runtime | undefined {
     gaze.disconnect();
   };
   // WebUSB pairing needs a click (Connect button); a tracker paired on an
-  // earlier visit is reconnected right away. The mouse needs no permission.
-  if (kind === "mouse") {
+  // earlier visit is reconnected right away. The mouse and the headset
+  // (webxr: waits for a VR session or a fullscreen video) need no permission.
+  if (kind === "mouse" || kind === "webxr") {
     void gaze.connect().catch(() => undefined);
   } else {
     void tobiiDevicePermitted().then((ok) => {

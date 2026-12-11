@@ -27,18 +27,21 @@ const gazeReading = (reason: AttentionReading["reason"], attending = false): Att
   trackerDown: false,
 });
 
-test("gazeSettings accepts off, tobii and mouse; anything else is off", () => {
+test("gazeSettings accepts off, tobii, webxr and mouse; anything else is off", () => {
   assert.deepEqual(gazeSettings({}), { source: "off" });
   assert.deepEqual(gazeSettings({ gazeSource: "tobii" }), { source: "tobii" });
   assert.deepEqual(gazeSettings({ gazeSource: " Mouse " }), { source: "mouse" });
   assert.deepEqual(gazeSettings({ gazeSource: "websocket" }), { source: "off" });
-  assert.deepEqual(gazeSettings({ gazeSource: "webxr" }), { source: "off" });
+  assert.deepEqual(gazeSettings({ gazeSource: "webxr" }), { source: "webxr" });
   assert.deepEqual(gazeSettings({ gazeSource: 3 }), { source: "off" });
 });
 
 test("sourceTitle names the source", () => {
   assert.equal(sourceTitle("tobii"), "Eye tracker (Tobii)");
   assert.equal(sourceTitle("mouse"), "Mouse as gaze (testing)");
+  assert.equal(sourceTitle("webxr"), "Head gaze (VR headset)");
+  assert.equal(sourceTitle("webxr", "head"), "Head gaze (VR headset)");
+  assert.equal(sourceTitle("webxr", "eyes"), "Eye tracker (VR headset)");
 });
 
 test("chooseAttention: gaze decides while connected, the fallback otherwise", () => {
@@ -132,6 +135,7 @@ test("sensor rows: connection, rate, presence, last verdict", () => {
   assert.equal(presenceText({ present: true, tracking: true }), "present");
   assert.equal(presenceText({ present: false }), "no one in front");
   assert.equal(presenceText({ present: true, tracking: false }), "eyes not found");
+  assert.equal(presenceText({ present: true, tracking: false, signal: "head" }), "not facing the screen");
   assert.equal(presenceText({}), "—");
 
   const status: GazeStatus = { kind: "tobii", connection: "connected", present: true, tracking: true, rate: 89.7 };
@@ -170,4 +174,14 @@ test("with gaze, a hidden or unfocused window doesn't count unless fullscreen", 
   assert.match(graceText(behind), /background/);
   assert.equal(chooseAttention({ ...base, page: { visible: false, focused: true, fullscreen: true } }).attending, false, "hidden tab");
   assert.equal(chooseAttention({ ...base, page: { visible: true, focused: false, fullscreen: true } }).attending, true, "fullscreen");
+});
+
+test("gazeChipView names webxr head gaze and explains it while waiting for a VR session", () => {
+  const settings = { source: "webxr" as const };
+  const waiting = gazeChipView(settings, { kind: "webxr", connection: "disconnected", signal: "head", message: "No VR session." }, false);
+  assert.equal(waiting.label, "Head gaze disconnected");
+  assert.equal(waiting.canConnect, false);
+  assert.match(waiting.hint!, /^No VR session\. Head gaze follows where your head points/);
+  const on = gazeChipView(settings, { kind: "webxr", connection: "connected", signal: "head" }, true);
+  assert.equal(on.label, "Head gaze connected");
 });

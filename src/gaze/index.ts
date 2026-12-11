@@ -5,3 +5,5 @@ export * from "./calibration.ts";
 export * from "./attention.ts";
 export * from "./mouse.ts";
 export * from "./tobii.ts";
+export * from "./xrMath.ts";
+export * from "./webxr.ts";

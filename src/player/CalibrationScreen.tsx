@@ -383,7 +383,7 @@ function SourceLine() {
   return (
     <div className="stp-col stp-gap-sm">
       <div className="stp-row">
-        <span>{sourceTitle(status.kind)}</span>
+        <span>{sourceTitle(status.kind, status.signal)}</span>
         <span className={`stp-tone-${chip.tone}`}>{connected ? "connected" : status.connection}</span>
       </div>
       {!connected && chip.hint && <p className="stp-small stp-muted stp-lh">{chip.hint}</p>}
