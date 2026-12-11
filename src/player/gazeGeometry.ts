@@ -2,7 +2,7 @@
 // targets -> the tracker's normalized screen coordinates for the device
 // calibration. Pure: the window geometry is read by the caller
 // (readWindowGeometry from src/gaze) at sample time and passed in.
-import type { Calibration, GazeSample, ScreenRect, ViewportPoint, WindowGeometry } from "../gaze/types.ts";
+import type { Calibration, GazeSample, GazeStatus, ScreenRect, ViewportPoint, WindowGeometry } from "../gaze/types.ts";
 import { applyCalibration, screenToViewport, viewportToScreen } from "../gaze/index.ts";
 
 /** One gaze sample mapped to the viewport. */
@@ -16,15 +16,19 @@ export interface MappedSample {
   point?: ViewportPoint;
 }
 
-/** Invalid or non-finite samples carry no point. */
+/**
+ * Invalid or non-finite samples carry no point. space "viewport" (webxr):
+ * the sample already is a viewport point, only the calibration applies.
+ */
 export function mapGazeSample(
   sample: GazeSample,
   geo: WindowGeometry,
   calibration: Calibration,
   screen?: ScreenRect,
+  space: GazeStatus["space"] = "screen",
 ): MappedSample {
   if (!sample.valid || !Number.isFinite(sample.x) || !Number.isFinite(sample.y)) return { t: sample.t, valid: false };
-  const raw = screenToViewport(sample, geo, screen);
+  const raw = space === "viewport" ? { x: sample.x, y: sample.y } : screenToViewport(sample, geo, screen);
   if (!Number.isFinite(raw.x) || !Number.isFinite(raw.y)) return { t: sample.t, valid: false };
   return { t: sample.t, valid: true, raw, point: applyCalibration(raw, calibration) };
 }

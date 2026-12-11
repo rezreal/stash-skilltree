@@ -4,7 +4,9 @@
 
 /**
  * tobii: Tobii 4C / ET5 / IS5 over WebUSB via the vendored tobiifree SDK.
- * webxr: a WebXR session's gaze, when the browser and headset provide it.
+ * webxr: a VR headset's HEAD gaze (where the head points, not the eyes):
+ *   the viewer pose of a WebXR session published by stash-webxr, or the
+ *   browser's deviceorientation while a video plays fullscreen.
  * mouse: development stand-in.
  */
 export type GazeSourceKind = "tobii" | "webxr" | "mouse";
@@ -44,6 +46,18 @@ export interface GazeStatus {
   device?: string;
   /** physical size of the tracked display in mm, when the tracker reports it */
   displayMm?: { width: number; height: number };
+  /**
+   * what the gaze follows: the eyes (tobii, mouse) or only the head (webxr
+   * head gaze, coarser). undefined = eyes.
+   */
+  signal?: "eyes" | "head";
+  /**
+   * coordinate space of the samples: "screen" (default) = the tracked
+   * monitor's device px, mapped through the window geometry; "viewport" =
+   * already viewport CSS px (webxr: the virtual screen shows the viewport),
+   * so only the calibration is applied.
+   */
+  space?: "screen" | "viewport";
 }
 
 export interface GazeSource {

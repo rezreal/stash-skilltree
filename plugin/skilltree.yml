@@ -36,8 +36,11 @@ settings:
     description: >-
       Where gaze comes from for the attention check: off (default; attention
       is judged from window focus and activity), tobii (Tobii 4C / ET5 over
-      WebUSB in Chrome or Edge; on Windows stop the Tobii services first) or
-      mouse (the pointer stands in for gaze, for testing). Calibrate at
+      WebUSB in Chrome or Edge; on Windows stop the Tobii services first),
+      webxr (head gaze in a VR headset such as a Pico: where your head
+      points, not your eyes; needs a VR session from the stash-webxr plugin,
+      or a fullscreen video if the headset browser reports head orientation)
+      or mouse (the pointer stands in for gaze, for testing). Calibrate at
       /skilltree/calibrate.
     type: STRING
   eyesClosedDim:

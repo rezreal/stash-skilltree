@@ -12,9 +12,9 @@ import type {
 
 // --- settings ---------------------------------------------------------------------
 
-const SOURCES: GazeSettings["source"][] = ["off", "tobii", "mouse"];
+const SOURCES: GazeSettings["source"][] = ["off", "tobii", "webxr", "mouse"];
 
-/** plugin setting gazeSource: off (default) | tobii | mouse; anything else is off */
+/** plugin setting gazeSource: off (default) | tobii | webxr | mouse; anything else is off */
 export function gazeSettings(raw: Record<string, unknown>): GazeSettings {
   const v = typeof raw.gazeSource === "string" ? raw.gazeSource.trim().toLowerCase() : "";
   const source = SOURCES.find((s) => s === v) ?? "off";
@@ -23,14 +23,21 @@ export function gazeSettings(raw: Record<string, unknown>): GazeSettings {
 
 const KIND_LABEL: Record<GazeSourceKind, string> = {
   tobii: "Tobii",
-  webxr: "WebXR",
+  webxr: "VR headset",
   mouse: "Mouse",
 };
 
-/** "Eye tracker (Tobii)" */
-export function sourceTitle(kind: GazeSourceKind): string {
-  return kind === "mouse" ? "Mouse as gaze (testing)" : `Eye tracker (${KIND_LABEL[kind]})`;
+/** "Eye tracker (Tobii)"; webxr follows the head, not the eyes, and says so */
+export function sourceTitle(kind: GazeSourceKind, signal?: GazeStatus["signal"]): string {
+  if (kind === "mouse") return "Mouse as gaze (testing)";
+  if (kind === "webxr" && signal !== "eyes") return `Head gaze (${KIND_LABEL[kind]})`;
+  return `Eye tracker (${KIND_LABEL[kind]})`;
 }
+
+export const WEBXR_HINT =
+  "Head gaze follows where your head points, not your eyes, so keep the video in the middle of your view. " +
+  "It works inside a VR session of the WebXR plugin and, if the headset's browser reports head orientation, " +
+  "while the video plays fullscreen in the headset.";
 
 // --- which signal counts --------------------------------------------------------------
 
@@ -166,7 +173,7 @@ function notConnectedHint(kind: GazeSourceKind, message: string | undefined): st
       ? TOBII_HINT
       : kind === "mouse"
         ? "The mouse stands in for gaze, for testing. Press Connect."
-        : "This source isn't available yet. Choose another one in the plugin settings.";
+        : WEBXR_HINT;
   return message ? `${message} ${base}` : base;
 }
 
@@ -175,7 +182,7 @@ export function gazeChipView(settings: GazeSettings, status: GazeStatus | undefi
   if (settings.source === "off" || status === undefined) {
     return { label: "Eye tracker off", tone: "muted", action: "hint", canConnect: false, hint: OFF_HINT };
   }
-  const name = status.kind === "mouse" ? "Mouse gaze" : "Eye tracker";
+  const name = status.kind === "mouse" ? "Mouse gaze" : status.kind === "webxr" && status.signal !== "eyes" ? "Head gaze" : "Eye tracker";
   switch (status.connection) {
     case "connected":
       return {
@@ -236,9 +243,9 @@ export function rateText(rate: number | undefined): string {
   return rate !== undefined && Number.isFinite(rate) ? `${Math.round(rate)} Hz` : "—";
 }
 
-export function presenceText(status: Pick<GazeStatus, "present" | "tracking">): string {
+export function presenceText(status: Pick<GazeStatus, "present" | "tracking" | "signal">): string {
   if (status.present === false) return "no one in front";
-  if (status.tracking === false) return "eyes not found";
+  if (status.tracking === false) return status.signal === "head" ? "not facing the screen" : "eyes not found";
   if (status.present === true) return "present";
   return "—";
 }
@@ -247,7 +254,7 @@ export function presenceText(status: Pick<GazeStatus, "present" | "tracking">): 
 export function gazeSensorView(status: GazeStatus, reading: AttentionReading, rate?: number): GazeSensorView {
   const connected = status.connection === "connected";
   return {
-    title: sourceTitle(status.kind),
+    title: sourceTitle(status.kind, status.signal),
     connection: status.message && !connected ? `${CONNECTION_TEXT[status.connection]} · ${status.message}` : CONNECTION_TEXT[status.connection],
     connectionTone: connected ? "blue" : status.connection === "error" ? "red" : status.connection === "connecting" ? "muted" : "orange",
     rate: connected ? rateText(rate ?? status.rate) : "—",
