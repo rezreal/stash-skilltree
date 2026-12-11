@@ -53,13 +53,37 @@ export interface XRFrameLike {
   getPose?(space: unknown, refSpace: unknown): XRPoseLike | null | undefined;
 }
 
+/** A rectangle in px, top-left origin. */
+export interface PxRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /** The virtual screen: its plane in refSpace, plus which viewport it shows. */
 export interface StashXRScreen extends XRScreenPlane {
   /**
-   * the page area the screen shows, CSS px; default the whole viewport
-   * (window.innerWidth × innerHeight)
+   * px of what the screen shows, top-left = (0,0); default the whole page
+   * viewport (window.innerWidth × innerHeight)
    */
   viewport?: { width: number; height: number };
+  /** what the screen shows; absent = "console" (stash-webxr's own UI) */
+  content?: "console" | "video";
+  /**
+   * content "video": the rectangle of the video FRAME (source px) that
+   * viewport shows (SBS: the left eye's half; 180/360: the crop ahead)
+   */
+  frameRect?: PxRect;
+}
+
+/** A HUD canvas shown in the XR scene (stashXR.hud). */
+export interface StashXRHud {
+  /** the canvas changed: upload it again */
+  update(): void;
+  /** trigger / pinch on the HUD, canvas px; returns unsubscribe */
+  onSelect(cb: (x: number, y: number) => void): () => void;
+  remove(): void;
 }
 
 /**
@@ -80,6 +104,58 @@ export interface StashXRHost {
    * browser exposes one, else null/absent -> head gaze
    */
   eyeGaze?(frame: XRFrameLike, refSpace: unknown): XRPoseLike | null;
+  /** request an immersive session (inside a user gesture); false when refused */
+  enter?(opts?: { mode?: "vr" | "ar" }): Promise<boolean>;
+  /** which immersive modes the browser offers */
+  supports?(): Promise<{ vr: boolean; ar: boolean }>;
+  /**
+   * focus mode: show this page's video alone (VR: dark void, AR: passthrough),
+   * no controls of stash-webxr's own; `video` is read per frame. Returns release.
+   */
+  focusVideo?(opts: { video: () => HTMLVideoElement | null; sceneId: string }): () => void;
+  /** a canvas of another plugin's UI, shown under the video screen */
+  hud?(canvas: HTMLCanvasElement, opts?: { placement?: "below"; widthM?: number }): StashXRHud;
+}
+
+/** The page video the XR screen shows in focus mode: its box and frame size. */
+export interface PageVideoBox {
+  /** the element's box, viewport CSS px (getBoundingClientRect) */
+  rect: { left: number; top: number; width: number; height: number };
+  videoWidth: number;
+  videoHeight: number;
+}
+
+let pageVideo: (() => PageVideoBox | undefined) | undefined;
+
+/**
+ * Registers the page video that stashXR.focusVideo shows (the Skilltree
+ * session does, while it runs in XR): gaze on the XR video screen is then
+ * mapped onto that element's box, so attention and region checks use the
+ * same viewport rects as on the desktop. null clears it.
+ */
+export function setXRPageVideo(get: (() => PageVideoBox | undefined) | null): void {
+  pageVideo = get ?? undefined;
+}
+
+/**
+ * A point on the XR screen (viewport px) -> viewport CSS px on the page
+ * video's box (object-fit: contain), through the frame rect the screen shows.
+ * undefined when the box or the frame size is unknown.
+ */
+export function screenToPageVideo(
+  p: { x: number; y: number },
+  viewport: { width: number; height: number },
+  frameRect: PxRect,
+  box: PageVideoBox,
+): { x: number; y: number } | undefined {
+  const { rect, videoWidth: vw, videoHeight: vh } = box;
+  if (!(vw > 0 && vh > 0 && rect.width > 0 && rect.height > 0 && viewport.width > 0 && viewport.height > 0)) return undefined;
+  const s = Math.min(rect.width / vw, rect.height / vh);
+  const ox = rect.left + (rect.width - vw * s) / 2;
+  const oy = rect.top + (rect.height - vh * s) / 2;
+  const fx = frameRect.x + (p.x * frameRect.width) / viewport.width;
+  const fy = frameRect.y + (p.y * frameRect.height) / viewport.height;
+  return { x: ox + fx * s, y: oy + fy * s };
 }
 
 export type WebXRRayMode = "head" | "controller";
@@ -91,6 +167,8 @@ export interface WebXRSourceOptions {
   window?: EventTargetLike;
   /** viewport size CSS px, default window.innerWidth × innerHeight */
   viewport?: () => { width: number; height: number };
+  /** the page video focus mode shows, default the one set with setXRPageVideo */
+  pageVideo?: () => PageVideoBox | undefined;
   now?: () => number;
   timers?: Timers;
   /** head (default) or the primary controller's ray (head when no controller pose) */
@@ -136,6 +214,7 @@ export function createWebXRSource(opts: WebXRSourceOptions = {}): GazeSource {
   const now = opts.now ?? defaultNow;
   const timers = opts.timers ?? GLOBAL_TIMERS;
   const viewport = opts.viewport ?? defaultViewport;
+  const getPageVideo = opts.pageVideo ?? (() => pageVideo?.());
   const rayMode = opts.rayMode ?? "head";
   const maxOffscreen = opts.maxOffscreen ?? 1;
   const pollMs = opts.pollMs ?? 500;
@@ -199,10 +278,19 @@ export function createWebXRSource(opts: WebXRSourceOptions = {}): GazeSource {
     }
   }
 
-  function emitSample(u: number | undefined, v: number | undefined, size: { width: number; height: number }): void {
+  /** u/v on the XR screen; `map` turns its px into page viewport px (focus mode) */
+  function emitSample(
+    u: number | undefined,
+    v: number | undefined,
+    size: { width: number; height: number },
+    map?: (p: { x: number; y: number }) => { x: number; y: number } | undefined,
+  ): void {
     const t = now();
-    lastScreen = { x: 0, y: 0, width: size.width, height: size.height };
-    const ok =
+    // mapped onto the page: the samples are in the page's viewport
+    const space = map ? viewport() : size;
+    lastScreen = { x: 0, y: 0, width: space.width, height: space.height };
+    let point: { x: number; y: number } | undefined;
+    if (
       u !== undefined &&
       v !== undefined &&
       Number.isFinite(u) &&
@@ -212,17 +300,31 @@ export function createWebXRSource(opts: WebXRSourceOptions = {}): GazeSource {
       u >= -maxOffscreen &&
       u <= 1 + maxOffscreen &&
       v >= -maxOffscreen &&
-      v <= 1 + maxOffscreen;
-    tracking = ok;
+      v <= 1 + maxOffscreen
+    ) {
+      const p = { x: u * size.width, y: v * size.height };
+      point = map ? map(p) : p;
+      if (point && !(Number.isFinite(point.x) && Number.isFinite(point.y))) point = undefined;
+    }
+    tracking = point !== undefined;
     rate.add(t);
-    samples.emit(ok ? { t, x: u! * size.width, y: v! * size.height, valid: true } : { t, x: Number.NaN, y: Number.NaN, valid: false });
+    samples.emit(point ? { t, x: point.x, y: point.y, valid: true } : { t, x: Number.NaN, y: Number.NaN, valid: false });
     maybeEmitStatus();
   }
 
   const onXRFrame = (frame: XRFrameLike, refSpace: unknown): void => {
     if (!on || !host) return;
     const screen = host.screen();
-    const size = screen?.viewport ?? viewport();
+    let size = screen?.viewport ?? viewport();
+    let map: ((p: { x: number; y: number }) => { x: number; y: number } | undefined) | undefined;
+    // focus mode: the screen shows the page's video -> map onto that element
+    const box = screen?.content === "video" ? getPageVideo() : undefined;
+    if (box && screen?.viewport) {
+      const vp = screen.viewport;
+      const frame = screen.frameRect ?? { x: 0, y: 0, width: box.videoWidth, height: box.videoHeight };
+      map = (p) => screenToPageVideo(p, vp, frame, box);
+      size = vp;
+    }
     let pose: XRPoseLike | null | undefined;
     let fromEyes = false;
     try {
@@ -239,8 +341,8 @@ export function createWebXRSource(opts: WebXRSourceOptions = {}): GazeSource {
       return;
     }
     const hit = intersectScreen(poseRay(pose.transform.position, pose.transform.orientation), screen);
-    if (!hit.hit) emitSample(undefined, undefined, size);
-    else emitSample(hit.u, hit.v, size);
+    if (!hit.hit) emitSample(undefined, undefined, size, map);
+    else emitSample(hit.u, hit.v, size, map);
   };
 
   function attachHost(h: StashXRHost): void {

@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { createWebXRSource } from "../../src/gaze/webxr.ts";
-import type { StashXRHost, StashXRScreen, XRFrameLike, XRPoseLike, XRSessionLike } from "../../src/gaze/webxr.ts";
+import { createWebXRSource, screenToPageVideo } from "../../src/gaze/webxr.ts";
+import type { PageVideoBox, StashXRHost, StashXRScreen, XRFrameLike, XRPoseLike, XRSessionLike } from "../../src/gaze/webxr.ts";
 import { mapGazeSample } from "../../src/player/gazeGeometry.ts";
 import { IDENTITY_CALIBRATION } from "../../src/gaze/types.ts";
 import type { GazeSample, GazeStatus, WindowGeometry } from "../../src/gaze/types.ts";
@@ -65,7 +65,7 @@ class FakeHost implements StashXRHost {
   }
 }
 
-function setup(opts: { host?: FakeHost | undefined; rayMode?: "head" | "controller" } = {}) {
+function setup(opts: { host?: FakeHost | undefined; rayMode?: "head" | "controller"; pageVideo?: () => PageVideoBox | undefined } = {}) {
   const clock = new FakeClock();
   const win = new FakeTarget();
   let host = "host" in opts ? opts.host : new FakeHost();
@@ -76,6 +76,7 @@ function setup(opts: { host?: FakeHost | undefined; rayMode?: "head" | "controll
     now: clock.now,
     timers: clock,
     rayMode: opts.rayMode,
+    ...(opts.pageVideo ? { pageVideo: opts.pageVideo } : {}),
   });
   const samples: GazeSample[] = [];
   const statuses: GazeStatus[] = [];
@@ -265,5 +266,60 @@ describe("createWebXRSource: WebXR head gaze", () => {
     t.host!.frame(pose(yawQuat(0)));
     assert.equal(t.samples.length, n);
     assert.equal(t.src.status().connection, "disconnected");
+  });
+});
+
+describe("focus mode: gaze on the XR video mapped onto the page video", () => {
+  // the page video: 1280 x 540 box showing a 3840 x 1080 SBS frame (contain: 1280 x 360, 90 px bars)
+  const BOX: PageVideoBox = { rect: { left: 100, top: 50, width: 1280, height: 540 }, videoWidth: 3840, videoHeight: 1080 };
+  const LEFT_EYE = { x: 0, y: 0, width: 1920, height: 1080 };
+
+  it("screenToPageVideo: contain fit and the frame rect", () => {
+    const vp = { width: 1920, height: 1080 };
+    const centre = screenToPageVideo({ x: 960, y: 540 }, vp, LEFT_EYE, BOX)!;
+    // left-eye centre = frame (960, 540) -> scale 1/3 -> (320, 180) + box offset (100, 50 + 90)
+    close(centre.x, 420);
+    close(centre.y, 320);
+    const corner = screenToPageVideo({ x: 0, y: 0 }, vp, LEFT_EYE, BOX)!;
+    close(corner.x, 100);
+    close(corner.y, 140);
+    // a 180 crop: a half-size viewport of a frame region
+    const crop = screenToPageVideo({ x: 720, y: 720 }, { width: 1440, height: 1440 }, { x: 2160, y: 720, width: 1440, height: 1440 }, {
+      rect: { left: 0, top: 0, width: 5760, height: 2880 }, videoWidth: 5760, videoHeight: 2880,
+    })!;
+    close(crop.x, 2880);
+    close(crop.y, 1440);
+    assert.equal(screenToPageVideo({ x: 1, y: 1 }, vp, LEFT_EYE, { ...BOX, videoWidth: 0 }), undefined);
+    assert.equal(screenToPageVideo({ x: 1, y: 1 }, vp, LEFT_EYE, { ...BOX, rect: { ...BOX.rect, width: 0 } }), undefined);
+  });
+
+  it("samples land on the page video's box, in the page's viewport space", async () => {
+    let box: PageVideoBox | undefined = BOX;
+    const t = setup({ pageVideo: () => box });
+    t.host!.screenValue = { ...SCREEN, content: "video", viewport: { width: 1920, height: 1080 }, frameRect: LEFT_EYE };
+    await t.src.connect();
+    t.host!.start();
+    t.host!.frame(pose(yawQuat(0)));
+    const s = t.samples.at(-1)!;
+    assert.equal(s.valid, true);
+    close(s.x, 420);
+    close(s.y, 320);
+    assert.deepEqual(t.src.status().screen, { x: 0, y: 0, width: 1280, height: 720 });
+    // no page video (stash-webxr's own library playback): screen px as before
+    box = undefined;
+    t.host!.frame(pose(yawQuat(0)));
+    close(t.samples.at(-1)!.x, 960);
+  });
+
+  it("without frameRect the whole frame is assumed; the console is never mapped", async () => {
+    const t = setup({ pageVideo: () => BOX });
+    t.host!.screenValue = { ...SCREEN, content: "video", viewport: { width: 3840, height: 1080 } };
+    await t.src.connect();
+    t.host!.start();
+    t.host!.frame(pose(yawQuat(0)));
+    close(t.samples.at(-1)!.x, 740); // frame centre 1920 / 3 + 100
+    t.host!.screenValue = { ...SCREEN, viewport: { width: 2048, height: 1152 } };
+    t.host!.frame(pose(yawQuat(0)));
+    close(t.samples.at(-1)!.x, 1024);
   });
 });

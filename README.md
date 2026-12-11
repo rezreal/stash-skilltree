@@ -151,6 +151,53 @@ Requirements:
   and `onFrame` on `window.stashXR` as above. Nothing else in the contract
   has to change.
 
+### Watching in VR and AR
+
+In a headset, a Skilltree clip can be watched inside stash-webxr's session.
+**VR** shows only the video in a dark void, with no shelves, hall or console.
+**AR** shows the video in your room through passthrough. The session keeps
+running on stash's scene page as on the desktop: its locks, checks and writes
+stay on stash's own `<video>`. stash-webxr only shows that element (focus
+mode), plus Skilltree's HUD under it.
+
+- **Starting:** pick the clip in Skilltree's choice screen in the headset's
+  browser and press Watch. Finish any mic gate there, then press **Watch in
+  VR** or **Watch in AR** in the session's top bar. Auto-fullscreen is
+  skipped in a headset when stash-webxr can host the clip.
+- **The HUD** (`src/xr/hud.ts`, `src/xr/hudModel.ts`) is a canvas showing
+  the state, stashcoins, the score, the active prompts, the pause, grace and
+  spend alerts and the clip's end. Its buttons are Stop, Send / Decline (spend
+  prompts) and Try again. A mail draft can only be written on the page.
+- **Gaze:** head gaze on the XR video screen is mapped through `frameRect`
+  onto the page video's box, so attention and gaze-region checks use the same
+  rectangles as on the desktop.
+
+Contract additions, all optional and feature-detected; `version` stays 1:
+
+```ts
+interface StashXRScreen {
+  // ...as above...
+  content?: "console" | "video",   // absent = "console"
+  // content "video": the rectangle of the video FRAME (source px) the viewport shows:
+  // flat mono = the whole frame, SBS = the left eye's half, OU = the top half,
+  // 180/360 stand-in = the crop ahead. Default: the whole frame.
+  frameRect?: { x: number; y: number; width: number; height: number },
+}
+window.stashXR = {
+  // ...as above...
+  enter?(opts?: { mode?: "vr" | "ar" }): Promise<boolean>,  // from a click on the page
+  supports?(): Promise<{ vr: boolean; ar: boolean }>,
+  // focus mode: show this page's video alone (VR dark, AR passthrough), no
+  // controls of its own; video() is read per frame (stash swaps elements). Returns release.
+  focusVideo?(opts: { video: () => HTMLVideoElement | null; sceneId: string }): () => void,
+  // a canvas quad under the video screen; texture re-uploaded after update();
+  // trigger / pinch on it -> onSelect(x, y) in canvas px
+  hud?(canvas: HTMLCanvasElement, opts?: { placement?: "below"; widthM?: number }): {
+    update(): void; onSelect(cb: (x: number, y: number) => void): () => void; remove(): void;
+  },
+};
+```
+
 ## Deriving prompt markers from captions
 
 `tools/extract_markers.py` reads each scene's captions from stash, asks a
