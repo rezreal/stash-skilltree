@@ -65,19 +65,14 @@ class FakeHost implements StashXRHost {
   }
 }
 
-function setup(opts: { host?: FakeHost | undefined; fullscreen?: boolean; rayMode?: "head" | "controller" } = {}) {
+function setup(opts: { host?: FakeHost | undefined; rayMode?: "head" | "controller" } = {}) {
   const clock = new FakeClock();
   const win = new FakeTarget();
-  const doc = new FakeTarget();
   let host = "host" in opts ? opts.host : new FakeHost();
-  let fullscreen = opts.fullscreen ?? false;
   const src = createWebXRSource({
     host: () => host,
     window: win,
-    document: doc,
-    isFullscreen: () => fullscreen,
     viewport: () => ({ width: 1280, height: 720 }),
-    screenAngle: () => 0,
     now: clock.now,
     timers: clock,
     rayMode: opts.rayMode,
@@ -89,7 +84,6 @@ function setup(opts: { host?: FakeHost | undefined; fullscreen?: boolean; rayMod
   return {
     clock,
     win,
-    doc,
     src,
     samples,
     statuses,
@@ -99,9 +93,6 @@ function setup(opts: { host?: FakeHost | undefined; fullscreen?: boolean; rayMod
     setHost(h: FakeHost | undefined) {
       host = h;
     },
-    setFullscreen(v: boolean) {
-      fullscreen = v;
-    },
   };
 }
 
@@ -110,11 +101,9 @@ describe("createWebXRSource: WebXR head gaze", () => {
     const t = setup();
     await t.src.connect();
     assert.equal(t.src.status().connection, "disconnected");
-    assert.equal(t.src.mode(), "none");
     assert.match(t.src.status().message!, /No VR session/);
     t.host!.start();
     assert.equal(t.src.status().connection, "connected");
-    assert.equal(t.src.mode(), "xr");
     assert.equal(t.statuses.at(-1)!.connection, "connected");
   });
 
@@ -270,92 +259,11 @@ describe("createWebXRSource: WebXR head gaze", () => {
     t.src.disconnect();
     assert.equal(t.host!.frameCbs.size, 0);
     assert.equal(t.host!.sessionCbs.size, 0);
-    assert.equal(t.win.count() + t.doc.count(), 0);
+    assert.equal(t.win.count(), 0);
     assert.equal(t.clock.pending, 0);
     const n = t.samples.length;
     t.host!.frame(pose(yawQuat(0)));
     assert.equal(t.samples.length, n);
     assert.equal(t.src.status().connection, "disconnected");
-  });
-});
-
-describe("createWebXRSource: deviceorientation fallback (fullscreen video)", () => {
-  const upright = (alpha: number, beta = 90) => ({ alpha, beta, gamma: 0 });
-
-  it("not fullscreen: orientation events give no gaze", async () => {
-    const t = setup({ host: undefined });
-    await t.src.connect();
-    t.win.dispatch("deviceorientation", upright(0));
-    assert.equal(t.samples.length, 0);
-    assert.equal(t.src.status().connection, "disconnected");
-  });
-
-  it("fullscreen: the first reading is the centre, turning moves the gaze", async () => {
-    const t = setup({ host: undefined, fullscreen: true });
-    await t.src.connect();
-    t.win.dispatch("deviceorientation", upright(100));
-    assert.equal(t.src.mode(), "orientation");
-    const st = t.src.status();
-    assert.equal(st.connection, "connected");
-    assert.equal(st.signal, "head");
-    assert.equal(st.space, "viewport");
-    assert.match(st.message!, /device orientation/);
-    close(t.samples.at(-1)!.x, 640);
-    close(t.samples.at(-1)!.y, 360);
-    // turn right by 45° (alpha decreases): the right edge of a 90° screen
-    t.win.dispatch("deviceorientation", upright(55));
-    close(t.samples.at(-1)!.x, 1280);
-    close(t.samples.at(-1)!.y, 360);
-    // look up
-    t.win.dispatch("deviceorientation", upright(100, 100));
-    assert.ok(t.samples.at(-1)!.y < 360);
-  });
-
-  it("re-centres on fullscreenchange and on recenter()", async () => {
-    const t = setup({ host: undefined, fullscreen: true });
-    await t.src.connect();
-    t.win.dispatch("deviceorientation", upright(0));
-    t.win.dispatch("deviceorientation", upright(-20));
-    assert.ok(t.samples.at(-1)!.x > 640);
-    t.doc.dispatch("fullscreenchange");
-    t.win.dispatch("deviceorientation", upright(-20));
-    close(t.samples.at(-1)!.x, 640);
-    t.win.dispatch("deviceorientation", upright(10));
-    t.src.recenter();
-    t.win.dispatch("deviceorientation", upright(10));
-    close(t.samples.at(-1)!.x, 640);
-  });
-
-  it("null readings (no sensor) are ignored; stale readings drop the path", async () => {
-    const t = setup({ host: undefined, fullscreen: true });
-    await t.src.connect();
-    t.win.dispatch("deviceorientation", { alpha: null, beta: null, gamma: null });
-    assert.equal(t.samples.length, 0);
-    assert.equal(t.src.mode(), "none");
-    t.win.dispatch("deviceorientation", upright(0));
-    assert.equal(t.src.mode(), "orientation");
-    t.clock.advance(1100);
-    assert.equal(t.src.mode(), "none");
-    t.clock.advance(500); // the next re-check reports it
-    assert.equal(t.statuses.at(-1)!.connection, "disconnected");
-  });
-
-  it("leaving fullscreen drops the path", async () => {
-    const t = setup({ host: undefined, fullscreen: true });
-    await t.src.connect();
-    t.win.dispatch("deviceorientation", upright(0));
-    t.setFullscreen(false);
-    t.doc.dispatch("fullscreenchange");
-    assert.equal(t.src.status().connection, "disconnected");
-  });
-
-  it("an XR session takes precedence over orientation", async () => {
-    const t = setup({ fullscreen: true });
-    await t.src.connect();
-    t.host!.start();
-    const n = t.samples.length;
-    t.win.dispatch("deviceorientation", upright(0));
-    assert.equal(t.samples.length, n);
-    assert.equal(t.src.mode(), "xr");
   });
 });

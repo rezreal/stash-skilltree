@@ -94,7 +94,7 @@ function start(kind: GazeSettings["source"]): Runtime | undefined {
   };
   // WebUSB pairing needs a click (Connect button); a tracker paired on an
   // earlier visit is reconnected right away. The mouse and the headset
-  // (webxr: waits for a VR session or a fullscreen video) need no permission.
+  // (webxr: waits for a VR session) need no permission.
   if (kind === "mouse" || kind === "webxr") {
     void gaze.connect().catch(() => undefined);
   } else {
