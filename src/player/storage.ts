@@ -8,6 +8,7 @@ const SHOW_GAZE_KEY = "skilltree.play.showGaze";
 const TEST_MODE_KEY = "skilltree.play.testMode";
 const SHOW_CAMERA_KEY = "skilltree.play.showCamera";
 export const STROKE_CALIBRATION_KEY = "skilltree.strokeCalibration";
+export const XR_STROKE_CALIBRATION_KEY = "skilltree.xrStrokeCalibration";
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -132,6 +133,27 @@ export function saveStrokeCalibration(cal: StrokeCalibration | undefined, store:
     if (!store) return false;
     if (cal) store.setItem(STROKE_CALIBRATION_KEY, JSON.stringify(cal));
     else store.removeItem(STROKE_CALIBRATION_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** the stroke calibration for WebXR hand tracking in this browser (a headset's own) */
+export function loadXRStrokeCalibration(store: StorageLike | undefined = storage()): StrokeCalibration | undefined {
+  try {
+    return parseStrokeCalibration(store?.getItem(XR_STROKE_CALIBRATION_KEY) ?? undefined);
+  } catch {
+    return undefined;
+  }
+}
+
+/** stores the XR calibration; undefined removes it. false when storage is blocked. */
+export function saveXRStrokeCalibration(cal: StrokeCalibration | undefined, store: StorageLike | undefined = storage()): boolean {
+  try {
+    if (!store) return false;
+    if (cal) store.setItem(XR_STROKE_CALIBRATION_KEY, JSON.stringify(cal));
+    else store.removeItem(XR_STROKE_CALIBRATION_KEY);
     return true;
   } catch {
     return false;

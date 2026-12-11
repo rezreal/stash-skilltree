@@ -89,6 +89,68 @@ The panel faces the viewer along `right × up`. Samples carry
 calibration, not the window-geometry mapping. The calibration screen at
 `/skilltree/calibrate` can correct a constant head-vs-eye offset.
 
+### Hand tracking: webcam action prompts in a headset
+
+In a headset no webcam faces the viewer, so while an XR session **tracks
+hands**, action prompts are judged from WebXR hand tracking and the head pose
+instead of the webcam (`src/perception/xrViewer.ts` reads the frames,
+`src/prompts/xrBody.ts` does the math). Each XR frame (at most 30 per second)
+reads the viewer pose and, for every input source with an `XRHand`, the
+joints `wrist`, `middle-finger-metacarpal` (palm), `thumb-tip`,
+`index-finger-tip` and `middle-finger-tip` via `frame.getJointPose`. They
+become the same `ViewerFrame`s the webcam produces, so the usual hold, share
+and swing logic judges them:
+
+| Action | From |
+|---|---|
+| `nod`, `shake_head` | head pitch / yaw (yaw unwrapped, so turning round is no swing) |
+| `hand_raised` | a wrist at least 5 cm above eye height |
+| `arms_up` | both wrists at least 25 cm above eye height |
+| `hands_on_head` | both palms within 20 cm of the head centre, not below the eyes |
+| `hands_together` | palms (or wrists) within 10 cm, in front of the chest |
+| `hand_to_mouth` | a fingertip within 7 cm (or the palm within 11 cm) of the mouth |
+| `stroking`, `hands_off` | a wrist's up-down swings at the lap, body-relative (below) |
+
+For stroking, the hips aren't tracked. They are estimated 50 cm below a neck
+point under and behind the eyes, smoothed over about 2 s so a nod doesn't
+move them. Wrists are placed relative to that point in the webcam's units
+(nominal 0.38 m shoulder widths, y down), so `stroke.ts`'s hysteresis
+detector runs unchanged. Its calibration is separate from the camera's and
+kept in this browser (`skilltree.xrStrokeCalibration`). On
+`/skilltree/stroke-camera`, **Calibrate in VR** arms the recording. You then
+enter VR with stash-webxr, and once the hands are tracked a voice counts
+down and asks for 5 s of stroking and 3 s of rest; the result is saved right
+away. Without a calibration both hands are watched with default sizes.
+
+Actions XR can't judge (eyes, mouth, `still`, `kneel`, `kneel_sit`, `stand`,
+`lie_down`, the yoga poses) are **not checkable** while hand tracking runs.
+Like webcam prompts without a camera, they are neither passed nor failed. A
+moment when the hands are out of the headset's view counts as no evidence,
+with the hint "Keep your hands where the headset can see them". Without hand
+tracking, everything stays on the webcam path. The sensors panel shows a
+**VR hands** row while an XR session runs.
+
+Requirements:
+
+- **Hand tracking on in the headset** (in the headset's own settings), with
+  the controllers put down. Holding the controllers
+  gives no `XRHand`.
+- **The `hand-tracking` feature on the XR session.** stash-webxr already
+  requests it as an optional feature (`OPTIONAL_FEATURES` in its
+  `src/xr/capabilities.ts`: `local-floor`, `bounded-floor`, `hand-tracking`),
+  and its XR capabilities readout shows whether it was granted. Skilltree
+  uses the hands when `session.enabledFeatures` includes `hand-tracking`.
+  If the browser doesn't list `enabledFeatures`, it uses them while a hand
+  was seen in the last 2 s.
+- **An XR session while the clip plays.** stash-webxr currently **ends its
+  session when a scene is played**: the browser's fullscreen video player
+  takes over. During a clip there is then no session, no hands and no head
+  pose (head gaze has the same limit). Action prompts stay not checkable in
+  a headset until a host keeps an immersive session running during playback,
+  with the video shown inside it, and keeps publishing `session`, `refSpace`
+  and `onFrame` on `window.stashXR` as above. Nothing else in the contract
+  has to change.
+
 ## Deriving prompt markers from captions
 
 `tools/extract_markers.py` reads each scene's captions from stash, asks a

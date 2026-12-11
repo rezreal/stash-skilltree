@@ -29,6 +29,11 @@
 // SUSTAINED_MIN_SHARE of the evidence time was in it and at least the hold
 // time of it (meditation-style "stay kneeling for the whole part", "hold it
 // in your mouth", "hold still").
+// Frames from WebXR hand tracking (ViewerFrame.xr, xrBody.ts) carry their
+// own evidence: body poses read xr.poses (a pose not listed there is unknown,
+// "can't be checked with VR hand tracking"), stroking / hands_off read the
+// body-relative wrists in xr.hands with the XR calibration (options.xrStroke,
+// a tracker of its own), the rest reads the same fields as a webcam frame.
 // Body poses also report what is missing right now (posture.ts hints, e.g.
 // "Sit back onto your heels"): a reason shows once it held POSE_HINT
 // .showMs, and goes away once the pose has been held for .clearMs, so the
@@ -40,7 +45,8 @@ import { assessPosture, isPoseAction, POSTURE_HINTS } from "./posture.ts";
 import { createStrokeTracker, type StrokeCalibration } from "./stroke.ts";
 import type { PostureVerdict } from "./posture.ts";
 import type { HoldState } from "./hold.ts";
-import type { CheckResult, PromptAction, PromptSpec, ViewerFrame } from "./types.ts";
+import { XR_HINTS } from "./xrBody.ts";
+import type { CheckResult, PromptAction, PromptSpec, ViewerFrame, XRPoseAction } from "./types.ts";
 
 export const ACTION_THRESHOLDS = {
   nodAmplitudeDeg: 8,
@@ -89,6 +95,8 @@ const isStrokeAction = (action: PromptAction | undefined): boolean => action ===
 export interface ActionCheckOptions {
   /** the viewer's stroke-camera calibration (stroking / hands_off) */
   stroke?: StrokeCalibration;
+  /** the same for WebXR hand tracking (frames with ViewerFrame.xr) */
+  xrStroke?: StrokeCalibration;
   stillMotion?: number;
   nodAmplitudeDeg?: number;
   shakeAmplitudeDeg?: number;
@@ -339,13 +347,19 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
       break;
     case "stroking":
     case "hands_off": {
-      const stroke = createStrokeTracker(opts?.stroke);
+      const camera = createStrokeTracker(opts?.stroke);
+      let xrStroke: ReturnType<typeof createStrokeTracker> | undefined;
       const tracker = createHintTracker();
       hints = tracker;
       const off = action === "hands_off";
       label = off ? "hands off" : "stroking";
       classify = (f) => {
-        const s = stroke.push(f.t, f.pose, f.aspect);
+        let stroke = camera;
+        let s: ReturnType<typeof camera.push>;
+        if (f.xr) {
+          stroke = xrStroke ??= createStrokeTracker(opts?.xrStroke);
+          s = stroke.pushRel(f.t, f.xr.hands, f.xr.hint ?? XR_HINTS.hands);
+        } else s = camera.push(f.t, f.pose, f.aspect);
         const state: HoldState = s === "unknown" ? s : (s === "in") !== off ? "in" : "out";
         tracker.push(f.t, state === "unknown" ? { state, hint: stroke.hint ?? POSTURE_HINTS.notInView } : { state });
         return state;
@@ -360,7 +374,11 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
         const tracker = createHintTracker();
         hints = tracker;
         classify = (f) => {
-          const v: PostureVerdict = f.personPresent ? assessPosture(action, f.pose, f.aspect) : { state: "unknown", hint: POSTURE_HINTS.notInView };
+          const v: PostureVerdict = f.xr
+            ? (f.xr.poses[action as XRPoseAction] ?? { state: "unknown", hint: XR_HINTS.notInVR })
+            : f.personPresent
+              ? assessPosture(action, f.pose, f.aspect)
+              : { state: "unknown", hint: POSTURE_HINTS.notInView };
           tracker.push(f.t, v);
           return v.state;
         };

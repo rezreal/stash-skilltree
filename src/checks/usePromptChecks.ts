@@ -15,6 +15,9 @@
 // - webcam: owned by useViewerPresence; this hook only subscribes to its
 //   frames and raises the rate around action windows (and gaze eyes_closed
 //   windows, which use the webcam's blink scores as well as the tracker).
+// - WebXR hand tracking (input.xr, useXRViewer): while an XR session tracks
+//   hands its frames replace the webcam's (webcam frames are dropped then),
+//   and actions XR can't judge are not checkable (schedule.ts).
 // A prompt whose sensor is unavailable (see schedule.ts) is not reported.
 //
 // The spec list is frozen when the runner is created (first time enabled for
@@ -26,7 +29,7 @@ import { VIEWER_RATE } from "../perception/viewer.ts";
 import { createSpeech, type Speech } from "../perception/speech.ts";
 import { createVision, type PersonAnalyzer, type Vision } from "../perception/vision.ts";
 import type { PerceptionError } from "../perception/errors.ts";
-import { loadStrokeCalibration } from "../player/storage.ts";
+import { loadStrokeCalibration, loadXRStrokeCalibration } from "../player/storage.ts";
 import { gazeStatusNow, subscribeGaze } from "../player/useGaze.ts";
 import { createPromptRunner, type GazeFeedSample, type PromptRunner } from "../prompts/runner.ts";
 import { promptSpecs } from "../prompts/specs.ts";
@@ -58,6 +61,7 @@ import {
 import { checksSettings, type ChecksSettings } from "./settings.ts";
 import { promptAttentionFrom, type PromptAttention } from "./attention.ts";
 import type { ViewerPresence } from "./useViewerPresence.ts";
+import type { XRViewerHandle } from "./useXRViewer.ts";
 import type { LastResult } from "./wording.ts";
 
 /** runner + analysis tick (Hz) */
@@ -83,6 +87,8 @@ export interface PromptChecksInput {
   getVideoBox?: () => VideoBox | undefined;
   /** the webcam (useViewerPresence); without it action prompts can't be checked */
   viewer?: ViewerPresence;
+  /** WebXR hand tracking (useXRViewer); while live it replaces the webcam for action prompts */
+  xr?: XRViewerHandle;
   /** gaze samples mapped to the viewport; default: the shared gaze source (subscribeGaze) */
   gazeSamples?: (cb: (s: GazeAttentionSample) => void) => () => void;
   /** an eye tracker is connected; default: the shared gaze source's status */
@@ -195,7 +201,9 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
     const sel = selectSpecs(promptSpecs(input.scene.markers), settings);
     // the stroke-camera calibration as it is when the clip starts
     const stroke = loadStrokeCalibration();
-    const runner = createPromptRunner(sel.specs, stroke ? { action: { stroke } } : undefined);
+    const xrStroke = loadXRStrokeCalibration();
+    const action = { ...(stroke ? { stroke } : {}), ...(xrStroke ? { xrStroke } : {}) };
+    const runner = createPromptRunner(sel.specs, stroke || xrStroke ? { action } : undefined);
     rtRef.current = {
       key,
       runner,
@@ -235,6 +243,9 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
   const viewer = input.viewer;
   const viewerRef = React.useRef(viewer);
   viewerRef.current = viewer;
+  const xr = input.xr;
+  const xrRef = React.useRef(xr);
+  xrRef.current = xr;
 
   // camera status follows the viewer
   React.useEffect(() => {
@@ -250,6 +261,7 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
       vision: s.vision.state === "ready" || s.vision.state === "running",
       camera: viewerRef.current?.state === "on",
       tracker: tracker(),
+      xrHands: xrRef.current?.live() ?? false,
     };
     return uncheckableReason(spec, a);
   }, []);
@@ -340,8 +352,17 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
   const viewerSubscribe = viewer?.subscribe;
   React.useEffect(() => {
     if (!live || !rt.wantsViewer || !viewerSubscribe) return;
-    return viewerSubscribe((f) => rt.runner.feedViewer(f));
+    // in a headset with hand tracking the XR frames below stand in for these
+    return viewerSubscribe((f) => {
+      if (!xrRef.current?.live()) rt.runner.feedViewer(f);
+    });
   }, [live, rt, viewerSubscribe]);
+
+  const xrSubscribe = xr?.subscribe;
+  React.useEffect(() => {
+    if (!live || !rt.hasAction || !xrSubscribe) return;
+    return xrSubscribe((f) => rt.runner.feedViewer(f));
+  }, [live, rt, xrSubscribe]);
 
   const gazeSamples = input.gazeSamples ?? subscribeGaze;
   React.useEffect(() => {

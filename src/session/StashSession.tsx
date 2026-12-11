@@ -43,6 +43,7 @@ import { checksSettings, parseBool } from "../checks/settings.ts";
 import { useGazeRegions } from "../checks/useGazeRegions.ts";
 import { usePromptChecks, type PromptChecks } from "../checks/usePromptChecks.ts";
 import { useViewerPresence, type ViewerPresence } from "../checks/useViewerPresence.ts";
+import { useXRViewer } from "../checks/useXRViewer.ts";
 import { isTerminal } from "../play/index.ts";
 import { router } from "../player/api.ts";
 import { CoinIcon, PLAY_ROUTE } from "../player/common.tsx";
@@ -412,6 +413,9 @@ function SessionOverlay(props: {
     getVideo,
     counting: regionsCounting,
   });
+  // in a headset: WebXR hand tracking from stash-webxr's session stands in
+  // for the webcam on action prompts while it runs (listening only)
+  const xr = useXRViewer({ enabled: settings.promptsEnabled && !finished });
   // no getVideoBox: the hook measures the <video> itself
   const checks = usePromptChecks({
     scene,
@@ -419,6 +423,7 @@ function SessionOverlay(props: {
     getVideoTime,
     getVideo,
     viewer,
+    xr,
     onResult: s.reportPrompt,
     onSeek: s.seek,
     onPersonFrame: regions.feedPerson,
@@ -538,7 +543,7 @@ function SessionOverlay(props: {
     session.pausedSinceMs !== undefined ? policy.abortSec - (Date.now() - session.pausedSinceMs) / 1000 : policy.abortSec;
 
   const promptBanner: ReactNode = checks.specs.length > 0 ? <PromptBanner checks={checks} /> : null;
-  const sensorRows: ReactNode = <ChecksSensorRows viewer={viewer} status={checks.status} />;
+  const sensorRows: ReactNode = <ChecksSensorRows viewer={viewer} status={checks.status} xr={xr.state} />;
   const cameraOn = viewer.state === "on";
 
   const stopLabel = exposureOnly && s.persists ? "Stop & save" : "Stop";
