@@ -103,6 +103,11 @@ import { calloutAim } from "./gazeCallout.ts";
 import { AbortedOverlay, CompleteSummary, InattentionOverlay, LoopSaved, SpendDialog, TEST_NOT_SAVED } from "./overlays.tsx";
 import { CountsWhen, SlimTimeline, useRecentChange } from "./panels.tsx";
 import { useSkilltreeSession } from "./useSkilltreeSession.ts";
+import { bannerViews } from "../checks/wording.ts";
+import { abortReasonText } from "../player/view.ts";
+import type { HudAction } from "../xr/hud.ts";
+import { sessionHudModel } from "../xr/hudModel.ts";
+import { canWatchInXR, useStashXR, useXRFocus, XRWatchButtons } from "../xr/useXRWatch.tsx";
 
 /** the root of everything we draw inside the player (scopes the play CSS) */
 function Root(props: { children?: ReactNode }) {
@@ -163,8 +168,10 @@ export function SkilltreeStashOverlay(props: { ctx: StashPlayerContext }) {
   const checkSettings = checksSettings(pluginSettings);
   // a VR headset has no camera facing the viewer: no gate there
   const webcamRequired = webcamRequiredHere(checkSettings.webcamRequired, detectVrHeadset());
-  // ranked clips start fullscreen while the Watch click still counts (the gate shows in it too)
-  const autoFullscreen = wantsAutoFullscreen(props.ctx, parseBool(pluginSettings.autoFullscreen, true));
+  // ranked clips start fullscreen while the Watch click still counts (the gate shows in it too);
+  // not in a headset that can watch through stash-webxr: "Watch in VR / AR" is the way there
+  const xrHostsClips = detectVrHeadset() && canWatchInXR(window.stashXR);
+  const autoFullscreen = !xrHostsClips && wantsAutoFullscreen(props.ctx, parseBool(pluginSettings.autoFullscreen, true));
   const fullscreenTried = React.useRef(false);
   React.useEffect(() => {
     if (!autoFullscreen || fullscreenTried.current) return;
@@ -555,6 +562,63 @@ function SessionOverlay(props: {
   const testResults = !s.persists && finished ? ruleResults(session, s.prompts.length) : undefined;
   const loopSaveShown = exposureOnly && s.save.status !== "idle" && session.phase !== "complete";
 
+  // in a headset: stash-webxr shows this video in its focus mode and the HUD
+  // under it (the page itself can't be seen in an immersive session)
+  const stashXR = useStashXR();
+  const canStop = !finished && s.save.status === "idle";
+  const getHudModel = () =>
+    sessionHudModel({
+      test: !s.persists,
+      phase: { label: phase.label, tone: phase.tone },
+      ...(notice ? { notice } : {}),
+      coins: formatCoins(s.balance),
+      chip,
+      banners:
+        checks.specs.length === 0
+          ? []
+          : bannerViews({
+              progress: checks.progress(),
+              videoTime: checks.videoTime(),
+              nowMs: performance.now(),
+              last: checks.lastResult(),
+              uncheckable: checks.uncheckable,
+            }),
+      ...(showInattention
+        ? {
+            inattention: {
+              title: pauseText.title,
+              back: texts.back,
+              abortInSec:
+                session.pausedSinceMs !== undefined ? policy.abortSec - (Date.now() - session.pausedSinceMs) / 1000 : policy.abortSec,
+            },
+          }
+        : {}),
+      ...(graceWarning ? { grace: texts.grace } : {}),
+      ...(openSpend && !finished
+        ? {
+            spend: {
+              amount: formatCoins(openSpend.prompt.amount),
+              balanceAfter: formatCoins(s.balance - openSpend.prompt.amount),
+              leftSec: (openSpend.deadlineMs - Date.now()) / 1000,
+              affordable: s.balance >= openSpend.prompt.amount,
+            },
+          }
+        : {}),
+      ...(openMail && !finished ? { mail: true } : {}),
+      ...(session.phase === "aborted" ? { aborted: { reason: abortReasonText(session.abortReason) } } : {}),
+      ...(session.phase === "complete" ? { complete: { title: s.persists ? "Clip complete" : "Test complete" } } : {}),
+      stopLabel,
+      canStop,
+      canRetry: true,
+    });
+  const onHudAction = (a: HudAction) => {
+    if (a === "stop") {
+      if (canStop) s.stop();
+    } else if (a === "retry") props.onRetry();
+    else if (openSpend && (a === "spend-accept" || a === "spend-decline")) s.decideSpend(openSpend.prompt, a === "spend-accept");
+  };
+  useXRFocus({ xr: stashXR, enabled: true, sceneId: scene.id, getVideo, getModel: getHudModel, onAction: onHudAction });
+
   return (
     <>
       {/* a light dim while an "eyes closed" prompt runs: the cue to close them, and what a peek sees */}
@@ -605,6 +669,7 @@ function SessionOverlay(props: {
             <span className="stp-mono">{formatCoins(s.balance)}</span>
           </span>
           <OverlayInteractive className="stp-sp-actions">
+            {!finished && <XRWatchButtons xr={stashXR} />}
             {track && !finished && <SensorStatusChip onOpen={() => setPanelOpen(true)} />}
             <button
               type="button"
