@@ -88,4 +88,196 @@ try:
     raise AssertionError("bad --resolve accepted")
 except SystemExit:
     pass
+# --- taxonomy extensions ------------------------------------------------------
+assert em.TYPES == ["repeat", "gaze", "action", "spend", "mail", "say", "answer"]
+assert em.ACTIONS[-13:] == ["blink", "no_blink", "smile", "head_down", "lean_in", "sit", "all_fours",
+                            "bow", "salute", "fist", "palms", "turn_around", "drink"]
+assert len(set(em.ACTIONS)) == len(em.ACTIONS)
+assert em.DEFAULT_WINDOWS == {"repeat": 6, "gaze": 5, "action": 5, "spend": 10, "mail": 20, "say": 8, "answer": 6}
+item_schema = em.RESPONSE_SCHEMA["properties"]["instructions"]["items"]
+assert set(item_schema["required"]) == set(item_schema["properties"]), "strict schema: all properties required"
+assert item_schema["properties"]["type"]["enum"] == em.TYPES
+assert item_schema["properties"]["action"]["enum"] == em.ACTIONS + [""]
+# the few-shot answer validates against its own transcript
+few_cues = [{"i": int(m.group(1)), "start": float(m.group(2)) * 60 + float(m.group(3)),
+             "end": float(m.group(2)) * 60 + float(m.group(3)) + 4, "text": m.group(4)}
+            for m in __import__("re").finditer(r"\[(\d+)\] \((\d+):([\d.]+)\) (.*)", em.FEW_SHOT_USER)]
+few = json.loads(em.FEW_SHOT_ASSISTANT)["instructions"]
+assert {i["type"] for i in few} >= {"mail", "say", "answer", "repeat", "spend"}
+for it in few:
+    assert set(it) == set(item_schema["required"]), it
+    m, r = em.validate(it, few_cues, args, performers=["Mistress Ana"])
+    assert m, (it, r)
+
+c2 = em.parse_cues("""WEBVTT
+
+00:00:01.000 --> 00:00:04.000
+Now tell me that you love me.
+
+00:00:05.000 --> 00:00:08.000
+Do you want to obey? Say yes.
+
+00:00:10.000 --> 00:00:14.000
+Email me a picture of your face, write that you belong to me.
+
+00:00:20.000 --> 00:00:22.000
+Send me a small tribute.
+
+00:00:25.000 --> 00:00:27.000
+Click send and tribute now.
+
+00:00:30.000 --> 00:00:33.000
+Say I obey. Say it five times.
+
+00:00:40.000 --> 00:00:42.000
+Say my name.
+
+00:00:45.000 --> 00:00:47.000
+Yes Mistress Ana, say it.
+
+00:00:50.000 --> 00:00:52.000
+Leave a comment: tell me what you are.
+
+00:00:55.000 --> 00:00:58.000
+Give me something generous, send 30 dollars.
+""")
+def item(type, a, b=None, phrase="", amount="", target="", action="", until=0):
+    return {"type": type, "cue_start": a, "cue_end": a if b is None else b, "until_cue": until,
+            "phrase": phrase, "target": target, "action": action, "amount": amount}
+def ok(it, **kw):
+    m, r = em.validate(it, c2, args, **kw)
+    assert m, (it, r)
+    return m
+def rejected(it, reason=None, **kw):
+    m, r = em.validate(it, c2, args, **kw)
+    assert m is None and (reason is None or r == reason), (it, m, r)
+
+# say: keywords from the instruction, "/" alternatives, all required
+m = ok(item("say", 1, phrase="love/adore"))
+assert m["title"] == "love/adore" and m["tag"] == "Prompt: say" and m["end_seconds"] == 4 + 8
+assert m["tag_fields"] == {"st.kind": "prompt", "st.check": "say"}
+assert ok(item("say", 1, phrase="Love, me"))["title"] == "love, me"
+rejected(item("say", 1, phrase="love, sorry"), "say-keyword-not-in-transcript")
+rejected(item("say", 1, phrase=" , "), "say-keywords")
+# answer: yes / no, else the question
+m = ok(item("answer", 2, phrase="Yes."))
+assert m["title"] == "yes" and m["tag"] == "Prompt: answer" and m["end_seconds"] == 8 + 6
+assert ok(item("answer", 2, phrase="Do you want to obey?"))["title"] == "Do you want to obey?"
+rejected(item("answer", 2, phrase="  "), "answer")
+# mail: header segments + a body; attachments photo / video / any
+m = ok(item("mail", 3, phrase="to: me@example.com | Attach: Photo | Subject: Mine |  I belong to you  "))
+assert m["title"] == "Attach: photo | To: me@example.com | Subject: Mine | I belong to you", m
+assert m["tag"] == "Prompt: mail" and m["end_seconds"] == 14 + 20
+assert ok(item("mail", 9, phrase="To: Ana | Subject: Comment | I am yours"))["title"] == "To: Ana | Subject: Comment | I am yours"
+rejected(item("mail", 3, phrase="To: me@example.com"), "mail-format")
+rejected(item("mail", 3, phrase="To: me@example.com | "), "mail-format")
+rejected(item("mail", 3, phrase="I belong to you"), "mail-format")
+rejected(item("mail", 3, phrase="Attach: audio | To: x | body"), "mail-attach")
+# mail window runs to until_cue's start when that is later than the default
+assert ok(item("mail", 3, phrase="To: x | body", until=10))["end_seconds"] == 55.0
+assert ok(item("mail", 3, phrase="To: x | body", until=4))["end_seconds"] == 34.0
+# held actions run to until_cue's end + window
+assert ok(item("action", 1, action="kneel", until=2))["end_seconds"] == 8 + 5
+assert ok(item("action", 1, action="drink"))["tag"] == "Prompt: action · drink"
+# spend: transcript number, estimate for small/big without a number, "?" = viewer picks
+assert ok(item("spend", 4, amount="10"))["title"] == "10"
+assert ok(item("spend", 5, amount="?"))["title"] == "?"
+assert ok(item("spend", 10, amount="30"))["title"] == "30"
+assert ok(item("spend", 10, amount="$30"))["title"] == "30"
+assert ok(item("spend", 10, amount=30))["title"] == "30"  # servers without the schema
+rejected(item("spend", 10, amount="50"), "amount-not-in-transcript")  # a number is there: no estimate
+rejected(item("spend", 4, amount="50"), "amount-not-in-transcript")   # "small" -> 10, not 50
+rejected(item("spend", 5, amount="20"), "amount-not-in-transcript")
+rejected(item("spend", 5, amount=""), "amount")
+rejected(item("spend", 5, amount="lots"), "amount")
+# repeat count suffix, checked against the transcript; "x5" is normalized
+assert ok(item("repeat", 6, phrase="I obey ×5"))["title"] == "I obey ×5"
+assert ok(item("repeat", 6, phrase="I obey x5"))["title"] == "I obey ×5"
+assert ok(item("repeat", 6, phrase="I obey ×1"))["title"] == "I obey"
+rejected(item("repeat", 6, phrase="I obey ×7"), "count-not-in-transcript")
+# {performer}: "say my name" needs no transcript match for the name
+assert ok(item("repeat", 7, phrase="{performer}"))["title"] == "{performer}"
+rejected(item("repeat", 1, phrase="{performer}"), "performer-no-name")
+assert ok(item("repeat", 8, phrase="Yes {performer}"))["title"] == "Yes {performer}"
+# the performer's name written out becomes the placeholder
+assert ok(item("repeat", 8, phrase="Yes Mistress Ana"), performers=["Mistress Ana"])["title"] == "Yes {performer}"
+assert ok(item("repeat", 8, phrase="Yes Mistress Ana"))["title"] == "Yes Mistress Ana"
+rejected(item("repeat", 8, phrase="Yes {performer}, I kneel"), "phrase-not-in-transcript")
+
+# audio-only scenes: gaze is dropped, actions stay
+audio_scene = {"files": [{"path": "/media/a/Session 4.MP3", "duration": 600}]}
+video_scene = {"files": [{"path": "/media/a/clip.mp4", "duration": 600}]}
+assert em.is_audio_only(audio_scene) and not em.is_audio_only(video_scene)
+assert not em.is_audio_only({"files": []}) and not em.is_audio_only({})
+assert em.is_audio_only({"files": [{"path": "x.opus"}, {"path": "y.flac"}]})
+assert not em.is_audio_only({"files": [{"path": "x.opus"}, {"path": "y.mkv"}]})
+gz = {"type": "gaze", "cue_start": 2, "cue_end": 2, "phrase": "", "target": "eyes", "action": "", "amount": 0}
+assert em.validate(gz, cues, args, audio_only=True) == (None, "gaze-audio-only")
+assert em.validate(gz, cues, args, audio_only=False)[0]
+assert em.validate(good[3], cues, args, audio_only=True)[0]
+r = em.render_chunk(cues[:1], "T", "D", performers=["Ana"], audio_only=True)
+assert "Performer: Ana" in r and "Audio only" in r, r
+assert "Audio only" not in em.render_chunk(cues[:1], "T", "D")
+assert "performers { name }" in em.SCENE_FIELDS and "files { path duration }" in em.SCENE_FIELDS
+
+# repeat windows run one after another (min 5 s), other types are untouched
+def rep(sec, end, title="a b"):
+    return {"type": "repeat", "seconds": sec, "end_seconds": end, "title": title, "tag": "Prompt: repeat"}
+seq = em.sequence_repeats([rep(20, 30, "c d"), rep(0, 12), rep(8, 18, "e f"),
+                           {"type": "action", "seconds": 9, "end_seconds": 40, "title": "x", "tag": "t"}])
+assert [(m["seconds"], m["end_seconds"]) for m in seq if m["type"] == "repeat"] == [(0, 8), (8, 18), (20, 30)], seq
+assert next(m for m in seq if m["type"] == "action")["end_seconds"] == 40
+assert [m["end_seconds"] for m in em.sequence_repeats([rep(0, 12), rep(2, 10, "c d")])] == [5, 10]
+pp = em.postprocess([rep(0, 12), rep(1, 12), rep(8, 18, "e f")])  # dedupe, then sequence
+assert [(m["seconds"], m["end_seconds"]) for m in pp] == [(0, 8), (8, 18)], pp
+
+# --scene: one scene by id, missing ids are skipped
+class FakeStash:
+    def __init__(self):
+        self.calls = []
+    def gql(self, query, variables=None):
+        self.calls.append((query, variables))
+        sid = (variables or {}).get("id")
+        return {"findScene": {"id": sid, "title": "t", "captions": []} if sid == "42" else None}
+fs = FakeStash()
+assert [s["id"] for s in em.iter_scenes(fs, ["42"], 0)] == ["42"]
+assert len(fs.calls) == 1 and "findScene" in fs.calls[0][0] and fs.calls[0][1] == {"id": "42"}
+import contextlib, io
+with contextlib.redirect_stderr(io.StringIO()) as err:
+    assert [s["id"] for s in em.iter_scenes(fs, ["7", "42"], 1)] == ["42"]
+assert "scene 7: not found" in err.getvalue()
+# extract --scene 42 end to end (fake stash + LLM): audio-only drops gaze,
+# repeats get sequenced, the performer reaches the prompt
+import tempfile
+class SceneStash:
+    def __init__(self, url, key):
+        pass
+    def gql(self, query, variables=None):
+        assert variables == {"id": "42"}, variables
+        return {"findScene": {"id": "42", "title": "t", "details": "", "custom_fields": {},
+                              "files": [{"path": "/m/s.m4a", "duration": 99}], "performers": [{"name": "Ana"}],
+                              "captions": [{"language_code": "en", "caption_type": "srt"}]}}
+    def caption(self, sid, lang, ctype):
+        return vtt
+prompts = []
+def fake_llm(base, model, text, use_schema, timeout):
+    prompts.append(text)
+    return [good[0], dict(good[1], cue_end=3), good[3],
+            {"type": "repeat", "cue_start": 4, "cue_end": 4, "phrase": "I obey and I listen", "until_cue": 0}]
+real = em.Stash, em.ask_llm
+em.Stash, em.ask_llm = SceneStash, fake_llm
+try:
+    with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
+        out = os.path.join(d, "r.jsonl")
+        em.cmd_extract(types.SimpleNamespace(
+            stash="x", api_key="", scene=["42"], limit=0, force=False, lang="", chunk=40, overlap=6,
+            no_hints=False, no_schema=False, llm="x", model="m", timeout=1, verbose=False, output=out,
+            types=em.TYPES, window=dict(em.DEFAULT_WINDOWS), phrase_match=0.85))
+        rows = [json.loads(l) for l in open(out, encoding="utf-8")]
+finally:
+    em.Stash, em.ask_llm = real
+assert len(prompts) == 1 and "Performer: Ana" in prompts[0] and "Audio only" in prompts[0]
+assert len(rows) == 1 and rows[0]["scene_id"] == "42"
+got = [(m["type"], m["seconds"], m["end_seconds"]) for m in rows[0]["markers"]]
+assert got == [("repeat", 25.2, 27.0 + 6), ("action", 65.0, 73.0)], got
 print("OK")

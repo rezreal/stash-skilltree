@@ -33,7 +33,8 @@ import urllib.error
 import urllib.request
 
 # --- taxonomy ----------------------------------------------------------------
-# Must match what the plugin can verify.
+# Must match what the plugin can verify (src/prompts/types.ts: GAZE_TARGETS,
+# PROMPT_ACTIONS, PromptCheck; src/prompts/specs.ts: DEFAULT_PROMPT_WINDOWS).
 
 GAZE_TARGETS = [
     "eyes", "face", "mouth", "hands", "chest", "torso", "hips", "groin", "legs",
@@ -46,71 +47,106 @@ ACTIONS = ["nod", "shake_head", "eyes_closed", "eyes_open", "hand_raised", "stil
            "cat", "cow", "puppy", "down_dog", "plank", "plow", "straddle",
            "straddle_up", "child", "forward_fold", "happy_baby", "savasana",
            "hastasana", "warrior", "tree", "cobra",
-           "butterfly", "shoulder_stand"]
-TYPES = ["repeat", "gaze", "action", "spend"]
+           "butterfly", "shoulder_stand",
+           "blink", "no_blink", "smile", "head_down", "lean_in", "sit", "all_fours",
+           "bow", "salute", "fist", "palms", "turn_around", "drink"]
+TYPES = ["repeat", "gaze", "action", "spend", "mail", "say", "answer"]
 
 # Seconds after the instruction ends during which the plugin checks compliance.
-DEFAULT_WINDOWS = {"repeat": 6.0, "gaze": 5.0, "action": 5.0, "spend": 10.0}
+DEFAULT_WINDOWS = {"repeat": 6.0, "gaze": 5.0, "action": 5.0, "spend": 10.0,
+                   "mail": 20.0, "say": 8.0, "answer": 6.0}
+
+# repeat titles: " ×N" = say it N times; {performer} = the scene's performer name
+# (the plugin fills it in)
+PERFORMER = "{performer}"
+TIMES = "\u00d7"
+# spend title "?": the viewer picks the amount
+ANY_AMOUNT = "?"
+MAIL_ATTACH = ["photo", "video", "any"]
+AUDIO_EXTS = {"mp3", "m4a", "wav", "ogg", "flac", "aac", "opus"}
 
 AUTO_TAG = "Skilltree: auto-marker"
 
 # --- prompt --------------------------------------------------------------------
 
 SYSTEM_PROMPT = """You extract instructions from a video transcript.
-The speaker talks to the viewer. Find ONLY clear, direct instructions that a
-computer can verify, of these four types:
+The speaker talks to the viewer. Find ONLY clear, direct instructions the
+viewer is to carry out DURING the clip that a computer can verify, of these
+types. "phrase" carries the text for repeat, say, answer and mail.
 
-- repeat: the viewer is told to say specific words out loud ("repeat after me",
-  "say ..."). "phrase" = the exact words the viewer must say, copied verbatim
-  from the transcript.
-- gaze: the viewer is told where to look. "target" is one of:
-  eyes, face, mouth, hands, chest, torso, hips, groin, legs, feet_floor (floor in front
-  of the speaker's feet), screen_center, off_screen (look away / down / close to
-  nothing on screen), eyes_closed (the viewer is told to close their eyes in
-  the middle of looking/gaze instructions, e.g. "look at my lips ... now close
-  your eyes ... open them and look at my hands").
-- action: the viewer is told to do a visible body action. "action" is one of:
-  nod, shake_head, eyes_closed, eyes_open, hand_raised, still (stay completely
-  still), mouth_open (open the mouth wide), mouth_closed (keep the mouth
-  closed, e.g. holding something in it), hand_to_mouth (hold a hand up to the
-  mouth), stroking (keep stroking / jerking), hands_off (stop stroking,
-  hands off), arms_up, hands_on_head, hands_together, kneel, kneel_sit (kneel
-  sitting back on the heels, as in meditation; also yoga thunderbolt pose /
-  vajrasana), stand, lie_down, and the yoga
-  poses cat, cow, puppy (extended puppy pose), down_dog (downward-facing dog),
-  plank, plow, straddle (seated straddle stretch, legs wide on the floor),
-  straddle_up (upward seated straddle, legs lifted wide), child (child's
-  pose), forward_fold (standing forward fold), happy_baby, savasana (corpse
-  pose), hastasana (upward salute: standing, arms straight overhead),
-  warrior (warrior II: wide stance, front knee bent, arms out to the sides),
-  tree (standing on one leg, the other foot on it), cobra (on the belly,
-  chest lifted on the hands), butterfly (butterfly stretch / bound angle:
-  seated, soles of the feet together, knees out to the sides), shoulder_stand
-  (supported shoulder stand / sarvangasana: on the shoulders, legs straight
-  up).
-- spend: the viewer is told to send/give/pay an amount of money, coins or
-  tribute. "amount" = the number as an integer.
+- repeat: the viewer must say specific words out loud ("repeat after me",
+  "say ..."). phrase = the exact words, verbatim from the transcript, as the
+  VIEWER says them (first person: "I obey", not "say that you obey"). No
+  fragments. Add " ×N" when it must be said N times ("say it five times" ->
+  "I obey ×5"). "Say my name" -> phrase "{performer}" (also inside words:
+  "Yes {performer}"). Saying it silently / in your mind does not count.
+- say: the viewer must speak freely, and the answer must contain certain
+  words ("tell me you love me" -> "love"; "confess what you did" ->
+  "confess"). phrase = keywords from the instruction, comma separated, all
+  required; "/" separates alternatives ("love/adore").
+- answer: the viewer must answer a yes/no question out loud. phrase = "yes" or
+  "no" when the clip says which answer it wants ("say yes if you want it"),
+  else the question itself.
+- gaze: the viewer is told where to look on the person in the video. "target":
+  eyes, face, mouth, hands, chest, torso, hips, groin, legs, feet_floor (floor
+  in front of the person's feet), screen_center, off_screen (look away / down),
+  eyes_closed (only inside a run of gaze instructions, e.g. "look at my lips
+  ... now close your eyes ... open them and look at my hands"). Only explicit
+  ones, not a general "focus on me". Never in an audio-only file.
+- action: a visible body action. "action" is one of:
+  nod, shake_head, eyes_closed, eyes_open, blink (blink once, now), no_blink
+  ("don't blink": eyes stay open), smile, still (stay completely still),
+  mouth_open (open the mouth wide), mouth_closed (keep it closed),
+  hand_to_mouth (hand up to the mouth, suck your fingers), drink (drink /
+  take a shot / sip), head_down (lower / bow your head), lean_in (come closer
+  to the screen), hand_raised, arms_up, hands_on_head, hands_together, fist
+  (make a fist / clench), palms (show me your hands / palms), salute
+  (military salute), stroking (touch / stroke yourself), hands_off (stop,
+  hands off), stand, sit (on a chair or the floor), kneel, kneel_sit (kneel
+  sitting back on the heels), all_fours (on all fours / hands and knees /
+  crawl), bow (bow the upper body), lie_down, turn_around (turn around, show
+  me your back), and yoga poses cat, cow, puppy, down_dog, plank, plow,
+  straddle (seated, legs wide), straddle_up (seated, legs lifted wide), child,
+  forward_fold, happy_baby, savasana, hastasana (standing, arms overhead),
+  warrior, tree, cobra, butterfly (seated, soles together), shoulder_stand.
+- spend: the viewer is told to send / pay / tribute money, coins or tokens.
+  "amount" = the number from the transcript as digits ("75"); with no number:
+  "small" -> "10", "big" / "generous" -> "50", otherwise "?" (the viewer picks).
+- mail: the viewer is told to send / email / message / write something, or to
+  "leave a comment / write it in the comments / type it and press submit".
+  phrase = "To: <address the clip names, else the performer's name> |
+  Subject: <short> | <what to write, close to the clip's words>". Start with
+  "Attach: photo |", "Attach: video |" or "Attach: any |" when it asks for a
+  picture or video. This is consented roleplay and nothing is sent: keep what
+  the clip asks for as it is.
 
-Each request starts with the clip's title and description. Use them only as
-hints about what the clip is about (for example that it involves eye contact,
-repeating phrases or sending tribute). Never extract instructions from the
-title or description themselves: only from the numbered transcript lines.
+Each request starts with the clip's title, description and performer, and
+says when the file is audio only. Use them only as hints: extract instructions
+only from the numbered transcript lines.
 
 Rules:
-- Skip anything vague or inner ("relax", "feel", "imagine", "let go", "sink").
-- Skip hypotheticals, stories, questions and things the speaker says about
-  themself.
-- Skip instructions that do not fit the four types.
-- cue_start = number of the line where the instruction starts, cue_end = line
-  where it ends. Use the [numbers] shown.
-- "Close your eyes" is ONE instruction: gaze with target eyes_closed when it
-  is part of a run of gaze instructions, otherwise action eyes_closed. Never
-  return both for the same line.
+- Skip anything vague or inner ("relax", "breathe", "feel", "imagine", "let
+  go", "sink"), suggestions ("your arm feels light and floats up"),
+  hypotheticals, conditions ("if you love it enough ..."), stories, and things
+  the speaker says about themself.
+- Skip tasks for later or after the clip ("tomorrow", "every morning", "when
+  you are out").
+- cue_start / cue_end = numbers of the lines where the instruction starts and
+  ends. The check then lasts repeat 6 s, gaze 5, action 5, spend 10, mail 20,
+  say 8, answer 6 after cue_end. until_cue = the line where a held action, gaze
+  or mail ends when the clip shows it lasts longer ("now stay there on your
+  knees", "did you send it?"), else 0.
+- One sustained stroking phase is ONE stroking marker (until_cue = its last
+  command); an explicit stop ("stop", "hands off", "let go") is hands_off.
+- "Close your eyes" is ONE instruction: gaze eyes_closed inside a run of gaze
+  instructions, otherwise action eyes_closed. Never both.
+- Clicks of a clicker / metronome are sounds, not instructions.
 - When unsure, leave it out. An empty list is a good answer.
 """
 
 FEW_SHOT_USER = """Title: Focus session
 Description: A short session about eye contact and following simple instructions.
+Performer: Mistress Ana
 
 Transcript:
 [1] (00:10.0) Good. Now take a deep breath.
@@ -119,15 +155,38 @@ Transcript:
 [4] (00:21.0) Imagine you are floating.
 [5] (00:25.2) Now repeat after me:
 [6] (00:27.0) I listen and I follow.
-[7] (00:31.0) Close your eyes now.
-[8] (00:40.0) Send me fifty coins. Do it now."""
+[7] (00:31.0) Say it three times.
+[8] (00:40.0) Close your eyes now.
+[9] (00:48.0) Send me fifty coins. Do it now.
+[10] (00:55.0) Now tell me how much you love me.
+[11] (01:04.0) Get on your knees.
+[12] (01:12.0) Stay there.
+[13] (01:20.0) Email me a picture of yourself at ana.mistress at gmail dot com.
+[14] (01:26.0) Write: I am your good pet.
+[15] (01:34.0) Do you want to obey me? Say yes.
+[16] (01:40.0) Now say my name.
+[17] (01:46.0) Tomorrow you will wear something pink."""
+
+
+def _few_shot(type, a, b, phrase="", target="", action="", amount="", until=0):
+    return {"type": type, "cue_start": a, "cue_end": b, "until_cue": until, "phrase": phrase,
+            "target": target, "action": action, "amount": amount}
+
 
 FEW_SHOT_ASSISTANT = json.dumps({"instructions": [
-    {"type": "gaze", "cue_start": 2, "cue_end": 3, "phrase": "", "target": "eyes", "action": "", "amount": 0},
-    {"type": "repeat", "cue_start": 5, "cue_end": 6, "phrase": "I listen and I follow", "target": "", "action": "", "amount": 0},
-    {"type": "action", "cue_start": 7, "cue_end": 7, "phrase": "", "target": "", "action": "eyes_closed", "amount": 0},
-    {"type": "spend", "cue_start": 8, "cue_end": 8, "phrase": "", "target": "", "action": "", "amount": 50},
-]})
+    _few_shot("gaze", 2, 3, target="eyes"),
+    _few_shot("repeat", 5, 7, phrase="I listen and I follow \u00d73"),
+    _few_shot("action", 8, 8, action="eyes_closed"),
+    _few_shot("spend", 9, 9, amount="50"),
+    _few_shot("say", 10, 10, phrase="love"),
+    _few_shot("action", 11, 11, action="kneel", until=12),
+    _few_shot("mail", 13, 14, phrase="Attach: photo | To: ana.mistress@gmail.com | Subject: Your pet"
+              " | I am your good pet."),
+    _few_shot("answer", 15, 15, phrase="yes"),
+    _few_shot("repeat", 16, 16, phrase=PERFORMER),
+]}, ensure_ascii=False)
+
+ITEM_FIELDS = ["type", "cue_start", "cue_end", "until_cue", "phrase", "target", "action", "amount"]
 
 RESPONSE_SCHEMA = {
     "type": "object",
@@ -140,12 +199,17 @@ RESPONSE_SCHEMA = {
                     "type": {"type": "string", "enum": TYPES},
                     "cue_start": {"type": "integer"},
                     "cue_end": {"type": "integer"},
+                    # line where a held action / gaze / mail window ends; 0 = default window
+                    "until_cue": {"type": "integer"},
+                    # repeat: the words (+ " ×N", {performer}); say: keywords;
+                    # answer: yes / no / the question; mail: the draft title
                     "phrase": {"type": "string"},
                     "target": {"type": "string", "enum": GAZE_TARGETS + [""]},
                     "action": {"type": "string", "enum": ACTIONS + [""]},
-                    "amount": {"type": "integer"},
+                    # spend: digits ("75") or "?" (viewer picks); "" for other types
+                    "amount": {"type": "string"},
                 },
-                "required": ["type", "cue_start", "cue_end", "phrase", "target", "action", "amount"],
+                "required": ITEM_FIELDS,
                 "additionalProperties": False,
             },
         },
@@ -195,7 +259,8 @@ class Stash:
 
 SCENE_FIELDS = """
   id title details
-  files { duration }
+  files { path duration }
+  performers { name }
   captions { language_code caption_type }
   custom_fields
 """
@@ -207,6 +272,8 @@ def iter_scenes(stash, scene_ids, limit):
             data = stash.gql("query($id: ID!) { findScene(id: $id) { %s } }" % SCENE_FIELDS, {"id": sid})
             if data["findScene"]:
                 yield data["findScene"]
+            else:
+                print("scene %s: not found" % sid, file=sys.stderr)
         return
     page, seen = 1, 0
     while True:
@@ -273,12 +340,25 @@ def fmt_ts(sec):
     return "%02d:%04.1f" % (int(m), s)
 
 
-def render_chunk(chunk, title="", details="", max_details=800):
+def render_chunk(chunk, title="", details="", max_details=800, performers=(), audio_only=False):
     details = re.sub(r"\s+", " ", details or "").strip()
     if len(details) > max_details:
         details = details[:max_details].rsplit(" ", 1)[0] + " ..."
     lines = "\n".join("[%d] (%s) %s" % (c["i"], fmt_ts(c["start"]), c["text"]) for c in chunk)
-    return "Title: %s\nDescription: %s\n\nTranscript:\n%s" % (title or "-", details or "-", lines)
+    head = "Title: %s\nDescription: %s\nPerformer: %s" % (title or "-", details or "-", ", ".join(performers) or "-")
+    if audio_only:
+        head += "\nAudio only: no picture, so no gaze instructions."
+    return "%s\n\nTranscript:\n%s" % (head, lines)
+
+
+def is_audio_only(scene):
+    """True when every file of the scene is an audio file (by extension)."""
+    paths = [f["path"] for f in scene.get("files") or [] if f.get("path")]
+    return bool(paths) and all(p.rsplit(".", 1)[-1].lower() in AUDIO_EXTS for p in paths)
+
+
+def performer_names(scene):
+    return [p["name"] for p in scene.get("performers") or [] if p.get("name")]
 
 
 # --- llm -----------------------------------------------------------------------
@@ -364,12 +444,127 @@ def phrase_in(phrase, text, threshold):
     return best >= threshold
 
 
-def validate(item, chunk, args):
+COUNT_RE = re.compile(r"\s*(?:\u00d7|\s[xX])\s*(\d{1,3})\s*$")
+MAIL_HEADER_RE = re.compile(r"^\s*(to|subject|attach)\s*:([^|]*)\|", re.I)
+# spend estimates without a number in the transcript: amount -> words that justify it
+SPEND_ESTIMATES = {10: {"small", "little", "tiny"}, 50: {"big", "generous", "large", "huge"}}
+
+
+def words_in(needle, text_words):
+    """needle's words occur in a row in text_words (each a prefix of the text
+    word, so "love" matches "loving"; words under 4 letters must match exactly)."""
+    n = norm(needle)
+    if not n:
+        return False
+    for i in range(len(text_words) - len(n) + 1):
+        if all(t == w or (len(w) >= 4 and t.startswith(w)) for w, t in zip(n, text_words[i:i + len(n)])):
+            return True
+    return False
+
+
+def repeat_title(phrase, text, args, performers=()):
+    """(title, None) or (None, reason). Takes the count suffix (" ×N") and the
+    {performer} placeholder off before matching the words against the text."""
+    phrase = phrase.strip().strip("\"'").strip()
+    count = 1
+    m = COUNT_RE.search(phrase)
+    if m:
+        count = int(m.group(1))
+        phrase = phrase[:m.start()].strip().rstrip(",.").strip()
+        if count < 1:
+            return None, "count"
+        if count > 1 and count not in numbers_in(text) and not (count == 2 and "twice" in norm(text)):
+            return None, "count-not-in-transcript"
+    # the model may write the performer's name instead of the placeholder
+    for name in performers:
+        if norm(name):
+            phrase = re.sub(r"(?i)\b%s\b" % re.escape(name), PERFORMER, phrase)
+    core = phrase.replace(PERFORMER, " ")
+    if PERFORMER in phrase:
+        if not norm(core):
+            if "name" not in norm(text):
+                return None, "performer-no-name"
+        elif not phrase_in(core, text, args.phrase_match):
+            return None, "phrase-not-in-transcript"
+    else:
+        if len(norm(phrase)) < 2:
+            return None, "phrase-short"
+        if not phrase_in(phrase, text, args.phrase_match):
+            return None, "phrase-not-in-transcript"
+    phrase = re.sub(r"\s+", " ", phrase).strip()
+    return (phrase + (" %s%d" % (TIMES, count) if count > 1 else "")), None
+
+
+def say_title(phrase, text):
+    """keywords "a, b/c": every keyword needs one alternative in the text"""
+    text_words = norm(text)
+    keywords = []
+    for kw in phrase.split(","):
+        alts = [a.strip().lower() for a in kw.split("/") if norm(a)]
+        if not alts:
+            continue
+        if not any(words_in(a, text_words) for a in alts):
+            return None, "say-keyword-not-in-transcript"
+        keywords.append("/".join(alts))
+    if not keywords or len(keywords) > 4:
+        return None, "say-keywords"
+    return ", ".join(keywords), None
+
+
+def answer_title(phrase):
+    words = norm(phrase)
+    if words in (["yes"], ["no"]):
+        return words[0], None
+    phrase = re.sub(r"\s+", " ", phrase).strip()
+    if not words or len(phrase) > 160:
+        return None, "answer"
+    return phrase, None
+
+
+def mail_title(phrase):
+    """Canonical "[Attach: …|][To: …|][Subject: …|]body"; needs a body."""
+    rest = re.sub(r"\s+", " ", phrase).strip()
+    head = {}
+    for m in iter(lambda: MAIL_HEADER_RE.match(rest), None):
+        head[m.group(1).lower()] = m.group(2).strip()
+        rest = rest[m.end():]
+    body = rest.strip()
+    if not head or not body or len(phrase) > 1000:
+        return None, "mail-format"
+    if "attach" in head:
+        head["attach"] = head["attach"].lower()
+        if head["attach"] not in MAIL_ATTACH:
+            return None, "mail-attach"
+    parts = ["%s: %s" % (k.capitalize(), head[k]) for k in ("attach", "to", "subject") if head.get(k)]
+    return " | ".join(parts + [body]), None
+
+
+def spend_title(amount, text):
+    """amount: digits or "?" (int from servers without the schema). Digits not
+    in the text pass only as the documented estimates (10 "small", 50 "big")
+    when the text names no number at all."""
+    amount = str(amount if amount is not None else "").strip()
+    if amount == ANY_AMOUNT:
+        return ANY_AMOUNT, None
+    digits = re.fullmatch(r"\$?\s*(\d+)(?:\s*[a-z$]+)?", amount.lower().replace(",", ""))
+    if not digits or int(digits.group(1)) <= 0:
+        return None, "amount"
+    value, found = int(digits.group(1)), numbers_in(text)
+    if value in found:
+        return str(value), None
+    if not found and SPEND_ESTIMATES.get(value, set()) & set(norm(text)):
+        return str(value), None
+    return None, "amount-not-in-transcript"
+
+
+def validate(item, chunk, args, audio_only=False, performers=()):
     """Return (marker dict, None) or (None, reason)."""
     by_i = {c["i"]: c for c in chunk}
     kind = item.get("type")
     if kind not in TYPES or kind not in args.types:
         return None, "type"
+    if kind == "gaze" and audio_only:
+        return None, "gaze-audio-only"
     try:
         a, b = int(item.get("cue_start")), int(item.get("cue_end"))
     except (TypeError, ValueError):
@@ -385,46 +580,52 @@ def validate(item, chunk, args):
     text_plus = text + (" " + after["text"] if after else "")
     start, end = cues[0]["start"], cues[-1]["end"]
     window = args.window.get(kind, 5.0)
+    end_seconds = end + window
+    try:
+        until = by_i.get(int(item.get("until_cue") or 0))
+    except (TypeError, ValueError):
+        until = None
+    if until and until["i"] > b:
+        if kind in ("action", "gaze"):
+            end_seconds = until["end"] + window
+        elif kind == "mail":
+            end_seconds = max(end_seconds, until["start"])
     marker = {
         "type": kind,
         "seconds": round(start, 2),
-        "end_seconds": round(end + window, 2),
+        "end_seconds": round(end_seconds, 2),
         "source": text,
     }
+    phrase = item.get("phrase") or ""
+    fields = {"st.kind": "prompt", "st.check": kind}
     if kind == "repeat":
-        phrase = (item.get("phrase") or "").strip().strip("\"'")
-        if len(norm(phrase)) < 2:
-            return None, "phrase-short"
-        if not phrase_in(phrase, text_plus, args.phrase_match):
-            return None, "phrase-not-in-transcript"
-        marker["title"] = phrase
-        marker["tag"] = "Prompt: repeat"
-        marker["tag_fields"] = {"st.kind": "prompt", "st.check": "repeat"}
+        title, reason = repeat_title(phrase, text_plus, args, performers)
+    elif kind == "say":
+        title, reason = say_title(phrase, text_plus)
+    elif kind == "answer":
+        title, reason = answer_title(phrase)
+    elif kind == "mail":
+        title, reason = mail_title(phrase)
+    elif kind == "spend":
+        # the amount lives in the title; the plugin reads it from there
+        title, reason = spend_title(item.get("amount"), text_plus)
     elif kind == "gaze":
         target = item.get("target")
         if target not in GAZE_TARGETS:
             return None, "target"
-        marker["title"] = text[:120]
-        marker["tag"] = "Prompt: gaze · " + target
-        marker["tag_fields"] = {"st.kind": "prompt", "st.check": "gaze", "st.target": target}
-    elif kind == "action":
+        title, reason = text[:120], None
+        fields["st.target"] = target
+    else:
         action = item.get("action")
         if action not in ACTIONS:
             return None, "action"
-        marker["title"] = text[:120]
-        marker["tag"] = "Prompt: action · " + action
-        marker["tag_fields"] = {"st.kind": "prompt", "st.check": "action", "st.action": action}
-    elif kind == "spend":
-        try:
-            amount = int(item.get("amount"))
-        except (TypeError, ValueError):
-            return None, "amount"
-        if amount <= 0 or amount not in numbers_in(text_plus):
-            return None, "amount-not-in-transcript"
-        # amount lives in the title; the plugin reads it from there
-        marker["title"] = str(amount)
-        marker["tag"] = "Prompt: spend"
-        marker["tag_fields"] = {"st.kind": "prompt", "st.check": "spend"}
+        title, reason = text[:120], None
+        fields["st.action"] = action
+    if title is None:
+        return None, reason
+    marker["title"] = title
+    marker["tag"] = "Prompt: " + kind + "".join(" · " + fields[k] for k in ("st.target", "st.action") if k in fields)
+    marker["tag_fields"] = fields
     return marker, None
 
 
@@ -472,6 +673,25 @@ def dedupe(markers, gap=3.0):
     return out
 
 
+# a repeat window cut short by the next repeat keeps at least this long
+MIN_REPEAT_SEC = 5.0
+
+
+def sequence_repeats(markers, min_len=MIN_REPEAT_SEC):
+    """Repeat windows run one after another: each ends where the next repeat
+    starts (but lasts at least min_len). Returns new marker dicts, by start."""
+    out = [dict(m) for m in sorted(markers, key=lambda m: m["seconds"])]
+    repeats = [m for m in out if m["type"] == "repeat"]
+    for cur, nxt in zip(repeats, repeats[1:]):
+        if cur["end_seconds"] > nxt["seconds"]:
+            cur["end_seconds"] = round(max(nxt["seconds"], cur["seconds"] + min_len), 2)
+    return out
+
+
+def postprocess(markers):
+    return sequence_repeats(dedupe(markers))
+
+
 # --- commands --------------------------------------------------------------------
 
 
@@ -490,34 +710,36 @@ def cmd_extract(args):
         for scene in iter_scenes(stash, args.scene, args.limit):
             cf = scene.get("custom_fields") or {}
             if cf.get("st.markers_extracted_at") and not args.force:
-                log(args, "skip %s (already extracted)" % scene["id"])
+                skip(args, "skip %s (already extracted, --force to redo)" % scene["id"])
                 continue
             cap = pick_caption(scene, args.lang)
             if not cap:
-                log(args, "skip %s (no captions)" % scene["id"])
+                skip(args, "skip %s (no captions)" % scene["id"])
                 continue
             try:
                 cues = parse_cues(stash.caption(scene["id"], cap["language_code"], cap["caption_type"]))
             except (urllib.error.URLError, ValueError) as e:
-                log(args, "skip %s (caption error: %s)" % (scene["id"], e))
+                skip(args, "skip %s (caption error: %s)" % (scene["id"], e))
                 continue
             markers = []
+            audio_only, performers = is_audio_only(scene), performer_names(scene)
             chunks = list(chunk_cues(cues, args.chunk, args.overlap))
             for n, chunk in enumerate(chunks, 1):
                 log(args, "scene %s: chunk %d/%d" % (scene["id"], n, len(chunks)))
                 try:
-                    prompt = render_chunk(chunk, scene.get("title"), "" if args.no_hints else scene.get("details"))
+                    prompt = render_chunk(chunk, scene.get("title"), "" if args.no_hints else scene.get("details"),
+                                          performers=performers, audio_only=audio_only)
                     items = ask_llm(args.llm, args.model, prompt, not args.no_schema, args.timeout)
                 except (urllib.error.URLError, KeyError, TimeoutError) as e:
                     log(args, "  llm error: %s" % e)
                     continue
                 for item in items:
-                    m, reason = validate(item, chunk, args)
+                    m, reason = validate(item, chunk, args, audio_only, performers)
                     if m:
                         markers.append(m)
                     else:
                         stats["rejected"][reason] = stats["rejected"].get(reason, 0) + 1
-            markers = dedupe(markers)
+            markers = postprocess(markers)
             stats["scenes"] += 1
             stats["kept"] += len(markers)
             out.write(json.dumps({
@@ -597,6 +819,12 @@ def cmd_apply(args):
 
 def log(args, msg):
     if args.verbose:
+        print(msg, file=sys.stderr)
+
+
+def skip(args, msg):
+    """a skipped scene: always reported when it was asked for by --scene"""
+    if args.verbose or args.scene:
         print(msg, file=sys.stderr)
 
 
