@@ -24,6 +24,8 @@ export interface CameraSessionLike {
   onFrame(cb: (f: ViewerFrame) => void): () => void;
   onError(cb: (e: PerceptionError) => void): () => void;
   setRate(hz: number): void;
+  /** track the viewer's hands too (optional for test doubles) */
+  setHands?(on: boolean): void;
   stop(): void;
 }
 
@@ -53,6 +55,8 @@ export interface CameraManager {
   latest(): ViewerFrame | null;
   stream(): MediaStream | null;
   setRate(hz: number): void;
+  /** track the viewer's hands too (kept across camera restarts) */
+  setHands(on: boolean): void;
   subscribe(cb: (f: ViewerFrame) => void): () => void;
   /** state / error changed */
   onChange(cb: () => void): () => void;
@@ -86,6 +90,7 @@ export function createCameraManager(opts: CameraManagerOptions): CameraManager {
   let offSession: (() => void)[] = [];
   let seq = 0;
   let rate = opts.rateHz ?? 2;
+  let hands = false;
   let linger: unknown;
 
   function setState(s: CameraState, e?: PerceptionError): void {
@@ -148,6 +153,7 @@ export function createCameraManager(opts: CameraManagerOptions): CameraManager {
         }
         session = s;
         s.setRate(rate);
+        s.setHands?.(hands);
         offSession = [
           s.onFrame(emitFrame),
           s.onError((e) => {
@@ -224,6 +230,10 @@ export function createCameraManager(opts: CameraManagerOptions): CameraManager {
       if (!Number.isFinite(hz) || hz <= 0) return;
       rate = hz;
       session?.setRate(hz);
+    },
+    setHands(on) {
+      hands = on;
+      session?.setHands?.(on);
     },
     subscribe(cb) {
       frameCbs.add(cb);

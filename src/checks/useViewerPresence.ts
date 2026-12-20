@@ -20,6 +20,8 @@ export interface ViewerPresence {
   stream(): MediaStream | null;
   /** analysis rate in Hz (VIEWER_RATE.idle / .action) */
   setRate(hz: number): void;
+  /** track the viewer's hands too (fist prompts) */
+  setHands(on: boolean): void;
   /** every analysed frame; returns an unsubscribe */
   subscribe(cb: (f: ViewerFrame) => void): () => void;
   /** starts again after an error */
@@ -65,6 +67,7 @@ export function useViewerPresence(opts: { enabled: boolean }): ViewerPresence {
       latest: () => m.latest(),
       stream: () => m.stream(),
       setRate: (hz: number) => m.setRate(hz),
+      setHands: (on: boolean) => m.setHands(on),
       subscribe: (cb: (f: ViewerFrame) => void) => m.subscribe(cb),
       retry: () => m.retry(),
     };

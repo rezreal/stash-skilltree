@@ -431,6 +431,7 @@ function SessionOverlay(props: {
   // no getVideoBox: the hook measures the <video> itself
   const checks = usePromptChecks({
     scene,
+    performerNames: scene.performerIds.flatMap((id) => data.graph.performers.get(id)?.name ?? []),
     enabled: settings.promptsEnabled && !finished,
     getVideoTime,
     getVideo,

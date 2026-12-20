@@ -46,7 +46,8 @@ import { createStrokeTracker, type StrokeCalibration } from "./stroke.ts";
 import type { PostureVerdict } from "./posture.ts";
 import type { HoldState } from "./hold.ts";
 import { XR_HINTS } from "./xrBody.ts";
-import type { CheckResult, PromptAction, PromptSpec, ViewerFrame, XRPoseAction } from "./types.ts";
+import { POSE } from "./types.ts";
+import type { CheckResult, NormPoint, PromptAction, PromptSpec, ViewerFrame, XRPoseAction } from "./types.ts";
 
 export const ACTION_THRESHOLDS = {
   nodAmplitudeDeg: 8,
@@ -81,11 +82,53 @@ export const ACTION_THRESHOLDS = {
   handToMouthMaxSec: 1,
   /** pose flicker shorter than this doesn't break a hand_to_mouth hold */
   handToMouthFlickerMs: 300,
+  /** blink / no_blink: both eyeBlink scores at or above this are a closed eye (a blink) */
+  blinkClosedMin: 0.5,
+  /** blink: both at or below this are open again */
+  blinkOpenMax: 0.35,
+  /** no_blink: the face must be seen at least this share of the window */
+  noBlinkMinFaceShare: 0.6,
+  /** smile: mean mouthSmile at or above this */
+  smileMin: 0.45,
+  smileMaxSec: 1,
+  /** head_down: pitch at or below this, degrees (nose down) */
+  headDownPitchDeg: -15,
+  headDownMaxSec: 1.5,
+  /** lean_in: the face this many times its smallest size in the window ... */
+  leanInGrowth: 1.25,
+  /** ... or at least this wide (frame widths) */
+  leanInMinSize: 0.5,
+  leanInMaxSec: 1,
+  /** fist: at least this many of the four fingers curled */
+  fistMinCurled: 3,
+  fistMaxSec: 1,
+  turnAroundMaxSec: 1,
+  /** drink: pitch at or above this, degrees (head tilted back) */
+  drinkPitchDeg: 10,
+  drinkMaxSec: 0.8,
+} as const;
+
+/** What the viewer should change for the face and gesture actions. */
+export const ACTION_HINTS = {
+  showFist: "Show your hand to the camera",
+  makeFist: "Clench your fist",
+  turnAround: "Turn your back to the camera",
+  showBack: "Step back so the camera sees your shoulders",
+  headBack: "Tilt your head back",
+  handToMouth: "Bring the drink to your mouth",
 } as const;
 
 /** actions a long window scores by share instead of by one hold (see the top) */
 export function scoredByShare(action: PromptAction | undefined): boolean {
-  return isPoseAction(action) || action === "mouth_closed" || action === "still" || isStrokeAction(action) || isHeadMotion(action);
+  return (
+    isPoseAction(action) ||
+    action === "mouth_closed" ||
+    action === "still" ||
+    action === "head_down" ||
+    action === "turn_around" ||
+    isStrokeAction(action) ||
+    isHeadMotion(action)
+  );
 }
 
 const isHeadMotion = (action: PromptAction | undefined): boolean => action === "nod" || action === "shake_head";
@@ -290,6 +333,8 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
     };
   }
 
+  if (action === "blink" || action === "no_blink") return createBlinkCheck(spec, action);
+
   let needSec = spec.holdSec;
   let tolerance = 0;
   let classify: (f: ViewerFrame) => HoldState;
@@ -345,6 +390,87 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
       label = "hand at mouth";
       classify = (f) => (f.handToMouth === undefined ? "unknown" : f.handToMouth ? "in" : "out");
       break;
+    case "smile":
+      needSec = Math.min(spec.holdSec, T.smileMaxSec);
+      tolerance = T.mouthFlickerMs;
+      label = "smile";
+      classify = (f) => (f.mouthSmile === undefined ? "unknown" : f.mouthSmile >= T.smileMin ? "in" : "out");
+      break;
+    case "head_down":
+      needSec = Math.min(spec.holdSec, T.headDownMaxSec);
+      tolerance = T.mouthFlickerMs;
+      label = "head down";
+      classify = (f) => (f.pitch === undefined ? "unknown" : f.pitch <= T.headDownPitchDeg ? "in" : "out");
+      break;
+    case "lean_in": {
+      needSec = Math.min(spec.holdSec, T.leanInMaxSec);
+      tolerance = T.mouthFlickerMs;
+      label = "closer";
+      let smallest = Infinity;
+      classify = (f) => {
+        const size = f.faceSize;
+        if (size === undefined || !(size > 0)) return "unknown";
+        smallest = Math.min(smallest, size);
+        return size >= smallest * T.leanInGrowth || size >= T.leanInMinSize ? "in" : "out";
+      };
+      break;
+    }
+    case "fist": {
+      needSec = Math.min(spec.holdSec, T.fistMaxSec);
+      tolerance = T.handToMouthFlickerMs;
+      label = "fist";
+      const tracker = createHintTracker();
+      hints = tracker;
+      classify = (f) => {
+        if (f.hands === undefined) return "unknown";
+        const v: PostureVerdict =
+          f.hands.length === 0
+            ? { state: "unknown", hint: ACTION_HINTS.showFist }
+            : f.hands.some((h) => curledFingers(h) >= T.fistMinCurled)
+              ? { state: "in" }
+              : { state: "out", hint: ACTION_HINTS.makeFist };
+        tracker.push(f.t, v);
+        return v.state;
+      };
+      break;
+    }
+    case "turn_around": {
+      needSec = Math.min(spec.holdSec, T.turnAroundMaxSec);
+      tolerance = T.poseFlickerMs;
+      label = "turned around";
+      const tracker = createHintTracker();
+      hints = tracker;
+      classify = (f) => {
+        const v: PostureVerdict = f.facePresent
+          ? { state: "out", hint: ACTION_HINTS.turnAround }
+          : shouldersSeen(f)
+            ? { state: "in" }
+            : { state: "unknown", hint: ACTION_HINTS.showBack };
+        tracker.push(f.t, v);
+        return v.state;
+      };
+      break;
+    }
+    case "drink": {
+      needSec = Math.min(spec.holdSec, T.drinkMaxSec);
+      tolerance = T.handToMouthFlickerMs;
+      label = "drinking";
+      const tracker = createHintTracker();
+      hints = tracker;
+      classify = (f) => {
+        let v: PostureVerdict;
+        if (f.handToMouth === undefined) v = { state: "unknown", hint: POSTURE_HINTS.notInView };
+        else if (!f.handToMouth) v = { state: "out", hint: ACTION_HINTS.handToMouth };
+        else {
+          // the cup often hides the face: without a head pose the hand alone counts
+          const back = f.facePresent && f.pitch !== undefined ? f.pitch >= T.drinkPitchDeg : headTiltedBack(f);
+          v = back === false ? { state: "out", hint: ACTION_HINTS.headBack } : { state: "in" };
+        }
+        tracker.push(f.t, v);
+        return v.state;
+      };
+      break;
+    }
     case "stroking":
     case "hands_off": {
       const camera = createStrokeTracker(opts?.stroke);
@@ -387,7 +513,13 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
         classify = () => "unknown";
       }
   }
-  const faceGated = !isPoseAction(action) && action !== "hand_to_mouth" && !isStrokeAction(action);
+  const faceGated =
+    !isPoseAction(action) &&
+    action !== "hand_to_mouth" &&
+    action !== "drink" &&
+    action !== "fist" &&
+    action !== "turn_around" &&
+    !isStrokeAction(action);
   const sustained = scoredByShare(action) && isSustained(spec);
 
   const hold = createHoldTracker({ needMs: Math.max(0.1, needSec) * 1000, toleranceMs: tolerance, maxDtMs: 250 });
@@ -432,6 +564,104 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
       hold.reset();
       share.reset();
       hints?.reset();
+    },
+  };
+}
+
+// --- face and gesture helpers ------------------------------------------------------
+
+/** Fingers (index..pinky) whose tip is closer to the wrist than their middle joint: curled into the palm. */
+export function curledFingers(hand: readonly NormPoint[]): number {
+  const wrist = hand[0];
+  if (!wrist) return 0;
+  const d = (p: NormPoint | undefined): number => (p ? Math.hypot(p.x - wrist.x, p.y - wrist.y) : NaN);
+  let n = 0;
+  // [tip, pip] of index, middle, ring, pinky (MediaPipe hand landmarks)
+  for (const [tip, pip] of [
+    [8, 6],
+    [12, 10],
+    [16, 14],
+    [20, 18],
+  ] as const) {
+    if (d(hand[tip]) < d(hand[pip])) n++;
+  }
+  return n;
+}
+
+const SEEN = 0.5;
+const seen = (p: NormPoint | undefined): p is NormPoint => !!p && (p.visibility === undefined || p.visibility >= SEEN);
+
+/** both shoulders in the pose */
+function shouldersSeen(f: ViewerFrame): boolean {
+  return seen(f.pose?.[POSE.leftShoulder]) && seen(f.pose?.[POSE.rightShoulder]);
+}
+
+/** head tilted back per the pose: the nose above the ears; undefined when the pose can't tell */
+function headTiltedBack(f: ViewerFrame): boolean | undefined {
+  const p = f.pose;
+  const nose = p?.[POSE.nose];
+  const le = p?.[POSE.leftEar];
+  const re = p?.[POSE.rightEar];
+  const ls = p?.[POSE.leftShoulder];
+  const rs = p?.[POSE.rightShoulder];
+  if (!seen(nose) || !seen(ls) || !seen(rs)) return undefined;
+  const ears = [le, re].filter(seen);
+  if (ears.length === 0) return undefined;
+  const earY = ears.reduce((a, e) => a + e.y, 0) / ears.length;
+  const sw = Math.hypot(ls.x - rs.x, ls.y - rs.y);
+  return sw > 0 ? earY - nose.y >= 0.05 * sw : undefined;
+}
+
+/**
+ * blink: at least spec.count (default 1) blinks, a closure of both eyes
+ * after they were open. no_blink: no blink at all, and the face seen for at
+ * least noBlinkMinFaceShare of the window (else not enough evidence).
+ */
+function createBlinkCheck(spec: PromptSpec, action: "blink" | "no_blink"): ActionCheck {
+  const T = ACTION_THRESHOLDS;
+  const need = Math.max(1, spec.count ?? 1);
+  const windowMs = Math.max(0, spec.end - spec.start) * 1000;
+  let blinks = 0;
+  let open = false;
+  let faceMs = 0;
+  let lastT: number | undefined;
+  return {
+    spec,
+    push(f) {
+      if (!f.facePresent || f.eyeBlinkLeft === undefined || f.eyeBlinkRight === undefined) {
+        lastT = undefined;
+        return;
+      }
+      if (lastT !== undefined) faceMs += Math.min(250, Math.max(0, f.t - lastT));
+      lastT = f.t;
+      const l = f.eyeBlinkLeft;
+      const r = f.eyeBlinkRight;
+      if (l >= T.blinkClosedMin && r >= T.blinkClosedMin) {
+        if (open) blinks++;
+        open = false;
+      } else if (l <= T.blinkOpenMax && r <= T.blinkOpenMax) open = true;
+    },
+    result() {
+      if (action === "blink") {
+        const passed = blinks >= need;
+        return {
+          passed,
+          progress: passed ? 1 : blinks / need,
+          detail: need === 1 ? (passed ? "blink seen" : "no blink yet") : `${blinks} of ${need} blinks`,
+        };
+      }
+      const needMs = T.noBlinkMinFaceShare * windowMs;
+      const passed = blinks === 0 && faceMs >= needMs;
+      return {
+        passed,
+        progress: blinks > 0 ? 0 : needMs > 0 ? Math.min(1, faceMs / needMs) : 1,
+        detail: blinks > 0 ? `blinked${blinks > 1 ? ` ${blinks}×` : ""}` : `eyes open ${(faceMs / 1000).toFixed(1)} s`,
+      };
+    },
+    reset() {
+      blinks = faceMs = 0;
+      open = false;
+      lastT = undefined;
     },
   };
 }

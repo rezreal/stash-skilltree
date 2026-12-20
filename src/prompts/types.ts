@@ -7,7 +7,9 @@ import type { Id, MarkerInput } from "../core/types.ts";
 import type { ViewportPoint } from "../gaze/types.ts";
 import type { PromptResult } from "../play/types.ts";
 
-export type PromptCheck = "repeat" | "gaze" | "action" | "spend" | "mail";
+// say: free speech with keywords ("tell me you love me"); answer: a yes / no
+// answer out loud (speechCheck.ts)
+export type PromptCheck = "repeat" | "gaze" | "action" | "spend" | "mail" | "say" | "answer";
 
 export const GAZE_TARGETS = [
   "eyes",
@@ -69,6 +71,24 @@ export const PROMPT_ACTIONS = [
   "cobra",
   "butterfly",
   "shoulder_stand",
+  // face (blendshapes, head pose, face size; actionCheck.ts)
+  "blink",
+  "no_blink",
+  "smile",
+  "head_down",
+  "lean_in",
+  // body pose and gestures (posture.ts)
+  "sit",
+  "all_fours",
+  "bow",
+  "salute",
+  // the viewer's hand landmarks (ViewerFrame.hands)
+  "fist",
+  "palms",
+  // no face, the back to the camera
+  "turn_around",
+  // a hand at the mouth with the head tilted back
+  "drink",
 ] as const;
 export type PromptAction = (typeof PROMPT_ACTIONS)[number];
 
@@ -79,8 +99,10 @@ export interface PromptSpec {
   /** video seconds */
   start: number;
   end: number;
-  /** repeat: phrase to say; spend: amount as text */
+  /** repeat: phrase to say; spend: amount as text; say: keywords; answer: yes / no or the question */
   title: string;
+  /** repeat: times the phrase must be said (title suffix "×N"; default 1) */
+  count?: number;
   target?: GazeTarget;
   action?: PromptAction;
   /**
@@ -190,6 +212,15 @@ export interface ViewerFrame {
   jawOpen?: number;
   /** a hand at the mouth (pose); undefined when the pose can't tell */
   handToMouth?: boolean;
+  /** 0..1 from face blendshapes (mean of mouthSmileLeft/Right) */
+  mouthSmile?: number;
+  /** width of the face (landmark box) in frame widths: grows as the viewer comes closer */
+  faceSize?: number;
+  /**
+   * 21-point hand landmarks of the viewer, normalized to the webcam frame;
+   * only while a prompt asks for them (ViewerSession.setHands), else undefined
+   */
+  hands?: NormPoint[][];
   /** mean landmark motion since the previous frame, normalized units */
   motion?: number;
   /**

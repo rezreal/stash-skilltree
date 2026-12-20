@@ -37,7 +37,7 @@ import { createActionCheck } from "./actionCheck.ts";
 import { createGazeTargetCheck } from "./gazeCheck.ts";
 import { isSustained } from "./hold.ts";
 import { targetRegion } from "./regions.ts";
-import { createRepeatCheck } from "./speechCheck.ts";
+import { createSpeechCheck } from "./speechCheck.ts";
 import type { ActionCheck, ActionCheckOptions } from "./actionCheck.ts";
 import type { GazeCheckOptions, GazeMoment, GazeTargetCheck } from "./gazeCheck.ts";
 import type { RegionOptions } from "./regions.ts";
@@ -137,9 +137,11 @@ export function createPromptRunner(specs: PromptSpec[], opts?: PromptRunnerOptio
     switch (spec.check) {
       case "gaze":
         return { kind: "gaze", c: createGazeTargetCheck(spec, opts?.gaze) };
-      case "repeat": {
+      case "repeat":
+      case "say":
+      case "answer": {
         const ro = opts?.repeatThreshold !== undefined ? { threshold: opts.repeatThreshold } : undefined;
-        const c = createRepeatCheck(spec, ro);
+        const c = createSpeechCheck(spec, ro);
         c.begin(nowMs);
         return { kind: "repeat", c };
       }

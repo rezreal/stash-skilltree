@@ -177,6 +177,185 @@ export interface RepeatCheck {
   reset(): void;
 }
 
+/**
+ * How often `expected` occurs in `heard`, one after the other: a greedy scan
+ * that counts a window (phrase length +-1 word) scoring at least threshold
+ * and continues after it.
+ */
+export function countPhrase(expected: string, heard: string, threshold = DEFAULT_REPEAT_THRESHOLD): number {
+  const e = normalizeWords(expected);
+  const h = normalizeWords(heard);
+  const n = e.length;
+  if (n === 0) return 0;
+  let count = 0;
+  let i = 0;
+  while (i + Math.max(1, n - 1) <= h.length) {
+    let hit = 0;
+    for (const len of [n, n - 1, n + 1]) {
+      if (len < 1 || i + len > h.length) continue;
+      if (alignRatio(e, h.slice(i, i + len)) >= threshold) {
+        hit = len;
+        break;
+      }
+    }
+    if (hit > 0) {
+      count++;
+      i += hit;
+    } else i++;
+  }
+  return count;
+}
+
+/** say titles: comma-separated keywords, each with "/"-separated alternatives ("love/adore, you") */
+export function parseKeywords(title: string): string[][] {
+  return title
+    .split(",")
+    .map((g) => g.split("/").map((a) => a.trim()).filter((a) => normalizeWords(a).length > 0))
+    .filter((g) => g.length > 0);
+}
+
+const YES = ["yes", "yeah", "yep", "yup", "yah", "sure", "of course", "i do", "i will", "i am", "correct", "absolutely", "always"];
+const NO = ["no", "nope", "nah", "never", "i don't", "i do not", "i won't", "i will not", "not"];
+
+/** "yes" / "no" when heard contains such an answer (the first one said), else undefined */
+export function yesNo(heard: string): "yes" | "no" | undefined {
+  const h = normalizeWords(heard);
+  for (let i = 0; i < h.length; i++) {
+    const rest = (k: string): boolean => {
+      const w = normalizeWords(k);
+      return w.every((x, j) => h[i + j] === x);
+    };
+    // the longer forms first: "i do not" is a no
+    if (NO.some((k) => k.includes(" ") && rest(k))) return "no";
+    if (YES.some((k) => rest(k))) return "yes";
+    if (NO.some((k) => rest(k))) return "no";
+  }
+  return undefined;
+}
+
+/** The check for a speech prompt: repeat (optionally counted), say or answer. */
+export function createSpeechCheck(spec: PromptSpec, opts?: RepeatCheckOptions): RepeatCheck {
+  if (spec.check === "say") return createSayCheck(spec, opts);
+  if (spec.check === "answer") return createAnswerCheck(spec);
+  if ((spec.count ?? 1) > 1) return createCountedRepeatCheck(spec, opts);
+  return createRepeatCheck(spec, opts);
+}
+
+/** shared window bookkeeping of the speech checks */
+function speechWindow() {
+  let startMs: number | undefined;
+  let endMs: number | undefined;
+  return {
+    begin(nowMs: number) {
+      startMs = nowMs;
+      endMs = undefined;
+    },
+    end(nowMs: number) {
+      endMs = nowMs;
+    },
+    accepts(r: SpeechResult): boolean {
+      return startMs !== undefined && Number.isFinite(r.t) && r.t >= startMs && (endMs === undefined || r.t <= endMs);
+    },
+    reset() {
+      startMs = endMs = undefined;
+    },
+  };
+}
+
+/** repeat ×N: the phrase said N times in the window (final results add up; a partial one counts on top for progress) */
+function createCountedRepeatCheck(spec: PromptSpec, opts?: RepeatCheckOptions): RepeatCheck {
+  const threshold = opts?.threshold ?? DEFAULT_REPEAT_THRESHOLD;
+  const need = Math.max(1, spec.count ?? 1);
+  const w = speechWindow();
+  let finals = 0;
+  let partial = 0;
+  return {
+    spec,
+    begin: w.begin,
+    end: w.end,
+    push(r) {
+      if (!w.accepts(r)) return;
+      const n = countPhrase(spec.title, r.text, threshold);
+      if (r.final) {
+        finals += n;
+        partial = 0;
+      } else partial = n;
+    },
+    result() {
+      const got = finals + partial;
+      const passed = finals >= need || got >= need;
+      return { passed, progress: passed ? 1 : got / need, detail: `said ${Math.min(got, need)} of ${need} times` };
+    },
+    reset() {
+      w.reset();
+      finals = partial = 0;
+    },
+  };
+}
+
+/** say: every keyword group heard in the window (any alternative, across results) */
+function createSayCheck(spec: PromptSpec, opts?: RepeatCheckOptions): RepeatCheck {
+  const threshold = opts?.threshold ?? DEFAULT_REPEAT_THRESHOLD;
+  const groups = parseKeywords(spec.title);
+  const w = speechWindow();
+  const got = new Set<number>();
+  let lastText = "";
+  return {
+    spec,
+    begin: w.begin,
+    end: w.end,
+    push(r) {
+      if (!w.accepts(r)) return;
+      if (r.text.trim() !== "") lastText = r.text;
+      groups.forEach((alts, i) => {
+        if (alts.some((a) => phraseMatch(a, r.text) >= threshold)) got.add(i);
+      });
+    },
+    result() {
+      const passed = groups.length > 0 && got.size === groups.length;
+      return {
+        passed,
+        progress: groups.length === 0 ? 0 : got.size / groups.length,
+        detail: lastText === "" ? "nothing heard" : `heard "${lastText}" (${got.size} of ${groups.length} words)`,
+      };
+    },
+    reset() {
+      w.reset();
+      got.clear();
+      lastText = "";
+    },
+  };
+}
+
+/** answer: a yes or no out loud; the title "yes" / "no" asks for that one, else either counts */
+function createAnswerCheck(spec: PromptSpec): RepeatCheck {
+  const t = spec.title.trim().toLowerCase();
+  const want = t === "yes" || t === "no" ? t : undefined;
+  const w = speechWindow();
+  let heard: "yes" | "no" | undefined;
+  let passed = false;
+  return {
+    spec,
+    begin: w.begin,
+    end: w.end,
+    push(r) {
+      if (!w.accepts(r)) return;
+      const a = yesNo(r.text);
+      if (a === undefined) return;
+      heard = a;
+      if (want === undefined || a === want) passed = true;
+    },
+    result() {
+      return { passed, progress: passed ? 1 : 0, detail: heard === undefined ? "no answer heard" : `heard "${heard}"` };
+    },
+    reset() {
+      w.reset();
+      heard = undefined;
+      passed = false;
+    },
+  };
+}
+
 export function createRepeatCheck(spec: PromptSpec, opts?: RepeatCheckOptions): RepeatCheck {
   const threshold = opts?.threshold ?? DEFAULT_REPEAT_THRESHOLD;
   const partial = Math.max(threshold, opts?.partialThreshold ?? PARTIAL_REPEAT_THRESHOLD);
@@ -242,13 +421,17 @@ export function spokenPhrase(text: string): string {
     .join(" ");
 }
 
-/** Phrase list for a restricted recognizer grammar (Vosk): the repeat phrases + "[unk]". */
+/** Phrase list for a restricted recognizer grammar (Vosk): repeat phrases, say keywords, yes / no words + "[unk]". */
 export function grammarFor(specs: PromptSpec[]): string[] {
   const out: string[] = [];
-  for (const s of specs) {
-    if (s.check !== "repeat") continue;
-    const p = spokenPhrase(s.title);
+  const add = (text: string): void => {
+    const p = spokenPhrase(text);
     if (p !== "" && !out.includes(p)) out.push(p);
+  };
+  for (const s of specs) {
+    if (s.check === "repeat") add(s.title);
+    else if (s.check === "say") for (const alts of parseKeywords(s.title)) alts.forEach(add);
+    else if (s.check === "answer") [...YES, ...NO].forEach(add);
   }
   out.push("[unk]");
   return out;

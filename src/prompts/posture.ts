@@ -182,6 +182,22 @@ export const POSTURE = {
   straddleUpFeetAboveHips: 0.4,
   /** straddle_up: shoulder-hip line within this of vertical, degrees (sitting up, leaning back a little) */
   straddleUpTorsoMaxTiltDeg: 45,
+  /** sit: thigh (hip-knee) within this of horizontal, degrees */
+  sitThighMaxTiltDeg: 40,
+  /** sit: a thigh shorter than this (torso lengths) on screen points at the camera and counts as level */
+  sitShortThighTorso: 0.35,
+  /** sit: shoulder-hip line within this of vertical, degrees (sitting up) */
+  sitTorsoMaxTiltDeg: 35,
+  /** bow, side-on: shoulder-hip line at least this far from vertical, degrees */
+  bowMinTiltDeg: 40,
+  /** bow, facing the camera: head (nose) at most this far (sw) above the shoulder line (upright ~0.6) */
+  bowHeadAboveShouldersSw: 0.15,
+  /** salute: index finger (or wrist) within this (sw) of an eye */
+  saluteHandToEyeSw: 0.45,
+  /** salute: the elbow at most this far (sw) below its shoulder (raised) */
+  saluteElbowBelowShoulderSw: 0.35,
+  /** palms: wrists at most this far (sw) below the shoulder line (hands up in front) */
+  palmsWristBelowShouldersSw: 0.9,
 } as const;
 
 export const POSE_ACTIONS = [
@@ -210,6 +226,11 @@ export const POSE_ACTIONS = [
   "cobra",
   "butterfly",
   "shoulder_stand",
+  "sit",
+  "all_fours",
+  "bow",
+  "salute",
+  "palms",
 ] as const;
 export type PoseAction = (typeof POSE_ACTIONS)[number];
 
@@ -309,6 +330,12 @@ export const POSTURE_HINTS = {
   heelsIn: "Draw your heels in toward you",
   kneesOutSides: "Let your knees fall out to the sides",
   legsToCeiling: "Point your legs straight up to the ceiling",
+  sitUp: "Sit up straight",
+  bowForward: "Bow forward from your hips",
+  salute: "Raise one hand to your brow",
+  elbowOut: "Lift your elbow out to the side",
+  palmsUp: "Hold up both hands in front of you",
+  fingersUp: "Point your fingers up, palms to the camera",
 } as const;
 
 export interface PostureVerdict {
@@ -351,6 +378,11 @@ export function assessPosture(action: PoseAction, pose: NormPoint[] | undefined,
     cobra: H.showWhole,
     butterfly: H.showLegs,
     shoulder_stand: H.showWhole,
+    sit: H.showLegs,
+    all_fours: H.showWhole,
+    bow: H.showBody,
+    salute: H.showHead,
+    palms: H.showHands,
   };
   const unknown: PostureVerdict = { state: "unknown", hint: unseen[action] };
   const IN: PostureVerdict = { state: "in" };
@@ -468,6 +500,85 @@ export function assessPosture(action: PoseAction, pose: NormPoint[] | undefined,
       return IN;
     }
 
+    case "sit": {
+      const sm = ls && rs ? mid(ls, rs) : ls ?? rs;
+      const hm = lh && rh ? mid(lh, rh) : lh ?? rh;
+      if (!sm || !hm) return unknown;
+      const torso = dist(sm, hm);
+      if (torso <= 0) return unknown;
+      let seen = 0;
+      let level = false;
+      for (const [h, k] of [
+        [POSE.leftHip, POSE.leftKnee],
+        [POSE.rightHip, POSE.rightKnee],
+      ] as const) {
+        const hip = at(h);
+        const knee = at(k);
+        if (!hip || !knee) continue;
+        seen++;
+        if (dist(hip, knee) < POSTURE.sitShortThighTorso * torso || tiltFromHorizontal(hip, knee) <= POSTURE.sitThighMaxTiltDeg) level = true;
+      }
+      if (seen === 0) return unknown;
+      if (!level) return out(H.sitDown);
+      return 90 - tiltFromHorizontal(sm, hm) <= POSTURE.sitTorsoMaxTiltDeg && sm.y < hm.y ? IN : out(H.sitUp);
+    }
+
+    case "bow": {
+      if (!ls || !rs || sw <= 0) return unknown;
+      const sm = mid(ls, rs);
+      const hm = lh && rh ? mid(lh, rh) : lh ?? rh;
+      const head = at(POSE.nose) ?? midOf(at(POSE.leftEye), at(POSE.rightEye));
+      // side-on: the torso leans forward
+      if (hm) {
+        const torso = dist(sm, hm);
+        if (torso > 0 && sw < POSTURE.sideMaxShoulderTorso * torso) {
+          return 90 - tiltFromHorizontal(sm, hm) >= POSTURE.bowMinTiltDeg ? IN : out(H.bowForward);
+        }
+      }
+      // facing the camera: the head comes down to (or below) the shoulder line
+      if (!head) return unknown;
+      return sm.y - head.y <= POSTURE.bowHeadAboveShouldersSw * sw ? IN : out(H.bowForward);
+    }
+
+    case "salute": {
+      if (!ls || !rs || sw <= 0) return unknown;
+      const eyes = [at(POSE.leftEye), at(POSE.rightEye)].filter((q): q is Q => q !== undefined);
+      if (eyes.length === 0) return unknown;
+      let anyHand = false;
+      let near = false;
+      for (const [s, e, w, i] of [
+        [ls, POSE.leftElbow, POSE.leftWrist, POSE.leftIndex],
+        [rs, POSE.rightElbow, POSE.rightWrist, POSE.rightIndex],
+      ] as const) {
+        const elbow = at(e);
+        const hand = at(i) ?? at(w);
+        if (!hand) continue;
+        anyHand = true;
+        if (!eyes.some((eye) => dist(hand, eye) <= POSTURE.saluteHandToEyeSw * sw)) continue;
+        near = true;
+        if (elbow && elbow.y - s.y <= POSTURE.saluteElbowBelowShoulderSw * sw && Math.abs(elbow.x - mid(ls, rs).x) > Math.abs(s.x - mid(ls, rs).x)) {
+          return IN;
+        }
+      }
+      if (!anyHand) return unknown;
+      return out(near ? H.elbowOut : H.salute);
+    }
+
+    case "palms": {
+      if (!lw || !rw || !ls || !rs || sw <= 0) return unknown;
+      const sy = mid(ls, rs).y;
+      if (lw.y - sy > POSTURE.palmsWristBelowShouldersSw * sw || rw.y - sy > POSTURE.palmsWristBelowShouldersSw * sw) return out(H.palmsUp);
+      // fingers above the wrists: the hands held up, palms out
+      for (const [w, i, p] of [
+        [lw, POSE.leftIndex, POSE.leftPinky],
+        [rw, POSE.rightIndex, POSE.rightPinky],
+      ] as const) {
+        const tip = at(i) ?? at(p);
+        if (tip && tip.y >= w.y) return out(H.fingersUp);
+      }
+      return IN;
+    }
+
     case "lie_down": {
       const sm = ls && rs ? mid(ls, rs) : ls ?? rs;
       const hm = lh && rh ? mid(lh, rh) : lh ?? rh;
@@ -507,7 +618,8 @@ export function assessPosture(action: PoseAction, pose: NormPoint[] | undefined,
     case "tree":
     case "cobra":
     case "butterfly":
-    case "shoulder_stand": {
+    case "shoulder_stand":
+    case "all_fours": {
       const sm = ls && rs ? mid(ls, rs) : ls ?? rs;
       const hm = lh && rh ? mid(lh, rh) : lh ?? rh;
       if (!sm || !hm) return unknown;
@@ -592,7 +704,8 @@ function yogaPose(action: PoseAction, b: Body): PostureVerdict | undefined {
   switch (action) {
     case "cat":
     case "cow":
-    case "puppy": {
+    case "puppy":
+    case "all_fours": {
       if (legs.length === 0 || arms.length === 0) return undefined;
       // knees on the floor, bent, the hips up over them
       const kneesDown = all(
@@ -611,6 +724,14 @@ function yogaPose(action: PoseAction, b: Body): PostureVerdict | undefined {
           [hipsUp, H.hipsOverKnees],
           [all(arms, (a) => a.end.y - a.root.y <= P.puppyChestAboveHands * scale), H.chestDown],
           [all(arms, (a) => dist(a.end, hm) >= dist(a.root, hm) + P.puppyReach * scale), H.reachForward],
+        ]);
+      }
+      if (action === "all_fours") {
+        // any head position, arms may bend (crawling)
+        return first([
+          [kneesDown, H.allFours],
+          [all(arms, (a) => a.end.y >= kneeY - P.fourHandsAboveKnees * scale), H.handsFloor],
+          [hipsUp, H.hipsOverKnees],
         ]);
       }
       if (b.head === undefined) return undefined;

@@ -141,6 +141,19 @@ export function personPresent(facePresent: boolean, pose: readonly NormPoint[] |
   return n >= PRESENT_MIN_LANDMARKS;
 }
 
+/** Width of a face mesh's bounding box in frame widths; undefined without points. */
+export function faceSize(face: readonly LandmarkLike[] | undefined): number | undefined {
+  if (!face || face.length === 0) return undefined;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const p of face) {
+    if (!Number.isFinite(p.x)) continue;
+    lo = Math.min(lo, p.x);
+    hi = Math.max(hi, p.x);
+  }
+  return hi > lo ? hi - lo : undefined;
+}
+
 /** What the viewer analyzer got from MediaPipe for one webcam frame. */
 export interface ViewerResults {
   /** FaceLandmarkerResult.faceLandmarks (first face is used) */
@@ -151,6 +164,8 @@ export interface ViewerResults {
   matrices?: readonly { data: ArrayLike<number> }[];
   /** PoseLandmarkerResult.landmarks (first pose is used) */
   poses?: readonly (readonly LandmarkLike[])[];
+  /** HandLandmarkerResult.landmarks, when the hand model ran for this frame */
+  hands?: readonly (readonly LandmarkLike[])[];
   /** webcam frame width / height */
   aspect?: number;
 }
@@ -183,6 +198,7 @@ export function createViewerFrameMapper(): ViewerFrameMapper {
         handRaised: handRaised(pose),
       };
       if (pose) frame.pose = pose;
+      if (r.hands) frame.hands = r.hands.filter((h) => h.length >= 21).map((h) => toNormPoints(h, false));
       if (r.aspect && Number.isFinite(r.aspect)) frame.aspect = r.aspect;
       const atMouth = handToMouth(pose, frame.aspect);
       if (atMouth !== undefined) frame.handToMouth = atMouth;
@@ -194,6 +210,11 @@ export function createViewerFrameMapper(): ViewerFrameMapper {
         if (rr !== undefined) frame.eyeBlinkRight = rr;
         const jaw = blendshapeScore(shapes, "jawOpen");
         if (jaw !== undefined) frame.jawOpen = jaw;
+        const sl = blendshapeScore(shapes, "mouthSmileLeft");
+        const sr = blendshapeScore(shapes, "mouthSmileRight");
+        if (sl !== undefined && sr !== undefined) frame.mouthSmile = (sl + sr) / 2;
+        const size = faceSize(face);
+        if (size !== undefined) frame.faceSize = size;
         const m = r.matrices?.[0];
         const hp = m ? headPoseFromMatrix(m.data) : undefined;
         if (hp) {

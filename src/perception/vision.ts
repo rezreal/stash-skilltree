@@ -67,8 +67,12 @@ export interface ViewerAnalyzerOptions {
 export interface ViewerAnalyzer {
   /** the element the webcam stream plays in */
   readonly video: HTMLVideoElement;
-  /** Analyses the current webcam frame; null before the first frame or on failure. */
-  analyze(nowMs: number): ViewerFrame | null;
+  /**
+   * Analyses the current webcam frame; null before the first frame or on
+   * failure. hands: also run the hand model (created on the first such call,
+   * so frames carry hands only once it has loaded).
+   */
+  analyze(nowMs: number, opts?: { hands?: boolean }): ViewerFrame | null;
   readonly delegates: { face?: Delegate; pose?: Delegate };
   readonly lastError: unknown;
   /** Closes the models and detaches the stream. Does NOT stop the stream's tracks. */
@@ -247,24 +251,48 @@ export async function createVision(opts: VisionOptions = {}): Promise<Vision> {
     const mapper = createViewerFrameMapper();
     let lastError: unknown;
     let disposed = false;
+    // the hand model only loads once a prompt asks for the viewer's hands (fist)
+    let hands: { task: MP.HandLandmarker } | "loading" | "failed" | undefined;
+    const loadHands = (): void => {
+      hands = "loading";
+      create("viewer hands", (delegate) =>
+        lib.HandLandmarker.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: model(ASSETS.handModel), delegate },
+          runningMode: "VIDEO",
+          numHands: 2,
+        }),
+      ).then(
+        (h) => {
+          if (disposed) closeAll([h.task]);
+          else hands = { task: h.task };
+        },
+        (err: unknown) => {
+          console.warn("[skilltree] viewer hand model failed", err);
+          hands = "failed";
+        },
+      );
+    };
     const analyzer: ViewerAnalyzer = {
       video,
       delegates: { face: t.face.delegate, pose: t.pose.delegate },
       get lastError() {
         return lastError;
       },
-      analyze(nowMs) {
+      analyze(nowMs, aopts) {
         if (disposed || !hasFrame(video)) return null;
+        if (aopts?.hands && hands === undefined) loadHands();
         const stamp = ts(nowMs);
         try {
           const f = t.face.task.detectForVideo(video, stamp);
           const p = t.pose.task.detectForVideo(video, stamp);
+          const h = aopts?.hands && typeof hands === "object" ? hands.task.detectForVideo(video, stamp).landmarks : undefined;
           lastError = undefined;
           return mapper.map(nowMs, {
             faces: f.faceLandmarks,
             blendshapes: f.faceBlendshapes,
             matrices: f.facialTransformationMatrixes,
             poses: p.landmarks,
+            ...(h ? { hands: h } : {}),
             aspect: video.videoWidth / video.videoHeight,
           });
         } catch (err) {
@@ -276,7 +304,7 @@ export async function createVision(opts: VisionOptions = {}): Promise<Vision> {
         if (disposed) return;
         disposed = true;
         live.delete(analyzer);
-        closeAll([t.face.task, t.pose.task]);
+        closeAll([t.face.task, t.pose.task, typeof hands === "object" ? hands.task : undefined]);
         try {
           video.pause();
         } catch {

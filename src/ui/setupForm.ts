@@ -69,6 +69,19 @@ export const PROMPT_ACTIONS = [
   "cobra",
   "butterfly",
   "shoulder_stand",
+  "blink",
+  "no_blink",
+  "smile",
+  "head_down",
+  "lean_in",
+  "sit",
+  "all_fours",
+  "bow",
+  "salute",
+  "fist",
+  "palms",
+  "turn_around",
+  "drink",
 ] as const;
 
 /** Written by the plugin while playing; shown read-only, never written here. */
@@ -113,7 +126,9 @@ export const POLICY_RULE_HELP: Readonly<Record<(typeof POLICY_RULES)[number], st
 };
 
 export const PROMPT_CHECK_HELP: Readonly<Record<string, string>> = {
-  repeat: "the viewer says the marker's title out loud (checked by local speech recognition)",
+  repeat: "the viewer says the marker's title out loud (checked by local speech recognition); a suffix \"×N\" asks for it N times, \"{performer}\" stands for the scene's performer",
+  say: "the viewer says something out loud with the keywords in the title (comma: all of them, slash: alternatives, e.g. \"love/adore, you\")",
+  answer: "the viewer answers out loud: the title \"yes\" or \"no\" asks for that answer, anything else (the question) takes either",
   gaze: "the viewer looks at a target on the person in the video, or away, for the hold time",
   action: "the viewer does something the webcam can see: nod, close the eyes, a pose",
   spend: "the clip asks for the amount in the marker's title in stashcoins; declining fails the clip",
@@ -176,6 +191,19 @@ export const PROMPT_ACTION_HELP: Readonly<Record<string, string>> = {
   butterfly: "butterfly stretch (bound angle): seated, soles together, heels drawn in, knees out to the sides (facing the camera)",
   shoulder_stand:
     "yoga supported shoulder stand (salamba sarvangasana): on the shoulders, hips over them, straight legs up to the ceiling (side-on to the camera)",
+  blink: "blink once (\"blink now\")",
+  no_blink: "don't blink for the whole window, with the face in view most of it (\"don't blink\")",
+  smile: "smile for a moment",
+  head_down: "head lowered, chin toward the chest",
+  lean_in: "come closer to the screen: the face grows in the camera image",
+  sit: "sitting on a chair or the floor, back upright (the camera must see the hips and knees)",
+  all_fours: "on hands and knees, hips over the knees (crawling counts)",
+  bow: "upper body bowed forward, head down below the shoulders",
+  salute: "a military salute: one hand at the brow, its elbow raised out to the side",
+  palms: "both hands held up in front of the body, palms to the camera",
+  fist: "a clenched fist (the hand model starts for this window)",
+  turn_around: "the back turned to the camera: shoulders seen, face not",
+  drink: "drinking: a hand at the mouth with the head tilted back (a shot, a sip)",
 };
 
 export const REPLAY_HELP: Readonly<Record<string, string>> = {

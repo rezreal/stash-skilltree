@@ -52,6 +52,7 @@ import {
   newlyReplaying,
   personPartsFor,
   scheduleChecks,
+  isSpeechCheck,
   selectSpecs,
   uncheckableReason,
   usesWebcam,
@@ -78,6 +79,8 @@ export interface ChecksStatus {
 
 export interface PromptChecksInput {
   scene: SceneInput;
+  /** the scene's performer names, for "{performer}" in prompt titles ("say my name") */
+  performerNames?: readonly string[];
   /** false: inert (also when the promptsEnabled setting is off) */
   enabled: boolean;
   /** video seconds; undefined/NaN while unknown */
@@ -198,7 +201,7 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
   const rtRef = React.useRef<Runtime | undefined>(undefined);
   const key = `${input.scene.id}|${settings.speechEnabled ? 1 : 0}${settings.videoAnalysis ? 1 : 0}`;
   if (on && rtRef.current?.key !== key) {
-    const sel = selectSpecs(promptSpecs(input.scene.markers), settings);
+    const sel = selectSpecs(promptSpecs(input.scene.markers, input.performerNames ? { performerNames: input.performerNames } : undefined), settings);
     // the stroke-camera calibration as it is when the clip starts
     const stroke = loadStrokeCalibration();
     const xrStroke = loadXRStrokeCalibration();
@@ -210,7 +213,7 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
       specs: [...runner.specs],
       skipped: sel.skipped,
       byId: new Map(sel.specs.map((s) => [s.markerId, s])),
-      hasRepeat: sel.specs.some((s) => s.check === "repeat"),
+      hasRepeat: sel.specs.some((s) => isSpeechCheck(s.check)),
       hasAction: sel.specs.some((s) => s.check === "action"),
       wantsViewer: sel.specs.some(usesWebcam),
       analysisTargets: settings.videoAnalysis
@@ -390,6 +393,7 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
     let micOpen = false;
     let micFailedThisWindow = false;
     let actionRate = false;
+    let viewerHands = false;
     let binding = false;
     let failures = 0;
     const rate = clampRate(CHECKS_TICK_HZ, CHECKS_TICK_HZ);
@@ -501,6 +505,10 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
           actionRate = sched.actionRate;
           viewerRef.current?.setRate(actionRate ? VIEWER_RATE.action : VIEWER_RATE.idle);
         }
+        if (rt.wantsViewer && sched.viewerHands !== viewerHands) {
+          viewerHands = sched.viewerHands;
+          viewerRef.current?.setHands(viewerHands);
+        }
 
         if (!sameSpecs(sched.active, activeRef.current)) {
           activeRef.current = sched.active;
@@ -518,6 +526,7 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
       if (micOpen) speechRef.current?.stop();
       micOpen = false;
       if (actionRate) viewerRef.current?.setRate(VIEWER_RATE.idle);
+      if (viewerHands) viewerRef.current?.setHands(false);
     };
   }, [live, rt, forward, patchStatus]);
 
@@ -529,7 +538,10 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
     forward(runtime, runtime.runner.finish({ nowMs }), undefined, nowMs);
     speechRef.current?.stop();
     if (statusRef.current.speech.state === "listening") patchStatus({ speech: { state: "idle" } });
-    if (runtime.wantsViewer) viewerRef.current?.setRate(VIEWER_RATE.idle);
+    if (runtime.wantsViewer) {
+      viewerRef.current?.setRate(VIEWER_RATE.idle);
+      viewerRef.current?.setHands(false);
+    }
     activeRef.current = [];
     setActive([]);
     setGazeActive(false);

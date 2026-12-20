@@ -2,6 +2,7 @@
 
 import { eyesClosedHoldSec, isSustained, shareText, type GazeMoment } from "../prompts/gazeCheck.ts";
 import { sharePercentText } from "../prompts/hold.ts";
+import { isFreeSpend } from "../core/graph.ts";
 import { scoredByShare } from "../prompts/actionCheck.ts";
 import { isPoseAction } from "../prompts/posture.ts";
 import type { GazeTarget, PromptAction, PromptProgress, PromptSpec } from "../prompts/types.ts";
@@ -59,6 +60,19 @@ const ACTION_WORDS: Readonly<Record<PromptAction, string>> = {
   cobra: "Cobra pose",
   butterfly: "Butterfly stretch",
   shoulder_stand: "Shoulder stand",
+  blink: "Blink",
+  no_blink: "Don't blink",
+  smile: "Smile",
+  head_down: "Lower your head",
+  lean_in: "Come closer to the screen",
+  sit: "Sit down",
+  all_fours: "Get on all fours",
+  bow: "Bow",
+  salute: "Salute",
+  palms: "Show your palms",
+  fist: "Make a fist",
+  turn_around: "Turn around",
+  drink: "Drink",
 };
 
 /** "their eyes", "the floor in front of their feet", ... */
@@ -78,17 +92,28 @@ export function gazeInstruction(target: GazeTarget): string {
   return `Look at ${gazeTargetWords(target)}`;
 }
 
+/** "Answer: yes", "Answer out loud: Do you obey?" */
+function answerInstruction(title: string): string {
+  const t = title.trim();
+  if (/^(yes|no)$/i.test(t)) return `Answer: ${t.toLowerCase()}`;
+  return t === "" ? "Answer yes or no out loud" : `Answer out loud: ${t}`;
+}
+
 /** The instruction for a prompt in plain words. */
 export function promptInstruction(spec: Pick<PromptSpec, "check" | "title" | "target" | "action">): string {
   switch (spec.check) {
     case "repeat":
       return `Say: “${spec.title.trim()}”`;
+    case "say":
+      return `Say something with: ${spec.title.trim()}`;
+    case "answer":
+      return answerInstruction(spec.title);
     case "gaze":
       return spec.target ? gazeInstruction(spec.target) : "Look at the person";
     case "action":
       return spec.action ? actionWords(spec.action) : "Follow the instruction";
     case "spend":
-      return `Spend ${spec.title.trim()} coins`;
+      return isFreeSpend(spec.title) ? "Send any amount of coins" : `Spend ${spec.title.trim()} coins`;
     default:
       return spec.title;
   }
@@ -120,6 +145,8 @@ export function sustainedWindow(spec: LabelSpec): boolean {
 export function progressLabel(spec: LabelSpec, share?: number): string {
   switch (spec.check) {
     case "repeat":
+    case "say":
+    case "answer":
       return "match";
     case "gaze":
       if (sustainedWindow(spec)) return shareText(spec.target, share);

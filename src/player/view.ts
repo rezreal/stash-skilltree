@@ -26,6 +26,8 @@ const MARKER_CHIP: Record<NonNullable<MarkerInput["check"]>, string> = {
   action: "webcam actions",
   spend: "spend prompt",
   mail: "mail drafts",
+  say: "say-it prompts",
+  answer: "yes/no answers",
 };
 
 /**
@@ -44,7 +46,7 @@ export function checkChips(policy: WatchPolicy, markers: MarkerInput[]): string[
     add(policy.minMinutes ? `loop · ${policy.minMinutes} min` : "loop");
   }
   if (policy.rules.includes("track")) add("track");
-  const order: NonNullable<MarkerInput["check"]>[] = ["repeat", "gaze", "action", "spend", "mail"];
+  const order: NonNullable<MarkerInput["check"]>[] = ["repeat", "say", "answer", "gaze", "action", "spend", "mail"];
   const present = new Set(markers.map((m) => m.check).filter((c) => c !== undefined));
   for (const check of order) {
     if (!present.has(check)) continue;

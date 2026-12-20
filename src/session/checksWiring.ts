@@ -26,6 +26,7 @@
 //   track is scored (calibrated sensor, readings arrived); without a sensor
 //   nothing is reported and the track rule stays unscored.
 import { attentionWithPresence } from "../checks/adjust.ts";
+import { isSpeechCheck } from "../checks/schedule.ts";
 import { combineAttention, presencePauseText, presenceReasonText } from "../checks/attention.ts";
 import { promptAttentionText } from "../checks/wording.ts";
 import type { MarkerInput } from "../core/types.ts";
@@ -63,7 +64,7 @@ export function clipNeedsMic(
   settings: { promptsEnabled: boolean; speechEnabled: boolean },
 ): boolean {
   if (!settings.promptsEnabled || !settings.speechEnabled) return false;
-  return promptSpecs([...markers]).some((s) => s.check === "repeat");
+  return promptSpecs([...markers]).some((s) => isSpeechCheck(s.check));
 }
 
 /**

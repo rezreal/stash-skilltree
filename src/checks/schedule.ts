@@ -58,6 +58,9 @@ export function personPartsFor(targets: Iterable<GazeTarget | undefined>): Perso
 
 // --- which specs run --------------------------------------------------------------
 
+/** checks the microphone and speech recognition judge */
+export const isSpeechCheck = (check: PromptSpec["check"]): boolean => check === "repeat" || check === "say" || check === "answer";
+
 export interface SkippedSpec {
   spec: PromptSpec;
   why: string;
@@ -80,7 +83,7 @@ export function selectSpecs(
   const out: SpecSelection = { specs: [], skipped: [] };
   for (const spec of specs) {
     if (spec.check === "spend") continue;
-    if (spec.check === "repeat" && !settings.speechEnabled) {
+    if (isSpeechCheck(spec.check) && !settings.speechEnabled) {
       out.skipped.push({ spec, why: "speech recognition is off" });
     } else if (spec.check === "gaze" && needsPerson(spec.target) && !settings.videoAnalysis) {
       out.skipped.push({ spec, why: "video analysis is off" });
@@ -111,6 +114,8 @@ export const NOT_IN_VR = "not checkable with VR hand tracking";
 export function uncheckableReason(spec: PromptSpec, a: SensorAvailability): string | undefined {
   switch (spec.check) {
     case "repeat":
+    case "say":
+    case "answer":
       return a.speech ? undefined : "no microphone / speech recognition";
     case "gaze":
       // eyes_closed: the tracker (presence without gaze) or the webcam (blinks)
@@ -174,6 +179,8 @@ export interface CheckSchedule {
   parts: PersonParts;
   /** the webcam should run at the action rate (action or eyes_closed gaze windows) */
   actionRate: boolean;
+  /** the webcam analysis should track the viewer's hands (fist windows) */
+  viewerHands: boolean;
   /** a gaze window is active (its prompt replaces the attention target meanwhile) */
   gazeActive: boolean;
   /** specs in phase "active" */
@@ -198,6 +205,7 @@ export function scheduleChecks(
     analysis: false,
     parts: { pose: false, face: false, hands: false },
     actionRate: false,
+    viewerHands: false,
     gazeActive: false,
     active: [],
   };
@@ -208,6 +216,8 @@ export function scheduleChecks(
     if (!isNear(e, videoTime, lead)) continue;
     switch (e.spec.check) {
       case "repeat":
+      case "say":
+      case "answer":
         out.mic = true;
         break;
       case "gaze":
@@ -217,6 +227,7 @@ export function scheduleChecks(
         break;
       case "action":
         out.actionRate = true;
+        if (e.spec.action === "fist") out.viewerHands = true;
         break;
       default:
         break;

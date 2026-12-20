@@ -44,6 +44,8 @@ export interface ViewerSession {
   /** camera lost (unplugged, revoked) or repeated analysis failures */
   onError(cb: (e: PerceptionError) => void): () => void;
   setRate(hz: number): void;
+  /** also track the viewer's hands (ViewerFrame.hands; the hand model loads on first use) */
+  setHands(on: boolean): void;
   /** same as stopViewer(session) */
   stop(): void;
 }
@@ -72,6 +74,7 @@ export async function startViewer(opts: ViewerSessionOptions = {}): Promise<View
   let latest: ViewerFrame | null = null;
   let failures = 0;
   let failureReported = false;
+  let hands = false;
   const frameCbs = new Set<(f: ViewerFrame) => void>();
   const errorCbs = new Set<(e: PerceptionError) => void>();
 
@@ -83,7 +86,7 @@ export async function startViewer(opts: ViewerSessionOptions = {}): Promise<View
     timer = undefined;
     if (!running) return;
     const started = now();
-    const frame = analyzer.analyze(started);
+    const frame = analyzer.analyze(started, hands ? { hands } : undefined);
     if (frame) {
       failures = 0;
       failureReported = false;
@@ -128,6 +131,9 @@ export async function startViewer(opts: ViewerSessionOptions = {}): Promise<View
         clearTimeout(timer);
         timer = setTimeout(tick, 0);
       }
+    },
+    setHands(on) {
+      hands = on;
     },
     stop() {
       if (!running) return;

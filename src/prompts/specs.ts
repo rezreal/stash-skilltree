@@ -10,7 +10,23 @@ export const DEFAULT_PROMPT_WINDOWS: Readonly<Record<PromptCheck, number>> = {
   action: 5,
   spend: 10,
   mail: 20,
+  say: 8,
+  answer: 6,
 };
+
+/** "{performer}" in a repeat or say title: the scene's (first) performer's name ("say my name") */
+export const PERFORMER_PLACEHOLDER = "{performer}";
+
+/** A repeat title's count suffix: "I obey ×5" (also "x5") -> { phrase: "I obey", count: 5 }. */
+export function parseRepeatTitle(title: string): { phrase: string; count: number } {
+  const m = /^(.*?\S)\s*[×x]\s*(\d{1,2})\s*$/i.exec(title.trim());
+  // "x" only as a separate token ("relax" must stay)
+  if (m && (/×/.test(title) || /\s[x]\s*\d{1,2}\s*$/i.test(title))) {
+    const n = Number(m[2]);
+    if (n >= 1) return { phrase: m[1]!.trim(), count: n };
+  }
+  return { phrase: title.trim(), count: 1 };
+}
 
 /**
  * Seconds a repeat window stays open past an explicit marker end. The marker
@@ -32,6 +48,8 @@ export interface PromptSpecOptions {
   holdSec?: number;
   /** override REPEAT_TAIL_SEC */
   repeatTailSec?: number;
+  /** the scene's performer names, for "{performer}" in titles (without one such prompts are skipped) */
+  performerNames?: readonly string[];
 }
 
 export function isGazeTarget(s: string | undefined): s is GazeTarget {
@@ -43,7 +61,9 @@ export function isPromptAction(s: string | undefined): s is PromptAction {
 }
 
 /**
- * Specs for every marker with a valid `check`, sorted by start. Skipped:
+ * Specs for every marker with a valid `check`, sorted by start. repeat:
+ * a "×N" suffix becomes spec.count; repeat and say: "{performer}" becomes
+ * the first performer's name. Skipped:
  * markers without check, spend (unless includeSpend), mail, gaze with a missing or
  * unknown target, action with a missing or unknown action, repeat with an
  * empty phrase, non-finite times. A missing or non-positive end falls back to
@@ -63,7 +83,8 @@ export function promptSpecs(markers: MarkerInput[], opts?: PromptSpecOptions): P
     if (!Number.isFinite(m.seconds)) continue;
     const start = Math.max(0, m.seconds);
     const explicitEnd = m.endSeconds !== undefined && Number.isFinite(m.endSeconds) && m.endSeconds > start;
-    const end = explicitEnd ? m.endSeconds! + (check === "repeat" ? repeatTail : 0) : start + windows[check];
+    const spoken = check === "repeat" || check === "say" || check === "answer";
+    const end = explicitEnd ? m.endSeconds! + (spoken ? repeatTail : 0) : start + windows[check];
     const spec: PromptSpec = {
       markerId: m.id,
       check,
@@ -79,8 +100,20 @@ export function promptSpecs(markers: MarkerInput[], opts?: PromptSpecOptions): P
     } else if (check === "action") {
       if (!isPromptAction(m.action)) continue;
       spec.action = m.action;
-    } else if (check === "repeat") {
-      if (m.title.trim() === "") continue;
+    } else if (check === "repeat" || check === "say") {
+      let title = m.title;
+      if (title.includes(PERFORMER_PLACEHOLDER)) {
+        const name = opts?.performerNames?.find((n) => n.trim() !== "");
+        if (name === undefined) continue;
+        title = title.split(PERFORMER_PLACEHOLDER).join(name.trim());
+      }
+      if (check === "repeat") {
+        const { phrase, count } = parseRepeatTitle(title);
+        title = phrase;
+        if (count > 1) spec.count = count;
+      }
+      if (title.trim() === "") continue;
+      spec.title = title.trim();
     }
     out.push(spec);
   }
