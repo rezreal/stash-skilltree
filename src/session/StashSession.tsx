@@ -50,6 +50,7 @@ import { router } from "../player/api.ts";
 import { CoinIcon, PLAY_ROUTE } from "../player/common.tsx";
 import { FlashOverlay } from "../player/FlashOverlay.tsx";
 import { formatCoins, formatCountdown } from "../player/format.ts";
+import { spendAmountFor } from "../player/markers.ts";
 import { mailHoldAt } from "../player/mail.ts";
 import { GazeDot } from "../player/GazeDot.tsx";
 import { SensorsPanel } from "../player/SensorsPanel.tsx";
@@ -596,9 +597,10 @@ function SessionOverlay(props: {
       ...(graceWarning ? { grace: texts.grace } : {}),
       ...(openSpend && !finished
         ? {
+            // a free spend in the headset: no number input there, it sends the dialog's default
             spend: {
-              amount: formatCoins(openSpend.prompt.amount),
-              balanceAfter: formatCoins(s.balance - openSpend.prompt.amount),
+              amount: formatCoins(spendAmountFor(openSpend.prompt, undefined, s.balance)),
+              balanceAfter: formatCoins(s.balance - spendAmountFor(openSpend.prompt, undefined, s.balance)),
               leftSec: (openSpend.deadlineMs - Date.now()) / 1000,
               affordable: s.balance >= openSpend.prompt.amount,
             },
@@ -765,7 +767,7 @@ function SessionOverlay(props: {
         <SpendDialog
           open={openSpend}
           balance={s.balance}
-          onAccept={() => s.decideSpend(openSpend.prompt, true)}
+          onAccept={(amount) => s.decideSpend(openSpend.prompt, true, amount)}
           onDecline={() => s.decideSpend(openSpend.prompt, false)}
         />
       )}

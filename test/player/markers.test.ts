@@ -2,10 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MarkerInput } from "../../src/core/types.ts";
 import {
+  clampSpendAmount,
   DEFAULT_WINDOW_SEC,
+  freeSpendDefault,
   markerWindow,
   missedSpends,
+  parseChosenSpend,
   pendingSpend,
+  spendAmountFor,
   spendPrompts,
   spentInSession,
 } from "../../src/player/markers.ts";
@@ -64,4 +68,47 @@ test("spentInSession counts accepted spends only", () => {
     ]),
     55,
   );
+});
+
+test("spendPrompts: a \"?\" or \"any\" title is a free spend asking at least 1", () => {
+  const prompts = spendPrompts([
+    m("a", 10, { check: "spend", title: " ? " }),
+    m("b", 20, { check: "spend", title: "ANY" }),
+    m("c", 30, { check: "spend", title: "40" }),
+  ]);
+  assert.deepEqual(
+    prompts.map((p) => [p.marker.id, p.amount, p.free ?? false]),
+    [
+      ["a", 1, true],
+      ["b", 1, true],
+      ["c", 40, false],
+    ],
+  );
+});
+
+test("free spend amounts: default, clamping, typed input", () => {
+  assert.equal(freeSpendDefault(100), 10);
+  assert.equal(freeSpendDefault(7), 7);
+  assert.equal(freeSpendDefault(0), 1);
+  assert.equal(clampSpendAmount(500, 120), 120);
+  assert.equal(clampSpendAmount(0, 120), 1);
+  assert.equal(clampSpendAmount(12.7, 120), 12);
+  assert.equal(clampSpendAmount(NaN, 120), 1);
+  assert.equal(clampSpendAmount(5, 3.5), 3);
+  assert.equal(parseChosenSpend(" 25 ", 100), 25);
+  assert.equal(parseChosenSpend("100", 100), 100);
+  assert.equal(parseChosenSpend("101", 100), undefined);
+  assert.equal(parseChosenSpend("0", 100), undefined);
+  assert.equal(parseChosenSpend("2.5", 100), undefined);
+  assert.equal(parseChosenSpend("-3", 100), undefined);
+  assert.equal(parseChosenSpend("", 100), undefined);
+});
+
+test("spendAmountFor: fixed prompts keep their amount; free ones record the chosen one", () => {
+  assert.equal(spendAmountFor({ amount: 40 }, 99, 1000), 40);
+  assert.equal(spendAmountFor({ amount: 1, free: true }, 25, 1000), 25);
+  assert.equal(spendAmountFor({ amount: 1, free: true }, 5000, 1000), 1000);
+  // nothing chosen (headset, declined, timed out): the dialog's default
+  assert.equal(spendAmountFor({ amount: 1, free: true }, undefined, 1000), 10);
+  assert.equal(spendAmountFor({ amount: 1, free: true }, undefined, 4), 4);
 });

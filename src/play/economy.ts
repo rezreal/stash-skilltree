@@ -3,7 +3,7 @@
 // (st.paid). Nothing here is stored twice.
 
 import type { LibraryInput, SceneInput } from "../core/types.ts";
-import { nodeKey, normalizeTopic, parseSpendAmount } from "../core/index.ts";
+import { nodeKey, normalizeTopic, spendMinimum } from "../core/index.ts";
 import { dayOfIso, localDayOf } from "./series.ts";
 import type { Ledger, LedgerEntry, RewardBreakdown, Streak, WatchPolicy } from "./types.ts";
 
@@ -155,12 +155,12 @@ export function estimateEarn(scene: SceneInput, policy: WatchPolicy, streak: Str
   return rewardFor({ scene, quality: assumedQuality, policy, streak }).total;
 }
 
-/** Coins the clip's spend prompts ask for (Σ of their amounts). */
+/** Coins the clip's spend prompts ask for (Σ of their amounts; a free one counts its minimum, 1). */
 export function spendCost(scene: SceneInput): number {
   let n = 0;
   for (const m of scene.markers) {
     if (m.check !== "spend") continue;
-    n += parseSpendAmount(m.title) ?? 0;
+    n += spendMinimum(m.title) ?? 0;
   }
   return n;
 }

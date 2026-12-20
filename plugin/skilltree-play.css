@@ -759,6 +759,25 @@
   padding: 12px 14px;
 }
 
+/* free spend prompt: the amount the viewer chooses */
+.skilltree-play .stp-spend-amount {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+.skilltree-play .stp-spend-amount input {
+  background: var(--stp-card);
+  border: 1px solid var(--stp-gold-border);
+  border-radius: 8px;
+  color: inherit;
+  font-size: 18px;
+  padding: 8px 10px;
+  text-align: right;
+  width: 9em;
+}
+.skilltree-play .stp-spend-amount input[aria-invalid="true"] { border-color: var(--st-error); }
+
 .skilltree-play .stp-hold {
   background: #3a3220;
   border: none;
@@ -2107,6 +2126,8 @@
 }
 .skilltree-play .stp-sp-mail-send { border-radius: 999px; flex: none; }
 .skilltree-play .stp-sp-mail-icon.is-on { background: rgba(255, 255, 255, 0.1); color: var(--st-text); }
+/* the prompt needs an attachment the draft doesn't hold yet */
+.skilltree-play .stp-sp-mail-icon.is-needed { box-shadow: inset 0 0 0 2px var(--st-open); color: var(--st-open); }
 .skilltree-play .stp-sp-mail-foot .stp-small { flex: 1; min-width: 0; text-align: right; }
 
 /* camera viewfinder and attachments (mirrored, like the camera PiP) */

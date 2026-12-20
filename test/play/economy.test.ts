@@ -122,6 +122,11 @@ describe("rewards", () => {
     assert.equal(spendCost(s), 50);
   });
 
+  it("spend cost counts a free spend as its minimum (1)", () => {
+    const s = scene("1", [], { markers: [spendMarker("a", "?"), spendMarker("b", "any"), spendMarker("c", "$20")] });
+    assert.equal(spendCost(s), 22);
+  });
+
   it("effort grows with prompts, interactivity and length", () => {
     const plain = scene("1", [], { durationSec: 600 });
     const prompts = scene("2", [], {

@@ -14,9 +14,21 @@
 // viewfinder or minimizing stops a recording and keeps it. Everything is
 // held as object URLs in this component only and dropped with the draft,
 // never stored or uploaded.
+//
+// A prompt with an "Attach:" header (photo, video or any) can't be sent
+// without such an attachment: Send and Ctrl/Cmd+Enter stay disabled, the
+// draft says what is missing, the camera button is highlighted, and when
+// the clip starts waiting with nothing attached the viewfinder opens.
 import { classifyMediaError } from "../perception/errors.ts";
 import { formatCountdown } from "../player/format.ts";
-import { fitWithin, MAIL_ATTACHMENT_LIMIT, MAIL_VIDEO_MAX_SEC, pickRecorderType, type MailPrompt } from "../player/mail.ts";
+import {
+  fitWithin,
+  MAIL_ATTACHMENT_LIMIT,
+  MAIL_VIDEO_MAX_SEC,
+  pickRecorderType,
+  sendBlockedReason,
+  type MailPrompt,
+} from "../player/mail.ts";
 
 type Mode = "normal" | "min" | "max";
 
@@ -106,9 +118,16 @@ export function MailDraft(props: {
   const [recNote, setRecNote] = React.useState<string | undefined>(undefined);
   const [, tick] = React.useState(0);
 
-  // the clip waits for this draft: it can't stay tucked away
+  const blocked = sendBlockedReason(prompt.draft.attach, attachments);
+  const blockedRef = React.useRef(blocked);
+  blockedRef.current = blocked;
+
+  // the clip waits for this draft: it can't stay tucked away, and a missing
+  // attachment gets the viewfinder opened
   React.useEffect(() => {
-    if (held) setMode((m) => (m === "min" ? "normal" : m));
+    if (!held) return;
+    setMode((m) => (m === "min" ? "normal" : m));
+    if (blockedRef.current) setFinder(true);
   }, [held]);
 
   React.useEffect(() => {
@@ -235,10 +254,13 @@ export function MailDraft(props: {
 
   const title = subject.trim() || "New message";
   const toggle = (m: Mode) => setMode((cur) => (cur === m ? "normal" : m));
+  const send = () => {
+    if (!blocked) props.onSend();
+  };
   const onKeyDown = (e: { key: string; ctrlKey: boolean; metaKey: boolean; preventDefault(): void }) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      props.onSend();
+      send();
     }
   };
   const recSec = recording ? (Date.now() - recording.startedMs) / 1000 : 0;
@@ -373,7 +395,13 @@ export function MailDraft(props: {
             </div>
           )}
           <div className="stp-sp-mail-foot">
-            <button type="button" className="stp-btn stp-btn-orange stp-btn-sm stp-sp-mail-send" onClick={props.onSend} title="Send (Ctrl+Enter)">
+            <button
+              type="button"
+              className="stp-btn stp-btn-orange stp-btn-sm stp-sp-mail-send"
+              onClick={send}
+              disabled={!!blocked}
+              title={blocked ?? "Send (Ctrl+Enter)"}
+            >
               Send
               <svg {...ICON}>
                 <path d="M10 14L21 3M21 3l-6.5 18a.55.55 0 0 1-1 0L10 14l-7-3.5a.55.55 0 0 1 0-1L21 3" />
@@ -381,11 +409,11 @@ export function MailDraft(props: {
             </button>
             <button
               type="button"
-              className={`stp-sp-mail-icon${finder ? " is-on" : ""}`}
+              className={`stp-sp-mail-icon${finder ? " is-on" : ""}${blocked ? " is-needed" : ""}`}
               onClick={() => setFinder((f) => !f)}
-              aria-label="Attach a photo or video from your camera"
+              aria-label={blocked ? `${blocked}: open the camera` : "Attach a photo or video from your camera"}
               aria-pressed={finder}
-              title="Attach a photo or video from your camera"
+              title={blocked ? `${blocked}: open the camera` : "Attach a photo or video from your camera"}
             >
               <svg {...ICON}>
                 <path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" />
@@ -393,6 +421,7 @@ export function MailDraft(props: {
               </svg>
             </button>
             <span className={`stp-small ${held ? "stp-orange" : "stp-muted"}`} role="status">
+              {blocked && <span className="stp-orange stp-sp-mail-need">{blocked}. </span>}
               {held ? "The clip waits until you send this." : `Send within ${formatCountdown(props.holdInSec)} or the clip waits`}
             </span>
           </div>

@@ -1,7 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MarkerInput } from "../../src/core/types.ts";
-import { MAIL_END_MARGIN_SEC, fitWithin, mailHoldAt, mailPrompts, nextMail, parseMailTitle, pickRecorderType } from "../../src/player/mail.ts";
+import {
+  MAIL_END_MARGIN_SEC,
+  canSend,
+  fitWithin,
+  mailHoldAt,
+  mailPrompts,
+  nextMail,
+  parseAttachRequirement,
+  parseMailTitle,
+  pickRecorderType,
+  sendBlockedReason,
+} from "../../src/player/mail.ts";
 import { DEFAULT_PROMPT_WINDOWS, promptSpecs } from "../../src/prompts/specs.ts";
 
 const m = (id: string, seconds: number, extra: Partial<MarkerInput> = {}): MarkerInput => ({
@@ -90,4 +101,47 @@ test("pickRecorderType: the first supported format, undefined without one", () =
     }),
     undefined,
   );
+});
+
+test("parseMailTitle: an Attach header, any order and case, with aliases", () => {
+  assert.deepEqual(parseMailTitle("Attach: photo | To: a@b.c | Subject: Hi | Look"), {
+    to: "a@b.c",
+    subject: "Hi",
+    body: "Look",
+    attach: "photo",
+  });
+  assert.deepEqual(parseMailTitle("subject: S | ATTACH: Video | body"), { to: "", subject: "S", body: "body", attach: "video" });
+  assert.equal(parseMailTitle("Attach: any | x").attach, "any");
+  assert.equal(parseMailTitle("Attach: pic | x").attach, "photo");
+  assert.equal(parseMailTitle("Attach: clip | x").attach, "video");
+  // an unknown kind is dropped, with its segment
+  assert.deepEqual(parseMailTitle("Attach: song | x"), { to: "", subject: "", body: "x" });
+  // only leading segments are headers
+  assert.equal(parseMailTitle("Hi | Attach: photo | x").attach, undefined);
+});
+
+test("parseAttachRequirement maps words to kinds", () => {
+  assert.equal(parseAttachRequirement(" Image "), "photo");
+  assert.equal(parseAttachRequirement("picture"), "photo");
+  assert.equal(parseAttachRequirement("VIDEO"), "video");
+  assert.equal(parseAttachRequirement("any"), "any");
+  assert.equal(parseAttachRequirement(""), undefined);
+});
+
+test("canSend / sendBlockedReason: the required attachment kind", () => {
+  const photo = { kind: "photo" as const };
+  const video = { kind: "video" as const };
+  assert.equal(canSend(undefined, []), true);
+  assert.equal(canSend("photo", []), false);
+  assert.equal(canSend("photo", [video]), false);
+  assert.equal(canSend("photo", [video, photo]), true);
+  assert.equal(canSend("video", [photo]), false);
+  assert.equal(canSend("video", [video]), true);
+  assert.equal(canSend("any", []), false);
+  assert.equal(canSend("any", [photo]), true);
+  assert.equal(sendBlockedReason(undefined, []), undefined);
+  assert.equal(sendBlockedReason("photo", []), "Attach a photo to send");
+  assert.equal(sendBlockedReason("video", [photo]), "Attach a video to send");
+  assert.equal(sendBlockedReason("any", []), "Attach a photo or video to send");
+  assert.equal(sendBlockedReason("any", [video]), undefined);
 });

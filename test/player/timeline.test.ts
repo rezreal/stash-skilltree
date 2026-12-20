@@ -101,3 +101,20 @@ test("timelineDots: state per prompt and spend marker", () => {
   );
   assert.equal(dots[1].title, "gaze", "empty titles fall back to the check");
 });
+
+test("timelineDots: a free spend's title says any amount, then what was sent", () => {
+  const markers: MarkerInput[] = [
+    { id: "s1", title: "?", seconds: 10, endSeconds: 15, check: "spend" },
+    { id: "s2", title: "any", seconds: 20, endSeconds: 25, check: "spend" },
+    { id: "s3", title: "30", seconds: 30, endSeconds: 35, check: "spend" },
+  ];
+  const dots = timelineDots(markers, [], [{ markerId: "s1", amount: 25, at: 11, accepted: true }], 22, 100);
+  assert.deepEqual(
+    dots.map((d) => [d.markerId, d.state, d.title]),
+    [
+      ["s1", "accepted", "Spent 25"],
+      ["s2", "active", "Spend any amount"],
+      ["s3", "upcoming", "Spend 30"],
+    ],
+  );
+});

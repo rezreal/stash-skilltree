@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildGraph, DEFAULT_NEED, parseSpendAmount } from "../../src/core/index.ts";
+import { buildGraph, DEFAULT_NEED, FREE_SPEND_MIN, isFreeSpend, parseSpendAmount, spendMinimum } from "../../src/core/index.ts";
 import { interest, library, quick, scene, spendMarker } from "./fixtures.ts";
 
 test("tags with the same topic and level merge into one node", () => {
@@ -101,6 +101,30 @@ test("toll when every scene has a spend marker", () => {
   assert.equal(g.nodes.get("noamount:0")!.toll, undefined);
   assert.equal(parseSpendAmount("between 30 and 20"), 20);
   assert.equal(parseSpendAmount("none"), undefined);
+});
+
+test("free spend: \"?\" or \"any\" lets the viewer choose; it counts its minimum", () => {
+  assert.equal(isFreeSpend("?"), true);
+  assert.equal(isFreeSpend("  ? "), true);
+  assert.equal(isFreeSpend("Any"), true);
+  assert.equal(isFreeSpend("any 20"), false);
+  assert.equal(isFreeSpend("20?"), false);
+  assert.equal(isFreeSpend(""), false);
+  assert.equal(spendMinimum("?"), FREE_SPEND_MIN);
+  assert.equal(spendMinimum("pay 30"), 30);
+  assert.equal(spendMinimum("lots"), undefined);
+
+  const lib = library({
+    interestTags: [interest("t", "free", 0), interest("u", "mixed", 0)],
+    scenes: [
+      scene("s1", ["t"], { markers: [spendMarker("m1", "?")] }),
+      scene("s2", ["u"], { markers: [spendMarker("m2", "any")] }),
+      scene("s3", ["u"], { markers: [spendMarker("m3", "40")] }),
+    ],
+  });
+  const g = buildGraph(lib);
+  assert.deepEqual(g.nodes.get("free:0")!.toll, { amount: FREE_SPEND_MIN });
+  assert.deepEqual(g.nodes.get("mixed:0")!.toll, { amount: FREE_SPEND_MIN });
 });
 
 test("build issues: syntax errors and unknown refs", () => {

@@ -3,6 +3,8 @@
 // prefilled from the marker's title, and stays open while the clip plays.
 // The marker's end is the latest time to send it: from there the video
 // waits (paused) until the viewer presses Send. Sending passes the prompt.
+// An "Attach: photo|video|any" header makes an attachment of that kind
+// required: Send stays disabled until the draft holds one.
 // Pure, tested under node --test.
 import type { Id, MarkerInput } from "../core/types.ts";
 import { DEFAULT_PROMPT_WINDOWS } from "../prompts/specs.ts";
@@ -11,12 +13,17 @@ import { markerWindow, type MarkerWindow } from "./markers.ts";
 /** the hold point stays this far before the clip's end, so the clip can't end around an open draft */
 export const MAIL_END_MARGIN_SEC = 0.5;
 
+/** the attachment a mail prompt requires: a photo, a video, or either */
+export type MailAttachRequirement = "photo" | "video" | "any";
+
 export interface MailDraft {
   /** empty: no recipient prefilled */
   to: string;
   /** empty: no subject prefilled */
   subject: string;
   body: string;
+  /** Send needs an attachment of this kind; absent: none needed */
+  attach?: MailAttachRequirement;
 }
 
 export interface MailPrompt {
@@ -25,12 +32,28 @@ export interface MailPrompt {
   window: MarkerWindow;
 }
 
-const HEADER = /^\s*(to|subject)\s*:([^|]*)\|/i;
+const HEADER = /^\s*(to|subject|attach)\s*:([^|]*)\|/i;
+
+const ATTACH_WORDS: Record<string, MailAttachRequirement> = {
+  photo: "photo",
+  image: "photo",
+  picture: "photo",
+  pic: "photo",
+  video: "video",
+  clip: "video",
+  any: "any",
+};
+
+/** an Attach header's value: "photo" / "image" / "picture" / "pic", "video" / "clip", "any"; else undefined */
+export function parseAttachRequirement(value: string): MailAttachRequirement | undefined {
+  return ATTACH_WORDS[value.trim().toLowerCase()];
+}
 
 /**
- * The draft a marker title prefills: optional leading "To: …|" and
- * "Subject: …|" segments (any order), then the body. A literal \n in the
- * body is a line break (stash marker titles are one line).
+ * The draft a marker title prefills: optional leading "To: …|",
+ * "Subject: …|" and "Attach: photo|video|any |" segments (any order), then
+ * the body. A literal \n in the body is a line break (stash marker titles
+ * are one line). An Attach value it doesn't know is dropped.
  * "To: boss@example.com | Subject: Monday | Hi,\n\nsorry" ->
  * { to: "boss@example.com", subject: "Monday", body: "Hi,\n\nsorry" }
  */
@@ -38,11 +61,31 @@ export function parseMailTitle(title: string): MailDraft {
   const draft: MailDraft = { to: "", subject: "", body: "" };
   let rest = title;
   for (let m = HEADER.exec(rest); m; m = HEADER.exec(rest)) {
-    draft[m[1]!.toLowerCase() as "to" | "subject"] = m[2]!.trim();
+    const key = m[1]!.toLowerCase();
+    if (key === "attach") {
+      const req = parseAttachRequirement(m[2]!);
+      if (req) draft.attach = req;
+    } else draft[key as "to" | "subject"] = m[2]!.trim();
     rest = rest.slice(m[0].length);
   }
   draft.body = rest.replace(/[ \t]*\\n[ \t]*/g, "\n").trim();
   return draft;
+}
+
+/** whether a draft with these attachments may be sent */
+export function canSend(attach: MailAttachRequirement | undefined, attachments: ReadonlyArray<{ kind: "photo" | "video" }>): boolean {
+  if (!attach) return true;
+  if (attach === "any") return attachments.length > 0;
+  return attachments.some((a) => a.kind === attach);
+}
+
+/** why Send is disabled ("Attach a photo to send"), or undefined when it isn't */
+export function sendBlockedReason(
+  attach: MailAttachRequirement | undefined,
+  attachments: ReadonlyArray<{ kind: "photo" | "video" }>,
+): string | undefined {
+  if (canSend(attach, attachments)) return undefined;
+  return attach === "any" ? "Attach a photo or video to send" : `Attach a ${attach} to send`;
 }
 
 /** mail markers, by start time */

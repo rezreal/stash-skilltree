@@ -28,6 +28,7 @@ import { HoldButton } from "../player/HoldButton.tsx";
 import type { PlayData } from "../player/usePlayData.ts";
 import { abortReasonText, baseLabel, fogLabel, newlyCompleted, newlyVisible, seriesSummaryLine } from "../player/view.ts";
 import type { RuleResult } from "./controller.ts";
+import { freeSpendDefault, parseChosenSpend } from "../player/markers.ts";
 import type { OpenSpend, SaveState, StartSnapshot } from "./useSkilltreeSession.ts";
 
 export const TEST_NOT_SAVED = "Test mode – not saved";
@@ -81,10 +82,18 @@ export function InattentionOverlay(props: { text: PauseText; abortInSec: number;
   );
 }
 
-export function SpendDialog(props: { open: OpenSpend; balance: number; onAccept: () => void; onDecline: () => void }) {
+/**
+ * A spend prompt. A free one ("?" title) asks how much: a whole number from
+ * 1 to the balance, starting at min(10, balance); Hold to send spends that.
+ */
+export function SpendDialog(props: { open: OpenSpend; balance: number; onAccept: (amount?: number) => void; onDecline: () => void }) {
   const { prompt, deadlineMs } = props.open;
+  const free = !!prompt.free;
+  const [text, setText] = React.useState(() => String(freeSpendDefault(props.balance)));
   const left = (deadlineMs - Date.now()) / 1000;
   const affordable = props.balance >= prompt.amount;
+  const chosen = free ? parseChosenSpend(text, props.balance) : prompt.amount;
+  const amount = chosen ?? prompt.amount;
   return (
     <div className="stp-overlay is-light stp-sp-active">
       <div className="stp-dialog" role="dialog" aria-modal="true" aria-labelledby="stp-sp-spend-title">
@@ -94,28 +103,53 @@ export function SpendDialog(props: { open: OpenSpend; balance: number; onAccept:
           </span>
           <div className="stp-col">
             <span id="stp-sp-spend-title" className="stp-dialog-title">
-              Send {formatCoins(prompt.amount)} stashcoins
+              {free ? "Send stashcoins – you choose how many" : `Send ${formatCoins(prompt.amount)} stashcoins`}
             </span>
             <span className="stp-small stp-mono stp-muted">
               marker {formatDuration(prompt.window.start)} · confirm within {formatCountdown(left)}
             </span>
           </div>
         </div>
+        {free && affordable && (
+          <label className="stp-spend-amount">
+            <span>Amount</span>
+            <input
+              type="number"
+              inputMode="numeric"
+              autoFocus
+              className="stp-mono"
+              min={1}
+              max={Math.floor(props.balance)}
+              step={1}
+              value={text}
+              onChange={(e) => setText(e.currentTarget.value)}
+              aria-invalid={chosen === undefined}
+            />
+          </label>
+        )}
         <div className="stp-balance-row stp-mono">
           <span>balance</span>
           <span>
-            {formatCoins(props.balance)} → {formatCoins(props.balance - prompt.amount)}
+            {formatCoins(props.balance)} → {formatCoins(props.balance - amount)}
           </span>
         </div>
-        {affordable ? (
-          <HoldButton
-            label="Hold to send"
-            hint="Press and hold for a second (mouse, touch, or hold Enter)"
-            autoFocus
-            onConfirm={props.onAccept}
-          />
-        ) : (
+        {!affordable ? (
           <p className="stp-error stp-small">You have {formatCoins(props.balance)} stashcoins, not enough for this prompt.</p>
+        ) : (
+          <>
+            {chosen === undefined && (
+              <p className="stp-error stp-small" role="status">
+                Choose a whole number from 1 to {formatCoins(props.balance)}.
+              </p>
+            )}
+            <HoldButton
+              label="Hold to send"
+              hint="Press and hold for a second (mouse, touch, or hold Enter)"
+              autoFocus={!free}
+              disabled={chosen === undefined}
+              onConfirm={() => (chosen !== undefined ? props.onAccept(free ? chosen : undefined) : undefined)}
+            />
+          </>
         )}
         <button type="button" className="stp-btn stp-btn-outline" onClick={props.onDecline}>
           Decline · this clip fails

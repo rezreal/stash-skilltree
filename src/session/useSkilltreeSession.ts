@@ -34,7 +34,7 @@ import {
 import type { Ledger, PromptResult, SessionCommit, SessionState, SpendEvent, Streak, WatchPolicy } from "../play/types.ts";
 import { errorText } from "../player/common.tsx";
 import { mailHoldAt, mailPrompts, nextMail, type MailPrompt } from "../player/mail.ts";
-import { missedSpends, pendingSpend, spendPrompts, spentInSession, type SpendPrompt } from "../player/markers.ts";
+import { missedSpends, pendingSpend, spendAmountFor, spendPrompts, spentInSession, type SpendPrompt } from "../player/markers.ts";
 import type { AttentionReading } from "../player/gazeView.ts";
 import { useAttentionSource, type AttentionSource } from "../player/useAttentionSource.ts";
 import type { PlayData } from "../player/usePlayData.ts";
@@ -108,7 +108,8 @@ export interface SkilltreeSession {
   spends: SpendPrompt[];
   prompts: MarkerInput[];
   openSpend: OpenSpend | undefined;
-  decideSpend: (prompt: SpendPrompt, accepted: boolean) => void;
+  /** `amount`: the coins chosen for a free spend prompt (clamped to 1..balance; default 10) */
+  decideSpend: (prompt: SpendPrompt, accepted: boolean, amount?: number) => void;
   /** the mail draft on screen */
   openMail: MailPrompt | undefined;
   /** the open draft is past its marker's end: the clip waits for Send */
@@ -185,6 +186,8 @@ export function useSkilltreeSession(input: SkilltreeSessionInput): SkilltreeSess
   const [, forceTick] = React.useState(0);
 
   const balance = start.ledger.balance - spentInSession(session.spends);
+  const balanceRef = React.useRef(balance);
+  balanceRef.current = balance;
   // gaze over the player while a tracker is connected, focus + activity otherwise
   const attention = useAttentionSource(() => handle.container(), data.idleSec);
   const adjustRef = React.useRef(input.adjustAttention);
@@ -209,12 +212,12 @@ export function useSkilltreeSession(input: SkilltreeSessionInput): SkilltreeSess
   }, [handle]);
 
   const decideSpend = React.useCallback(
-    (prompt: SpendPrompt, accepted: boolean) => {
+    (prompt: SpendPrompt, accepted: boolean, amount?: number) => {
       if (decidedRef.current.has(prompt.marker.id)) return;
       decidedRef.current.add(prompt.marker.id);
       const event: SpendEvent = {
         markerId: prompt.marker.id,
-        amount: prompt.amount,
+        amount: spendAmountFor(prompt, amount, balanceRef.current),
         at: handle.video() ? handle.currentTime() : prompt.window.start,
         accepted,
       };

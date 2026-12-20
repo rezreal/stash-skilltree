@@ -36,13 +36,36 @@ export function parseSpendAmount(title: string): number | undefined {
   return min;
 }
 
+/** spend marker titles that let the viewer choose the amount ("?", "any") */
+const FREE_SPEND_TITLES = new Set(["?", "any"]);
+
+/**
+ * A free spend prompt: the viewer chooses how much to send (at least
+ * FREE_SPEND_MIN, at most the balance). Title "?" or "any", trimmed,
+ * any case.
+ */
+export function isFreeSpend(title: string): boolean {
+  return FREE_SPEND_TITLES.has(title.trim().toLowerCase());
+}
+
+/** the least a free spend prompt takes */
+export const FREE_SPEND_MIN = 1;
+
+/**
+ * The least a spend marker takes: its amount, or FREE_SPEND_MIN for a free
+ * one (what tolls and clip cost estimates count). undefined: no amount.
+ */
+export function spendMinimum(title: string): number | undefined {
+  return isFreeSpend(title) ? FREE_SPEND_MIN : parseSpendAmount(title);
+}
+
 function sceneTollAmount(scene: SceneInput): { hasSpend: boolean; amount?: number } {
   let hasSpend = false;
   let amount: number | undefined;
   for (const m of scene.markers) {
     if (m.check !== "spend") continue;
     hasSpend = true;
-    const n = parseSpendAmount(m.title);
+    const n = spendMinimum(m.title);
     if (n !== undefined && (amount === undefined || n < amount)) amount = n;
   }
   return { hasSpend, amount };

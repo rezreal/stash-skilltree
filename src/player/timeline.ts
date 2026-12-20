@@ -1,5 +1,6 @@
 // Timeline below the video: attended intervals, gaps, marker dots.
 // Pure, tested under node --test.
+import { isFreeSpend } from "../core/graph.ts";
 import type { Id, MarkerInput } from "../core/types.ts";
 import type { Interval, PromptResult, SpendEvent } from "../play/types.ts";
 import { DEFAULT_PROMPT_WINDOWS } from "../prompts/specs.ts";
@@ -99,7 +100,8 @@ export function timelineDots(
     if (m.check === "spend") {
       const s = spendBy.get(m.id);
       const state: DotState = s ? (s.accepted ? "accepted" : "declined") : inside ? "active" : "upcoming";
-      out.push({ markerId: m.id, kind: "spend", state, left, title: `Spend ${m.title}`.trim() });
+      const title = !isFreeSpend(m.title) ? `Spend ${m.title}`.trim() : s?.accepted ? `Spent ${s.amount}` : "Spend any amount";
+      out.push({ markerId: m.id, kind: "spend", state, left, title });
     } else {
       const p = promptBy.get(m.id);
       const state: DotState = p ? (p.passed ? "passed" : "failed") : inside ? "active" : "upcoming";
