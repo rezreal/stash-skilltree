@@ -1,9 +1,9 @@
 // The vendored SDK against a simulated tracker, alone and under createTobiiSource.
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { areaFromSetup } from "../../src/gaze/displayArea.ts";
+import { areaFromSetup, saveArea } from "../../src/gaze/displayArea.ts";
 import { createTobiiSource, loadDeviceCalibration, storeDeviceCalibration, type StorageLike, type TobiiSdk, type UsbLike } from "../../src/gaze/tobii.ts";
-import { loadSdk, OP, REJECTED, SimTracker } from "./simTracker.ts";
+import { areaPayload, loadSdk, OP, REJECTED, SimTracker } from "./simTracker.ts";
 
 const log = console.log;
 const warn = console.warn;
@@ -71,8 +71,27 @@ describe("the display area on the wire", () => {
 });
 
 describe("the tracker's own calibration on the wire", () => {
+  it("survives a power cycle: area back first, then the calibration made with it", async () => {
+    const sim = new SimTracker();
+    const storage = memory();
+    const source = await tracker(sim, storage);
+    saveArea({ x: -3840, y: 0, width: 3840, height: 2160 }, await source.setDisplayArea!(AREA), storage);
+    await source.deviceCalibration!.start();
+    await source.deviceCalibration!.finish();
+    await source.deviceCalibration!.commit();
+    source.disconnect();
+
+    const cycled = new SimTracker();
+    const again = await tracker(cycled, storage);
+    assert.deepEqual(again.status().displayMm, { width: 600, height: 340 });
+    assert.deepEqual([...cycled.calibration], [1, 2, 3]);
+    assert.ok(cycled.ops.indexOf(OP.setArea) < cycled.ops.indexOf(OP.calUpload));
+    again.disconnect();
+  });
+
   it("commit stores the new one, rollback uploads the old one again", async () => {
     const sim = new SimTracker();
+    sim.area = areaPayload(600, 340);
     const storage = memory();
     const source = await tracker(sim, storage);
     const cal = source.deviceCalibration!;
@@ -88,12 +107,13 @@ describe("the tracker's own calibration on the wire", () => {
     assert.equal(loadDeviceCalibration(storage), undefined);
     await measure();
     assert.equal(await cal.commit(), true);
-    assert.deepEqual([...loadDeviceCalibration(storage)!], [1, 2, 3]);
+    assert.deepEqual([...loadDeviceCalibration(storage)!.blob], [1, 2, 3]);
     source.disconnect();
   });
 
   it("a rejected point is no longer taken for an accepted one", async () => {
     const sim = new SimTracker();
+    sim.area = areaPayload(600, 340);
     const source = await tracker(sim);
     await source.deviceCalibration!.start();
     sim.status.set(OP.calAdd, REJECTED);
@@ -116,7 +136,8 @@ describe("the tracker's own calibration on the wire", () => {
     await src.close();
 
     const storage = memory();
-    storeDeviceCalibration(new Uint8Array([8]), storage);
+    sim.area = areaPayload(600, 340);
+    storeDeviceCalibration({ blob: new Uint8Array([8]), area: areaFromSetup({ widthMm: 600, heightMm: 340, gapMm: 0, offsetMm: 0 }) }, storage);
     const source = await tracker(sim, storage);
     assert.match(source.status().message!, /couldn't be applied/);
     source.disconnect();

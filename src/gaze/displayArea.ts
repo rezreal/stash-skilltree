@@ -89,11 +89,16 @@ export interface SavedArea {
 const finite = (v: unknown, keys: string[]): boolean =>
   typeof v === "object" && v !== null && keys.every((k) => Number.isFinite((v as Record<string, unknown>)[k]));
 
+export function isCorners(v: unknown): v is DisplayCorners {
+  if (typeof v !== "object" || v === null) return false;
+  const { tl, tr, bl } = v as Partial<DisplayCorners>;
+  return [tl, tr, bl].every((p) => finite(p, ["x", "y", "z"]));
+}
+
 function isSavedArea(v: unknown): v is SavedArea {
   if (typeof v !== "object" || v === null) return false;
   const { display, corners } = v as Partial<SavedArea>;
-  if (!finite(display, ["x", "y", "width", "height"]) || typeof corners !== "object" || corners === null) return false;
-  return [corners.tl, corners.tr, corners.bl].every((p) => finite(p, ["x", "y", "z"])) && plausibleArea(corners);
+  return finite(display, ["x", "y", "width", "height"]) && isCorners(corners) && plausibleArea(corners);
 }
 
 function loadAreas(storage: StorageLike): SavedArea[] {

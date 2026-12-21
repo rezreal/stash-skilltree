@@ -1,8 +1,8 @@
 // The tracker's display area on the calibration screen: what it holds, a
-// form to write another one, and writing back the one saved for this display
-// after the tracker lost it. It changes the tracker's own setup, so nothing
-// here is written without a click on a button that shows the old and the new
-// values.
+// form to write another one, and a button for the one saved for this display.
+// It changes the tracker's own setup, so nothing here is written without a
+// click on a button that shows the old and the new values. (On connect the
+// source gives a tracker that lost its area the saved one back.)
 import type { DisplayCorners } from "../gaze/types.ts";
 import { loadArea, sameArea, saveArea, windowDisplay } from "../gaze/index.ts";
 import { errorText as messageOf } from "./common.tsx";
@@ -74,7 +74,8 @@ export function TrackerSetup() {
         <div className="stp-col stp-gap-sm">
           <p className="stp-muted stp-lh">
             Measure the visible picture without the frame. The tracker belongs centred under it; 10 mm fits one stuck to the
-            lower edge. This changes the setup stored in the tracker itself, which it forgets when it is unplugged.
+            lower edge. This changes the setup in the tracker itself. The tracker forgets it when it is unplugged; the values are
+            kept in this browser and written back on the next connect.
           </p>
           <div className="stp-form-grid">
             {field("diagonalIn", "Diagonal in inches (fills in the size)")}

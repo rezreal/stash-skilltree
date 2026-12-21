@@ -42,15 +42,18 @@ that the tracker isn't set up and doesn't start a calibration. Enter the
 picture's width and height in mm (or its diagonal in inches) under **Set the
 tracker up for this display** and press **Write this to the tracker**. This
 changes the setup stored in the tracker itself, so it happens only on that
-click. The values are kept in the browser for each display, and after the next
-unplugging one click writes them back.
+click. The values are kept in the browser for each display and written back on
+connect when the tracker has lost its setup; a setup it still has is never
+overwritten.
 
 Then calibrate. The dots start once the window fills the display, and a window
 that changes while they run stops the calibration. When too few points work,
 the page lists the reason for each: no eyes detected, eyes seen only briefly,
 or a gaze too scattered. The tracker's own calibration is stored only when you
 save the result. If you stop or it fails, the previous one is put back.
-**Forget the stored tracker calibration** removes the stored one.
+It is used again only with the display setup it was made with, so calibrate
+again after changing that; one stored by version 0.11.0 or older isn't used any
+more. **Forget the stored tracker calibration** removes the stored one.
 
 The calibration remembers its display, so calibrate again after moving the
 tracker or rearranging the displays. If the gaze is still off, open **Display

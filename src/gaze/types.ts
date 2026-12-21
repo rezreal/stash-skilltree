@@ -89,7 +89,8 @@ export interface GazeSource {
   /**
    * Writes the display area into the tracker, reads it back and resolves
    * with what it holds; rejects when it didn't take. Changes the tracker's
-   * own setup: only on an explicit click.
+   * own setup: only on an explicit click. On connect the source itself only
+   * gives a reset tracker the area saved for the display back.
    */
   setDisplayArea?(corners: DisplayCorners): Promise<DisplayCorners>;
 }

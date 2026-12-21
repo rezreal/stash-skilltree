@@ -517,6 +517,7 @@ function SourceLine() {
         <span>{sourceTitle(status.kind, status.signal)}</span>
         <span className={`stp-tone-${chip.tone}`}>{connected ? "connected" : status.connection}</span>
       </div>
+      {connected && status.message && <p className="stp-small stp-orange stp-lh">{status.message}</p>}
       {!connected && chip.hint && <p className="stp-small stp-muted stp-lh">{chip.hint}</p>}
       {chip.canConnect && (
         <button type="button" className="stp-btn stp-btn-outline stp-btn-sm stp-self-start" onClick={gaze.connect}>
@@ -567,7 +568,7 @@ function StoredDeviceCalibration(props: { cal: DeviceCalibration }) {
   if (!props.cal.stored()) return null;
   return (
     <div className="stp-col stp-gap-sm">
-      <p className="stp-small stp-muted stp-lh">The tracker's own calibration is stored in this browser and used on every connect.</p>
+      <p className="stp-small stp-muted stp-lh">The tracker's own calibration is stored in this browser. It is used on every connect while the tracker has the same display setup.</p>
       <button
         type="button"
         className="stp-btn stp-btn-outline stp-btn-sm stp-self-start"
