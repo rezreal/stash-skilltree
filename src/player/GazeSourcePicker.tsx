@@ -1,7 +1,7 @@
 // Picks the gaze source (the gazeSource plugin setting) from a list, on the
 // calibrate page and in the player's sensors panel. Stash shows a STRING
 // setting as a free text box, so choosing "webxr" there meant typing it.
-// Saved through stash's configurePlugin mutation (gazeSourceSave.ts), which
+// Saved through stash's configurePlugin mutation (pluginSettingsSave.ts), which
 // makes stash reload its configuration; the shared source in useGaze then
 // follows the new setting by itself. When this stash has no configurePlugin,
 // says what to type in the settings.
@@ -9,8 +9,8 @@ import type { GazeSettings } from "../gaze/types.ts";
 import { createClient } from "../stash/client.ts";
 import { useConfigurePlugin, usePluginSettings } from "../ui/pluginApi.ts";
 import { errorText } from "./common.tsx";
-import { saveGazeSource } from "./gazeSourceSave.ts";
-import { GAZE_SOURCE_OPTIONS, gazeSettings, isGazeSource } from "./gazeView.ts";
+import { GAZE_SOURCE_OPTIONS, gazeSettings, isGazeSource, withGazeSource } from "./gazeView.ts";
+import { savePluginSettings } from "./pluginSettingsSave.ts";
 
 export function GazeSourcePicker(props: { className?: string }) {
   const current = gazeSettings(usePluginSettings()).source;
@@ -35,7 +35,7 @@ export function GazeSourcePicker(props: { className?: string }) {
     setPending(value);
     setNote(undefined);
     try {
-      await saveGazeSource(createClient(), configurePlugin, value);
+      await savePluginSettings(createClient(), configurePlugin, (now) => withGazeSource(now, value));
     } catch (err) {
       setPending(undefined);
       setNote({ tone: "red", text: `Couldn't save: ${errorText(err)}` });

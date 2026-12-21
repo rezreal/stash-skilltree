@@ -10,6 +10,7 @@ import {
   limitsLine,
   median,
   mergePluginSettings,
+  withRangeEdits,
   previewPoints,
   previewY,
   scoreLine,
@@ -410,4 +411,11 @@ describe("match glow", () => {
     assert.equal(trackGlowIntensity("0"), 0);
     assert.equal(trackGlowIntensity(150), 1);
   });
+});
+
+it("withRangeEdits changes only the edited fields; emptying one removes it", () => {
+  const now = { sensorValidMin: 31, trackMaxDepth: 60, trackMaxHoldSec: 5, gazeSource: "webxr" };
+  assert.deepEqual(withRangeEdits(now, { maxHoldSec: "4" }), { ...now, trackMaxHoldSec: 4 });
+  assert.deepEqual(withRangeEdits(now, { validMin: "" }), { trackMaxDepth: 60, trackMaxHoldSec: 5, gazeSource: "webxr" });
+  assert.throws(() => withRangeEdits(now, { maxDepth: "120" }), /0 to 100/);
 });

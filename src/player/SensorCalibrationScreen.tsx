@@ -12,8 +12,8 @@
 // - Device: "Find my sensor" lists what a Bluetooth device offers
 //   (discover.ts) and saves the chosen service / characteristic / format.
 // Settings are saved through stash's configurePlugin mutation, merged into
-// the whole map (it replaces it), or shown to type in when that isn't
-// available.
+// the server's current map (pluginSettingsSave.ts), or shown to type in when
+// that isn't available.
 import type * as ReactTypes from "react";
 import type { TrackCalibration, ValueFormat } from "../track/types.ts";
 import { calibrate, toPosition } from "../track/index.ts";
@@ -26,9 +26,11 @@ import {
   type DiscoveryResult,
 } from "../sensors/discover.ts";
 import { VALUE_FORMATS, isValueFormat } from "../sensors/value.ts";
-import { PLUGIN_ID, useConfigurePlugin, usePluginSettings } from "../ui/pluginApi.ts";
+import { createClient } from "../stash/client.ts";
+import { useConfigurePlugin, usePluginSettings } from "../ui/pluginApi.ts";
 import { router } from "./api.ts";
 import { PLAY_ROUTE, errorText } from "./common.tsx";
+import { savePluginSettings } from "./pluginSettingsSave.ts";
 import {
   CAPTURE_MS,
   SENSOR_TABS,
@@ -39,7 +41,6 @@ import {
   captureProblem,
   limitsLine,
   mergePluginSettings,
-  mergeSettings,
   parseRangeForm,
   parseSensorTab,
   rangeFormFrom,
@@ -50,6 +51,7 @@ import {
   settingsLines,
   tracePolylines,
   validRangeText,
+  withRangeEdits,
   type Capture,
   type RangeForm,
   type SensorSettingsPatch,
@@ -584,8 +586,15 @@ function RangeTab(props: { sensor: TrackSensorHandle }) {
   const { sensor } = props;
   const settings = usePluginSettings();
   const configurePlugin = useConfigurePlugin();
-  const [form, setForm] = React.useState<RangeForm>(() => rangeFormFrom(settings));
+  // only what the viewer typed: the other fields keep following the saved settings
+  const [edits, setEdits] = React.useState<Partial<RangeForm>>({});
+  const form: RangeForm = { ...rangeFormFrom(settings), ...edits };
   const [saveState, setSaveState] = React.useState<SaveState>(undefined);
+  // once stash's reloaded settings have what was saved, nothing is edited any more
+  const savedForm = JSON.stringify(rangeFormFrom(settings));
+  React.useEffect(() => {
+    if (saveState?.kind === "saved") setEdits({});
+  }, [savedForm]);
   const parsed = parseRangeForm(form);
   const sample = sensor.latest();
   const connected = sensor.status?.connection === "connected";
@@ -594,7 +603,7 @@ function RangeTab(props: { sensor: TrackSensorHandle }) {
     ...(form.validMax.trim() !== "" && Number.isFinite(Number(form.validMax.replace(",", "."))) ? { validMax: Number(form.validMax.replace(",", ".")) } : {}),
   };
   const set = (k: keyof RangeForm) => (e: ReactTypes.ChangeEvent<HTMLInputElement>) => {
-    setForm({ ...form, [k]: e.currentTarget.value });
+    setEdits({ ...edits, [k]: e.currentTarget.value });
     setSaveState(undefined);
   };
 
@@ -605,7 +614,7 @@ function RangeTab(props: { sensor: TrackSensorHandle }) {
       return;
     }
     try {
-      await configurePlugin({ variables: { plugin_id: PLUGIN_ID, input: mergeSettings(settings, parsed.patch) } });
+      await savePluginSettings(createClient(), configurePlugin, (now) => withRangeEdits(now, edits));
       setSaveState({ kind: "saved" });
     } catch (err) {
       setSaveState({ kind: "error", text: errorText(err) });
@@ -681,7 +690,7 @@ function RangeTab(props: { sensor: TrackSensorHandle }) {
           type="button"
           className="stp-btn stp-btn-outline"
           onClick={() => {
-            setForm(rangeFormFrom(settings));
+            setEdits({});
             setSaveState(undefined);
           }}
         >
@@ -719,7 +728,6 @@ interface Choice {
 
 function DeviceTab(props: { sensor: TrackSensorHandle }) {
   const { sensor } = props;
-  const settings = usePluginSettings();
   const configurePlugin = useConfigurePlugin();
   const current = sensor.settings.config;
   const [extra, setExtra] = React.useState("");
@@ -774,7 +782,7 @@ function DeviceTab(props: { sensor: TrackSensorHandle }) {
       return;
     }
     try {
-      await configurePlugin({ variables: { plugin_id: PLUGIN_ID, input: mergePluginSettings(settings, patch) } });
+      await savePluginSettings(createClient(), configurePlugin, (now) => mergePluginSettings(now, patch));
       setSaveState({ kind: "saved" });
     } catch (err) {
       setSaveState({ kind: "error", text: errorText(err) });

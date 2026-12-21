@@ -516,6 +516,13 @@ export function parseRangeForm(form: RangeForm): { patch?: RangePatch; problems:
   return { patch: { sensorValidMin: validMin, sensorValidMax: validMax, trackMaxDepth: maxDepth, trackMaxHoldSec: maxHoldSec }, problems };
 }
 
+/** The whole plugin config with only the edited form fields changed; throws when the result is contradictory. */
+export function withRangeEdits(current: Record<string, unknown>, edits: Partial<RangeForm>): Record<string, unknown> {
+  const { patch, problems } = parseRangeForm({ ...rangeFormFrom(current), ...edits });
+  if (!patch) throw new Error(problems.join(" ").replace(/\.$/, ""));
+  return mergeSettings(current, patch);
+}
+
 // --- live trace ------------------------------------------------------------------------------
 
 export const TRACE_MS = 10_000;
