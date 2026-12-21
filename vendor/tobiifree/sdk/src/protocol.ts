@@ -209,6 +209,8 @@ export type TtpFrame = {
   magic: number;
   seq: number;
   op: number;
+  /** skilltree: header bytes 16..19; in a response 0 = accepted, else rejected (upstream PR #14). Undefined if unreadable. */
+  status?: number;
   /** View into wasm memory — copy if you need to retain across awaits. */
   payload: Uint8Array;
 };

@@ -24,6 +24,11 @@ function storage(): StorageLike | undefined {
   }
 }
 
+/** localStorage, undefined when the browser blocks it */
+export function browserStorage(): StorageLike | undefined {
+  return storage();
+}
+
 export function loadCurrentPerformer(store: StorageLike | undefined = storage()): string | undefined {
   try {
     const v = store?.getItem(PERFORMER_KEY);

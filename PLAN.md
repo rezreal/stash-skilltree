@@ -393,8 +393,18 @@ parameter properties) so Node can run tests directly; imports use explicit
    main one) until a calibration is saved; the calibration then keeps its
    display, so a window moved to another display reads as looked away from.
    Corrections saved without a display keep the old origin 0,0. The tracker's
-   own display area (size and position in mm) is only read, never written;
-   the calibration screen shows it under "Display details".
+   own display area (its corners in mm, `src/gaze/displayArea.ts`) is read on
+   connect. A tracker that lost power reports a few mm; that counts as not set
+   up (`displayUnset`), and the calibration doesn't start. The area is written
+   only on a click on the calibration screen, then read back and compared; it
+   is kept per display in localStorage and offered again, never written on
+   connect. "Display details" shows the raw corners.
+   The dots are placed once the calibration element fills the display
+   (`src/player/settle.ts`: requestFullscreen resolves before the resize), and
+   a stage that changes during a measurement cancels it. The tracker's own
+   calibration is a transaction: start remembers the previous blob, commit (on
+   Save) stores the new one, rollback (failure, cancel, leaving) applies the
+   previous one again.
    The source (off, Tobii, VR headset, mouse) is picked from a list on
    /skilltree/calibrate and in the sensors panel, saved as the gazeSource
    setting through stash's configurePlugin (like the sensor menu, re-reading

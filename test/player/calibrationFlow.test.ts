@@ -10,6 +10,7 @@ import {
   errorText,
   errorVerdict,
   minPairs,
+  missText,
   progressLabel,
   verifyError,
   verifyTargets,
@@ -69,7 +70,7 @@ test("calibration: points are recorded one at a time, then fitted", () => {
   assert.equal(s.step, "fitted");
   if (s.step !== "fitted") return;
   assert.equal(s.pairs.length, 4);
-  assert.equal(s.missed, 0);
+  assert.deepEqual(s.misses, []);
   // the discarded wild sample didn't move the fixation
   assert.deepEqual(s.pairs[0], { measured: { x: 120, y: 100 }, target: { x: 100, y: 100 } });
   // a pure offset is fitted away
@@ -89,9 +90,66 @@ test("calibration fails when too few points had a steady gaze", () => {
   assert.deepEqual(calibrationStep(s, { type: "retry" }), { step: "intro" });
 });
 
+/** the reason each point missed when every tick carries `make`'s samples */
+function reasons(make: (t: number, i: number) => TimedPoint | undefined, maxSpreadPx?: number) {
+  let s = calibrationStep(INITIAL_CALIBRATION_STATE, { type: "start", targets: TARGETS, nowMs: 0, device: false, maxSpreadPx });
+  for (let p = 0; p < TARGETS.length; p++) {
+    const samples: TimedPoint[] = [];
+    for (let i = 0; i < 40; i++) {
+      const t = p * POINT_MS + DISCARD_MS + i * 20;
+      const made = make(t, i);
+      if (made) samples.push(made);
+    }
+    s = calibrationStep(s, { type: "tick", nowMs: (p + 1) * POINT_MS, nowIso: NOW_ISO, samples });
+  }
+  return s;
+}
+
+test("a failed calibration says why, per point", () => {
+  const cases: [string, RegExp, (t: number, i: number) => TimedPoint | undefined][] = [
+    ["nothing", /sent nothing/, () => undefined],
+    ["eyes", /didn't see your eyes/, (t) => ({ t, x: 0, y: 0, lost: true })],
+    ["few", /didn't see your eyes/, (t, i) => (i < 5 ? { t, x: 300, y: 300 } : { t, x: 0, y: 0, lost: true })],
+    ["scattered", /jumped around/, (t, i) => ({ t, x: (i % 7) * 300, y: (i % 5) * 200 })],
+  ];
+  for (const [reason, advice, make] of cases) {
+    const s = reasons(make);
+    assert.equal(s.step, "failed");
+    if (s.step !== "failed") continue;
+    assert.match(s.message, /Only 0 of 4 points/);
+    assert.match(s.message, advice, reason);
+    assert.deepEqual(s.misses!.map((m) => [m.index, m.reason]), [0, 1, 2, 3].map((i) => [i, reason]));
+  }
+  assert.equal(missText({ index: 0, reason: "scattered", samples: 40, spreadPx: 310.4 }), "gaze too scattered (310 px)");
+  assert.equal(missText({ index: 0, reason: "few", samples: 1 }), "eyes seen only briefly (1 sample)");
+});
+
+test("the allowed scatter is the one the start asked for", () => {
+  // 80 px around the middle: too much on 1920 px, fine on an unscaled 4K display
+  const wobble = (t: number, i: number) => ({ t, x: 500 + (i % 2 ? 80 : -80), y: 300 });
+  assert.equal(reasons(wobble).step, "failed");
+  assert.equal(reasons(wobble, 100).step, "fitted");
+});
+
+test("device pass: single rejected points are survived, too many are not", () => {
+  const drive = (rejected: number) => {
+    let s = calibrationStep(INITIAL_CALIBRATION_STATE, { type: "start", targets: TARGETS, nowMs: 0, device: true });
+    s = calibrationStep(s, { type: "deviceReady", nowMs: 0 });
+    for (let i = 0; i < TARGETS.length; i++) {
+      s = calibrationStep(s, { type: "deviceAdded", index: i, rejected: i < rejected });
+      s = calibrationStep(s, { type: "tick", nowMs: (i + 1) * POINT_MS, nowIso: NOW_ISO });
+    }
+    return s;
+  };
+  const ok = drive(1);
+  assert.ok(ok.step === "device" && ok.stage === "finishing");
+  const bad = drive(2);
+  assert.ok(bad.step === "failed" && /rejected 2 of 4 points/.test(bad.message));
+});
+
 test("calibration: a fit that throws ends in failed, not a crash", () => {
   const deps = {
-    collectFixation: (ps: ViewportPoint[]) => ps[0],
+    measureFixation: (ps: ViewportPoint[]) => ({ point: ps[0] }),
     fitCalibration: (): Calibration => {
       throw new Error("singular");
     },
@@ -146,7 +204,8 @@ test("verify measures calibrated fixations on new points; save and reset", () =>
     step: "fitted",
     calibration: { ...IDENTITY_CALIBRATION, c: -20, points: 4, errorPx: 0, createdAt: NOW_ISO },
     pairs: [],
-    missed: 0,
+    misses: [],
+    maxSpreadPx: 50,
     device: false,
   };
   const checks = [
@@ -161,7 +220,7 @@ test("verify measures calibrated fixations on new points; save and reset", () =>
   if (s.step !== "verify") return;
   assert.equal(currentTarget(s), undefined);
   assert.deepEqual(s.results[0], { target: checks[0], measured: { x: 300, y: 300 }, errorPx: 0 });
-  assert.deepEqual(s.results[1], { target: checks[1] });
+  assert.deepEqual(s.results[1], { target: checks[1], miss: { index: 1, reason: "nothing", samples: 0 } });
   assert.equal(verifyError(s.results), 0);
   // ticks after the last point change nothing
   assert.equal(calibrationStep(s, { type: "tick", nowMs: 99_999, nowIso: NOW_ISO }), s);

@@ -116,22 +116,40 @@ function median(xs: number[]): number {
   return s.length % 2 === 1 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
 }
 
+export type FixationResult =
+  | { point: ViewportPoint }
+  /** few: fewer than minSamples; scattered: wider than maxSpreadPx */
+  | { reason: "few" | "scattered"; samples: number; spreadPx?: number };
+
 /**
  * Robust centre of the gaze while the user fixated one target: the
- * per-axis median. Rejected (undefined) when there are too few samples or
- * the median distance from that centre exceeds maxSpreadPx (the user wasn't
- * fixating). The caller drops the first ~300ms after the target appears.
+ * per-axis median. Rejected, with the reason, when there are too few samples
+ * or the median distance from that centre exceeds maxSpreadPx (the user
+ * wasn't fixating). The caller drops the first ~300ms after the target
+ * appears.
  */
-export function collectFixation(
-  samples: ViewportPoint[],
-  opts?: Partial<FixationOptions>,
-): ViewportPoint | undefined {
+export function measureFixation(samples: ViewportPoint[], opts?: Partial<FixationOptions>): FixationResult {
   const o = { ...DEFAULT_FIXATION, ...opts };
   const ps = samples.filter(finitePoint);
-  if (ps.length === 0 || ps.length < o.minSamples) return undefined;
+  if (ps.length === 0 || ps.length < o.minSamples) return { reason: "few", samples: ps.length };
   const centre = { x: median(ps.map((p) => p.x)), y: median(ps.map((p) => p.y)) };
-  const spread = median(ps.map((p) => Math.hypot(p.x - centre.x, p.y - centre.y)));
-  return spread > o.maxSpreadPx ? undefined : centre;
+  const spreadPx = median(ps.map((p) => Math.hypot(p.x - centre.x, p.y - centre.y)));
+  return spreadPx > o.maxSpreadPx ? { reason: "scattered", samples: ps.length, spreadPx } : { point: centre };
+}
+
+/** measureFixation's point, undefined when it was rejected. */
+export function collectFixation(samples: ViewportPoint[], opts?: Partial<FixationOptions>): ViewportPoint | undefined {
+  const r = measureFixation(samples, opts);
+  return "point" in r ? r.point : undefined;
+}
+
+/**
+ * maxSpreadPx for a display `width` CSS px wide: the default is meant for
+ * 1920. On a 4K display without scaling the same eye movement covers twice
+ * the pixels.
+ */
+export function maxSpreadFor(width: number): number {
+  return DEFAULT_FIXATION.maxSpreadPx * Math.max(1, width / 1920);
 }
 
 export function serializeCalibration(c: Calibration): string {

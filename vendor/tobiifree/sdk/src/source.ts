@@ -18,5 +18,9 @@ export interface Source {
   addCalibrationPoint(x: number, y: number): Promise<void>;
   finishCalibration(): Promise<Uint8Array>;
   calApply(blob: Uint8Array): Promise<void>;
+  /** skilltree: ends an open calibration without computing it (USB only). */
+  cancelCalibration?(): Promise<void>;
+  /** skilltree: the calibration the device holds (USB only). */
+  calRetrieve?(timeoutMs?: number): Promise<Uint8Array>;
   close(): Promise<void>;
 }

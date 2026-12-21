@@ -106,6 +106,7 @@ test("gazeChipView: off, connected (calibrated or not), disconnected, error", ()
     action: "calibrate",
     canConnect: false,
   });
+  assert.equal(gazeChipView({ source: "tobii" }, { ...connected, displayUnset: true }, true).label, "Eye tracker · set up its display");
   const uncal = gazeChipView({ source: "tobii" }, connected, false);
   assert.equal(uncal.label, "Eye tracker connected · calibrate");
   assert.equal(uncal.tone, "orange");

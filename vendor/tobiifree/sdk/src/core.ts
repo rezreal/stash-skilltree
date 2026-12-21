@@ -121,6 +121,19 @@ export function buildTtpFrameBytes(f: TtpFrame): Uint8Array {
   return out;
 }
 
+/**
+ * skilltree: the status word of the frame whose payload is at `pptr`. This
+ * wasm build doesn't export it, but it hands out the payload in place, right
+ * behind its 24-byte header [magic][seq][0][op][status][plen]. Undefined
+ * when the bytes in front of the payload aren't that header.
+ */
+function headerStatus(memory: ArrayBuffer, pptr: number, magic: number, seq: number, op: number): number | undefined {
+  if (pptr < 24) return undefined;
+  const h = new DataView(memory, pptr - 24, 24);
+  const same = h.getUint32(0) === magic >>> 0 && h.getUint32(4) === seq >>> 0 && h.getUint32(12) === op >>> 0;
+  return same ? h.getUint32(16) : undefined;
+}
+
 export async function loadCore(
   wasmBytes: BufferSource,
   events: CoreEvents,
@@ -133,7 +146,9 @@ export async function loadCore(
                      pptr: number, plen: number) => {
         const exp = instance.exports as unknown as Exports;
         const view = new Uint8Array(exp.memory.buffer, pptr, plen);
-        events.onFrame({ magic, seq, op, payload: view });
+        // skilltree: status word
+        const status = headerStatus(exp.memory.buffer, pptr, magic, seq, op);
+        events.onFrame({ magic, seq, op, payload: view, ...(status !== undefined ? { status } : {}) });
       },
       on_response: (requestId: number, pptr: number, plen: number) => {
         const exp = instance.exports as unknown as Exports;
@@ -283,6 +298,9 @@ export async function loadCore(
       return exp.cal_apply_poll();
     },
     writeScratch(blob) {
+      // skilltree: a larger blob would overwrite the wasm's own memory
+      const size = (exp as any).scratch_size() as number;
+      if (blob.byteLength > size) throw new Error(`calibration blob too large (${blob.byteLength} > ${size} bytes)`);
       const scratchPtr = exp.scratch_ptr();
       const dst = new Uint8Array(exp.memory.buffer, scratchPtr, blob.byteLength);
       dst.set(blob);

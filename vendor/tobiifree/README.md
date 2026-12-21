@@ -11,6 +11,16 @@ Changes for skilltree, all marked `skilltree:`:
   #12 and #13).
 - `sdk/src/tobii.ts`: browser-only device picking; reuses an already
   permitted device before prompting.
+- `sdk/src/core.ts`, `sdk/src/protocol.ts`: frames carry the status word of
+  their header (`TtpFrame.status`; 0 = accepted, upstream PR #14). This wasm
+  build has no `response_status()`, so it is read from the wasm memory in
+  front of the payload. `writeScratch` refuses a blob larger than its buffer.
+- `sdk/src/usb_source.ts`: requests answered with a non-zero status fail with
+  `TtpStatusError`, including the calibration upload. Setting the display area
+  waits for the ack before reading it back (a get right behind a set returns
+  the old area) and no longer swallows errors. A rejected calibration start is
+  retried after stopping an open session. New `cancelCalibration()`.
+- `sdk/src/source.ts`: optional `cancelCalibration` and `calRetrieve`.
 - Removed the Node-only `nodeusb.ts` and `gusb.ts`.
 
 Update by copying `sdk/src` from a newer upstream commit and reapplying

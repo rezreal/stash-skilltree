@@ -37,15 +37,31 @@ class FakeSdkSource implements Source {
   emit(s: SdkGazeSample): void {
     for (const l of this.listeners) l(s);
   }
+  /** what a set leaves in the tracker; default: what was written */
+  areaAfterSet: DisplayArea | undefined;
   async getDisplayArea(): Promise<DisplayArea> {
     return this.displayArea!;
   }
   async setDisplayArea(): Promise<void> {}
-  async setDisplayAreaCorners(): Promise<void> {}
+  async setDisplayAreaCorners(a: DisplayArea): Promise<void> {
+    this.calls.push("area");
+    this.displayArea = this.areaAfterSet ?? a;
+  }
+  async calRetrieve(): Promise<Uint8Array> {
+    if (!this.own) throw new Error("timed out");
+    return this.own;
+  }
+  async cancelCalibration(): Promise<void> {
+    this.calls.push("cancel");
+  }
+  /** the calibration the tracker holds before a new one */
+  own: Uint8Array | undefined;
+  rejectPoints = false;
   async startCalibration(): Promise<void> {
     this.calls.push("start");
   }
   async addCalibrationPoint(x: number, y: number): Promise<void> {
+    if (this.rejectPoints) throw Object.assign(new Error("rejected"), { name: "TtpStatusError" });
     this.calls.push(`point ${x},${y}`);
   }
   async finishCalibration(): Promise<Uint8Array> {
@@ -267,7 +283,7 @@ describe("createTobiiSource", () => {
     assert.equal(fromUsbCalls.length, 1);
   });
 
-  it("device calibration drives the SDK and stores the blob, applied on next connect", async () => {
+  it("device calibration drives the SDK; commit stores the blob, applied on next connect", async () => {
     const storage = new MemStorage();
     const t = setup({ storage });
     t.usb.devices = [DEVICE];
@@ -276,8 +292,11 @@ describe("createTobiiSource", () => {
     const cal = t.src.deviceCalibration!;
     await cal.start();
     await cal.addPoint(0.1, 0.9);
-    const blob = await cal.finish();
-    assert.deepEqual([...blob], [1, 2, 3, 250]);
+    await cal.finish();
+    assert.equal(loadDeviceCalibration(storage), undefined, "not stored before the measurement succeeded");
+    assert.equal(await cal.commit(), true);
+    const blob = new Uint8Array([1, 2, 3, 250]);
+    assert.equal(await cal.rollback(), "unchanged", "committed: nothing left to undo");
     assert.deepEqual(t.fake.calls, ["start", "point 0.1,0.9", "finish"]);
     assert.deepEqual(loadDeviceCalibration(storage), blob);
 
@@ -286,6 +305,97 @@ describe("createTobiiSource", () => {
     await u.src.connect();
     assert.deepEqual(u.fake.calls, ["apply 1,2,3,250"]);
     assert.equal(u.src.status().message, undefined);
+  });
+
+  it("rollback brings back the calibration from before and leaves the stored one alone", async () => {
+    const storage = new MemStorage();
+    storeDeviceCalibration(new Uint8Array([9]), storage);
+    const t = setup({ storage });
+    t.usb.devices = [DEVICE];
+    await t.src.connect();
+    const cal = t.src.deviceCalibration!;
+    assert.equal(await cal.rollback(), "unchanged");
+    t.fake.calls = [];
+
+    // finished, then the page's own measurement failed; the tracker's blob can't be read
+    await cal.start();
+    await cal.finish();
+    assert.equal(await cal.rollback(), "restored");
+    assert.deepEqual(t.fake.calls, ["start", "finish", "apply 9"]);
+
+    // cancelled half way; the tracker's own calibration wins over the stored one
+    t.fake.calls = [];
+    t.fake.own = new Uint8Array([7, 7]);
+    await cal.start();
+    const adding = cal.addPoint(0.5, 0.5);
+    assert.equal(await cal.rollback(), "restored");
+    assert.equal(await adding, true);
+    assert.deepEqual(t.fake.calls, ["start", "point 0.5,0.5", "cancel", "apply 7,7"]);
+    assert.deepEqual([...loadDeviceCalibration(storage)!], [9]);
+
+    // a rollback that failed is made up for by the next one
+    t.fake.applyFails = true;
+    await cal.start();
+    await cal.finish();
+    await assert.rejects(cal.rollback(), /bad blob/);
+    t.fake.applyFails = false;
+    t.fake.own = new Uint8Array([1, 2, 3, 250]);
+    await cal.start();
+    t.fake.calls = [];
+    await cal.rollback();
+    assert.deepEqual(t.fake.calls, ["cancel", "apply 7,7"]);
+  });
+
+  it("says when there is nothing to go back to, and clears the stored blob on request", async () => {
+    const storage = new MemStorage();
+    const t = setup({ storage });
+    t.usb.devices = [DEVICE];
+    await t.src.connect();
+    const cal = t.src.deviceCalibration!;
+    await cal.start();
+    assert.equal(await cal.rollback(), "unknown");
+    assert.equal(cal.stored(), false);
+    storeDeviceCalibration(new Uint8Array([9]), storage);
+    assert.equal(cal.stored(), true);
+    cal.clearStored();
+    assert.equal(loadDeviceCalibration(storage), undefined);
+  });
+
+  it("tells a rejected point from a broken connection", async () => {
+    const t = setup();
+    t.usb.devices = [DEVICE];
+    await t.src.connect();
+    t.fake.rejectPoints = true;
+    assert.equal(await t.src.deviceCalibration!.addPoint(0.5, 0.5), false);
+    t.src.disconnect();
+    await assert.rejects(t.src.deviceCalibration!.addPoint(0.5, 0.5), /not connected/);
+    assert.equal(await t.src.deviceCalibration!.rollback(), "unchanged");
+  });
+
+  it("reports a reset tracker as not set up and writes an area only when asked", async () => {
+    const corners = (w: number, h: number) => ({ tl: { x: -w / 2, y: h, z: 0 }, tr: { x: w / 2, y: h, z: 0 }, bl: { x: -w / 2, y: 0, z: 0 } });
+    const storage = new MemStorage();
+    storeDeviceCalibration(new Uint8Array([9]), storage);
+    const t = setup({ storage });
+    t.usb.devices = [DEVICE];
+    t.fake.displayArea = corners(4, 4);
+    await t.src.connect();
+    assert.equal(t.src.status().displayUnset, true);
+    assert.equal(t.src.status().displayMm, undefined);
+    assert.deepEqual(t.src.status().displayArea, corners(4, 4));
+    assert.deepEqual(t.fake.calls, ["apply 9"], "connecting never writes an area");
+
+    await assert.rejects(t.src.setDisplayArea!(corners(5, 3)), /can't be a display/);
+    t.fake.areaAfterSet = corners(4, 4);
+    await assert.rejects(t.src.setDisplayArea!(corners(600, 340)), /kept other values/);
+    assert.equal(t.src.status().displayUnset, true);
+
+    t.fake.areaAfterSet = undefined;
+    t.fake.calls = [];
+    assert.deepEqual(await t.src.setDisplayArea!(corners(600, 340)), corners(600, 340));
+    assert.deepEqual(t.fake.calls, ["area", "apply 9"], "area first, then the stored calibration");
+    assert.equal(t.src.status().displayUnset, undefined);
+    assert.deepEqual(t.src.status().displayMm, { width: 600, height: 340 });
   });
 
   it("stays connected when the stored blob is rejected", async () => {

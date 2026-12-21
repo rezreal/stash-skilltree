@@ -204,6 +204,9 @@ export function gazeChipView(settings: GazeSettings, status: GazeStatus | undefi
   const name = status.kind === "mouse" ? "Mouse gaze" : status.kind === "webxr" && status.signal !== "eyes" ? "Head gaze" : "Eye tracker";
   switch (status.connection) {
     case "connected":
+      if (status.displayUnset) {
+        return { label: `${name} · set up its display`, tone: "orange", action: "calibrate", canConnect: false };
+      }
       return {
         label: calibrated ? `${name} connected` : `${name} connected · calibrate`,
         tone: calibrated ? "blue" : "orange",

@@ -8,10 +8,11 @@
 // screenToViewport() adds. The tracker can't say which display that is:
 // display() does (default: the one the browser window is on).
 
-import type { Source as SdkSource, GazeSample as SdkGazeSample, DisplayArea } from "../../vendor/tobiifree/sdk/src/index.ts";
+import type { Source as SdkSource, GazeSample as SdkGazeSample } from "../../vendor/tobiifree/sdk/src/index.ts";
 import { windowDisplay } from "./display.ts";
+import { areaSize, plausibleArea, sameArea } from "./displayArea.ts";
 import { createListeners, createRateCounter, defaultNow } from "./rate.ts";
-import type { DeviceCalibration, GazeSample, GazeSource, GazeStatus, ScreenRect } from "./types.ts";
+import type { DeviceCalibration, DisplayCorners, GazeSample, GazeSource, GazeStatus, ScreenRect } from "./types.ts";
 
 /** What we use of the SDK module (vendor/tobiifree/sdk/src/index.ts). */
 export interface TobiiSdk {
@@ -168,12 +169,10 @@ function sameRect(a: ScreenRect | undefined, b: ScreenRect): boolean {
   return a !== undefined && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
-function displayMm(area: DisplayArea | null): { width: number; height: number } | undefined {
-  if (area === null) return undefined;
-  const d = (p: DisplayArea["tl"], q: DisplayArea["tl"]): number => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
-  const width = d(area.tl, area.tr);
-  const height = d(area.tl, area.bl);
-  return width > 0 && height > 0 ? { width, height } : undefined;
+/** what the tracker's display area says, as status fields */
+function areaStatus(area: DisplayCorners | null): Pick<GazeStatus, "displayMm" | "displayArea" | "displayUnset"> {
+  if (area === null) return {};
+  return plausibleArea(area) ? { displayArea: area, displayMm: areaSize(area) } : { displayArea: area, displayUnset: true };
 }
 
 async function defaultSdk(): Promise<TobiiSdk> {
@@ -202,6 +201,15 @@ export function createTobiiSource(opts: TobiiSourceOptions = {}): GazeSource {
   let generation = 0;
   let lastStatusEmit = -Infinity;
   let lastEyeSeen = -Infinity;
+  /** a device calibration that is neither committed nor rolled back */
+  let session: { previous?: Uint8Array; finished?: Uint8Array } | undefined;
+  /** calibration and setup requests run one after the other */
+  let queue: Promise<unknown> = Promise.resolve();
+
+  // not loadDeviceCalibration(storage): undefined would mean localStorage there
+  function loadStored(): Uint8Array | undefined {
+    return storage !== undefined ? loadDeviceCalibration(storage) : undefined;
+  }
 
   function setStatus(next: GazeStatus): void {
     st = next;
@@ -240,6 +248,7 @@ export function createTobiiSource(opts: TobiiSourceOptions = {}): GazeSource {
     const s = src;
     src = undefined;
     device = undefined;
+    session = undefined; // the next connect applies the stored calibration
     rate.reset();
     if (s !== undefined) s.close().catch(() => {});
   }
@@ -312,11 +321,10 @@ export function createTobiiSource(opts: TobiiSourceOptions = {}): GazeSource {
       connection: "connected",
       screen: screenRect(),
     };
-    const mm = displayMm(s.displayArea);
-    if (mm !== undefined) next.displayMm = mm;
+    Object.assign(next, areaStatus(s.displayArea));
     if (dev.productName) next.device = dev.productName;
 
-    const blob = storage !== undefined ? loadDeviceCalibration(storage) : undefined;
+    const blob = loadStored();
     if (blob !== undefined) {
       try {
         await s.calApply(blob);
@@ -333,21 +341,105 @@ export function createTobiiSource(opts: TobiiSourceOptions = {}): GazeSource {
     return src;
   }
 
+  function inOrder<T>(work: (s: SdkSource) => Promise<T>): Promise<T> {
+    const run = queue.then(() => work(requireSource()));
+    queue = run.catch(() => undefined);
+    return run;
+  }
+
+  /** the calibration in use before a new one: the tracker's own, else the stored one */
+  async function currentBlob(s: SdkSource): Promise<Uint8Array | undefined> {
+    try {
+      const blob = await s.calRetrieve?.(10_000);
+      if (blob !== undefined && blob.length > 0) return blob;
+    } catch (e) {
+      console.warn("[skilltree] couldn't read the tracker's calibration", e);
+    }
+    return loadStored();
+  }
+
   const deviceCalibration: DeviceCalibration = {
-    // async so a missing connection rejects instead of throwing
-    start: async () => requireSource().startCalibration(),
-    addPoint: async (xNorm, yNorm) => requireSource().addCalibrationPoint(xNorm, yNorm),
-    async finish() {
-      const blob = await requireSource().finishCalibration();
-      if (storage !== undefined) storeDeviceCalibration(blob, storage);
-      return blob;
+    start: () =>
+      inOrder(async (s) => {
+        // started again without a decision: what came before the first start still counts
+        const previous = session ? session.previous : await currentBlob(s);
+        session = { ...(previous ? { previous } : {}) };
+        await s.startCalibration();
+      }),
+    addPoint: (xNorm, yNorm) =>
+      inOrder(async (s) => {
+        try {
+          await s.addCalibrationPoint(xNorm, yNorm);
+          return true;
+        } catch (e) {
+          if (errName(e) !== "TtpStatusError") throw e;
+          console.warn("[skilltree] calibration point rejected", e);
+          return false;
+        }
+      }),
+    finish: () =>
+      inOrder(async (s) => {
+        const finished = await s.finishCalibration();
+        if (session) session.finished = finished;
+      }),
+    commit: () =>
+      inOrder(async () => {
+        const blob = session?.finished;
+        session = undefined;
+        return blob === undefined || (storage !== undefined && storeDeviceCalibration(blob, storage));
+      }),
+    rollback: async () => {
+      // unplugged meanwhile: the next connect applies the stored calibration
+      if (src === undefined) return "unchanged";
+      return inOrder(async (s) => {
+        if (session === undefined) return "unchanged";
+        const { previous, finished } = session;
+        // whether merely starting resets the tracker's model isn't known, so
+        // the previous calibration is applied again in any case
+        if (finished === undefined) await s.cancelCalibration?.();
+        if (previous !== undefined) await s.calApply(previous);
+        session = undefined;
+        return previous !== undefined ? "restored" : "unknown";
+      });
     },
-    apply: async (blob) => requireSource().calApply(blob),
+    stored: () => {
+      try {
+        return !!storage?.getItem(TOBII_CALIBRATION_KEY);
+      } catch {
+        return false;
+      }
+    },
+    clearStored: () => {
+      if (storage !== undefined) clearDeviceCalibration(storage);
+    },
   };
+
+  function setDisplayArea(corners: DisplayCorners): Promise<DisplayCorners> {
+    return inOrder(async (s) => {
+      if (!plausibleArea(corners)) throw new Error("These values can't be a display.");
+      let held: DisplayCorners | undefined;
+      try {
+        await s.setDisplayAreaCorners(corners);
+        held = await s.getDisplayArea();
+      } finally {
+        // after a failure too: show what the tracker holds as far as it is known
+        const { displayMm: _mm, displayArea: _area, displayUnset: _unset, ...rest } = st;
+        if (src === s) setStatus({ ...rest, ...areaStatus(held ?? s.displayArea) });
+      }
+      if (!sameArea(held, corners)) throw new Error("The tracker kept other values than the ones written.");
+      // a tracker that lost its area lost its calibration too: area first, then the calibration
+      const blob = loadStored();
+      if (blob !== undefined) {
+        await s.calApply(blob).catch((e: unknown) => console.warn("[skilltree] the stored calibration couldn't be applied", e));
+      }
+      return held;
+    });
+  }
 
   return {
     kind: "tobii",
     deviceCalibration,
+    setDisplayArea,
     connect() {
       if (src !== undefined) return Promise.resolve();
       if (pending !== undefined) return pending;

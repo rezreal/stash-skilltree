@@ -18,7 +18,27 @@ export type UsbSourceOptions = {
   requestTimeoutMs?: number;
 };
 
-type Resolver = { resolve: (payload: Uint8Array) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
+// skilltree: responses are checked by the status word of their header
+const MAGIC_RESPONSE = 0x52;
+const OP_CAL_APPLY = 0x456;
+
+/** skilltree: the device answered a request with a non-zero status. */
+export class TtpStatusError extends Error {
+  readonly status: number;
+  constructor(what: string, status: number) {
+    super(`the tracker rejected ${what} (status 0x${status.toString(16)})`);
+    this.name = 'TtpStatusError';
+    this.status = status;
+  }
+}
+
+/** skilltree: seq and op of an outbound frame (8-byte envelope, then the TTP header). */
+function frameHeader(bytes: Uint8Array): { seq: number; op: number } {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return { seq: v.getUint32(12), op: v.getUint32(20) };
+}
+
+type Resolver = { resolve: (payload: Uint8Array, status?: number) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
 
 export class UsbSource implements Source {
   private core!: TobiiCore;
@@ -33,6 +53,9 @@ export class UsbSource implements Source {
   private requestTimeoutMs: number;
   private closed = false;
   private _displayArea: DisplayArea | null = null;
+
+  /** skilltree: status of the latest response; onFrame runs before onResponse for the same frame */
+  private lastStatus: number | undefined;
 
   /** Resolves when the next response arrives (used by driveHandshake). */
   private responseSignal: (() => void) | null = null;
@@ -50,6 +73,7 @@ export class UsbSource implements Source {
     log('loading wasm core');
     src.core = await loadCore(wasmBytes, {
       onFrame: (f) => {
+        if (f.magic === MAGIC_RESPONSE) src.lastStatus = f.status;
         for (const l of src.frameListeners) l(f);
         if (src.responseSignal) { src.responseSignal(); src.responseSignal = null; }
       },
@@ -58,7 +82,7 @@ export class UsbSource implements Source {
       onResponse: (id, payload) => {
         log('response', id, payload.byteLength, 'bytes');
         const r = src.pending.get(id);
-        if (r) { src.pending.delete(id); clearTimeout(r.timer); r.resolve(payload); }
+        if (r) { src.pending.delete(id); clearTimeout(r.timer); r.resolve(payload, src.lastStatus); }
         if (src.responseSignal) { src.responseSignal(); src.responseSignal = null; }
       },
       onParseError: (code) => {
@@ -120,9 +144,15 @@ export class UsbSource implements Source {
 
   // ── Request helpers ───────────────────────────────────────────────
 
-  private awaitResponse(requestId: number, timeoutMs?: number): Promise<Uint8Array> {
+  // skilltree: `what` names the request in the error when its status is not 0
+  private awaitResponse(requestId: number, timeoutMs?: number, what = 'a request'): Promise<Uint8Array> {
     const ms = timeoutMs ?? this.requestTimeoutMs;
-    return new Promise<Uint8Array>((resolve, reject) => {
+    return new Promise<Uint8Array>((resolvePayload, reject) => {
+      const resolve = (payload: Uint8Array, status?: number) => {
+        if (status === undefined) log(what, 'answered without a readable status');
+        if (status) reject(new TtpStatusError(what, status));
+        else resolvePayload(payload);
+      };
       const timer = setTimeout(() => {
         this.pending.delete(requestId);
         reject(new Error(`TTP request ${requestId} timed out`));
@@ -148,7 +178,7 @@ export class UsbSource implements Source {
 
   async getDisplayArea(): Promise<DisplayArea> {
     const { requestId, bytes } = this.core.requestGetDisplayArea();
-    const waiter = this.awaitResponse(requestId);
+    const waiter = this.awaitResponse(requestId, undefined, 'the display area request');
     await this.transport.send(bytes);
     const payload = await waiter;
     const da = decodeDisplayArea(this.core, payload);
@@ -157,24 +187,46 @@ export class UsbSource implements Source {
     return da;
   }
 
+  // skilltree: both sets wait for the device's ack, fail when it is a
+  // rejection and read the area back only then: a get sent right behind a set
+  // is answered first, with the old area (upstream PR #14).
   async setDisplayArea(rect: DisplayRect): Promise<void> {
-    const bytes = this.core.requestSetDisplayArea(rect.w, rect.h, rect.ox, rect.oy, rect.z);
-    await this.transport.send(bytes);
-    // Re-read from device to update cache.
-    try { await this.getDisplayArea(); } catch {}
+    await this.sendDisplayArea(this.core.requestSetDisplayArea(rect.w, rect.h, rect.ox, rect.oy, rect.z));
   }
 
   async setDisplayAreaCorners(area: DisplayArea): Promise<void> {
-    const bytes = this.core.requestSetDisplayAreaCorners(area.tl, area.tr, area.bl);
-    await this.transport.send(bytes);
-    // Re-read from device to update cache.
-    try { await this.getDisplayArea(); } catch {}
+    await this.sendDisplayArea(this.core.requestSetDisplayAreaCorners(area.tl, area.tr, area.bl));
   }
 
-  private async calRequest(mk: () => { requestId: number; bytes: Uint8Array },
+  private async sendDisplayArea(bytes: Uint8Array): Promise<void> {
+    const ack = this.statusOf(frameHeader(bytes).seq);
+    try {
+      await this.transport.send(bytes);
+      const status = await ack.done;
+      if (status) throw new TtpStatusError('the display area', status);
+    } finally {
+      ack.stop();
+    }
+    await this.getDisplayArea();
+  }
+
+  /** Status of the response to `seq`; undefined when none came in time (the caller reads back what holds). */
+  private statusOf(seq: number): { done: Promise<number | undefined>; stop: () => void } {
+    let stop = () => {};
+    const done = new Promise<number | undefined>((resolve) => {
+      const off = this.onFrame((f) => {
+        if (f.magic === MAGIC_RESPONSE && f.seq === seq) { stop(); resolve(f.status); }
+      });
+      const timer = setTimeout(() => { log('no ack for request', seq); stop(); resolve(undefined); }, this.requestTimeoutMs);
+      stop = () => { off(); clearTimeout(timer); };
+    });
+    return { done, stop };
+  }
+
+  private async calRequest(what: string, mk: () => { requestId: number; bytes: Uint8Array },
                            timeoutMs = 20000): Promise<Uint8Array> {
     const { requestId, bytes } = mk();
-    const waiter = this.awaitResponse(requestId, timeoutMs);
+    const waiter = this.awaitResponse(requestId, timeoutMs, what);
     await this.transport.send(bytes);
     return await waiter;
   }
@@ -191,9 +243,17 @@ export class UsbSource implements Source {
     log('startCalibration');
     this.core.calStartInit();
     await this.driveStateMachine(() => this.core.calStartPoll(), 'cal_realm');
-    await this.calRequest(() => this.core.requestCalStart());
     try {
-      await this.calRequest(() => this.core.requestCalClear());
+      await this.calRequest('the start of the calibration', () => this.core.requestCalStart());
+    } catch (e) {
+      // skilltree: a session left open by a page that went away; close it and try once more
+      if (!(e instanceof TtpStatusError)) throw e;
+      log('cal_start rejected, stopping an open session first', e);
+      await this.cancelCalibration();
+      await this.calRequest('the start of the calibration', () => this.core.requestCalStart());
+    }
+    try {
+      await this.calRequest('clearing old points', () => this.core.requestCalClear());
     } catch (e) {
       log('cal_clear rejected (harmless if no prior points)', e);
     }
@@ -201,7 +261,7 @@ export class UsbSource implements Source {
 
   /** Add a calibration point. eyeMask: 1=left, 2=right, 3=both (default). */
   async addCalibrationPoint(x: number, y: number, eyeMask = 3): Promise<void> {
-    await this.calRequest(() => this.core.requestCalPointAdd2D(x, y, eyeMask));
+    await this.calRequest('the point', () => this.core.requestCalPointAdd2D(x, y, eyeMask));
   }
 
   /**
@@ -214,9 +274,9 @@ export class UsbSource implements Source {
   async finishCalibration(): Promise<Uint8Array> {
     log('finishCalibration');
     this.core.clearTruncation(); // sticky flag; clear so a stale hit doesn't fail this retrieve
-    await this.calRequest(() => this.core.requestCalPointsApply(), 120_000);
-    await this.calRequest(() => this.core.requestCalStop());
-    const rawBlob = await this.calRequest(() => this.core.requestCalRetrieve(), 60_000);
+    await this.calRequest('the calibration points', () => this.core.requestCalPointsApply(), 120_000);
+    await this.cancelCalibration();
+    const rawBlob = await this.calRequest('the calibration download', () => this.core.requestCalRetrieve(), 60_000);
     if (this.core.hadTruncation()) {
       throw new Error(
         `calibration blob was truncated to the wasm buffer (got ${rawBlob.byteLength} bytes) — ` +
@@ -231,11 +291,31 @@ export class UsbSource implements Source {
     return blob;
   }
 
+  /** skilltree: CALIBRATE_STOP. A rejection only means that no session was open. */
+  async cancelCalibration(): Promise<void> {
+    try {
+      await this.calRequest('the end of the calibration', () => this.core.requestCalStop());
+    } catch (e) {
+      if (!(e instanceof TtpStatusError)) throw e;
+      log('cal_stop rejected', e);
+    }
+  }
+
   async calApply(blob: Uint8Array): Promise<void> {
     log('calApply', blob.byteLength, 'bytes');
     this.core.writeScratch(blob);
     this.core.calApplyInit(blob.byteLength);
-    await this.driveStateMachine(() => this.core.calApplyPoll(), 'cal_apply');
+    // skilltree: this wasm build ignores the status of the upload
+    let status: number | undefined;
+    const off = this.onFrame((f) => {
+      if (f.magic === MAGIC_RESPONSE && f.op === OP_CAL_APPLY) status = f.status;
+    });
+    try {
+      await this.driveStateMachine(() => this.core.calApplyPoll(), 'cal_apply');
+    } finally {
+      off();
+    }
+    if (status) throw new TtpStatusError('the stored calibration', status);
   }
 
   async close(): Promise<void> {
@@ -263,7 +343,7 @@ export class UsbSource implements Source {
    */
   async calRetrieve(timeoutMs = 60_000): Promise<Uint8Array> {
     this.core.clearTruncation(); // sticky flag; clear so a stale hit doesn't fail this retrieve
-    const rawBlob = await this.calRequest(() => this.core.requestCalRetrieve(), timeoutMs);
+    const rawBlob = await this.calRequest('the calibration download', () => this.core.requestCalRetrieve(), timeoutMs);
     if (this.core.hadTruncation()) {
       throw new Error(
         `calibration blob was truncated to the wasm buffer (got ${rawBlob.byteLength} bytes) — ` +

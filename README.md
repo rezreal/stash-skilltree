@@ -35,9 +35,23 @@ and publishes the package source to GitHub Pages
 
 ## Eye tracker on a second display
 
-The tracker can be on any display. Set it up for that display in Tobii's own
-software first, because the plugin doesn't change the tracker's display setup.
-Then move the browser window there and calibrate at `/skilltree/calibrate`.
+The tracker can be on any display. Move the browser window there and open
+`/skilltree/calibrate`. The tracker has to know the size and position of its
+display, and it forgets both when it is unplugged. Without them the page says
+that the tracker isn't set up and doesn't start a calibration. Enter the
+picture's width and height in mm (or its diagonal in inches) under **Set the
+tracker up for this display** and press **Write this to the tracker**. This
+changes the setup stored in the tracker itself, so it happens only on that
+click. The values are kept in the browser for each display, and after the next
+unplugging one click writes them back.
+
+Then calibrate. The dots start once the window fills the display, and a window
+that changes while they run stops the calibration. When too few points work,
+the page lists the reason for each: no eyes detected, eyes seen only briefly,
+or a gaze too scattered. The tracker's own calibration is stored only when you
+save the result. If you stop or it fails, the previous one is put back.
+**Forget the stored tracker calibration** removes the stored one.
+
 The calibration remembers its display, so calibrate again after moving the
 tracker or rearranging the displays. If the gaze is still off, open **Display
 details** on that page and look at the middle of the display: the gaze on the

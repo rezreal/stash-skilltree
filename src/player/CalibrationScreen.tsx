@@ -1,12 +1,12 @@
 // /skilltree/calibrate: gaze calibration. Fullscreen (from the Start click),
 // then one dot at a time. With a Tobii tracker the tracker first calibrates
-// itself on the points (its blob is stored by the source and re-applied on
-// every connect); then the page records the mapped gaze per point, fits the
+// itself on the points (the source stores that only when the result is saved
+// and goes back to the previous calibration otherwise); then the page records the mapped gaze per point, fits the
 // affine correction on top, shows the error and offers a check on random
 // points before saving. Works with the mouse source too (point at the dots).
-import type { Calibration, ScreenRect, ViewportPoint } from "../gaze/types.ts";
+import type { Calibration, DeviceCalibration, ViewportPoint } from "../gaze/types.ts";
 import { IDENTITY_CALIBRATION } from "../gaze/types.ts";
-import { applyCalibration, calibrationPoints, readWindowGeometry, sameDisplay, windowDisplay } from "../gaze/index.ts";
+import { applyCalibration, calibrationPoints, maxSpreadFor, readWindowGeometry, sameDisplay, windowDisplay } from "../gaze/index.ts";
 import { router } from "./api.ts";
 import {
   DISCARD_MS,
@@ -16,12 +16,14 @@ import {
   currentTarget,
   errorText,
   errorVerdict,
+  missText,
   progressLabel,
   verifyDone,
   verifyError,
   verifyTargets,
   type CalibrationEvent,
   type CalibrationState,
+  type Miss,
   type TimedPoint,
 } from "./calibrationFlow.ts";
 import { PLAY_ROUTE, errorText as messageOf } from "./common.tsx";
@@ -30,18 +32,23 @@ import { dateLabel } from "./format.ts";
 import { deviceTarget, distancePx, monitorSize } from "./gazeGeometry.ts";
 import { gazeChipView, sourceTitle } from "./gazeView.ts";
 import { GazeSourcePicker } from "./GazeSourcePicker.tsx";
+import { fillsDisplay, sameStage, waitUntilSettled, type Stage } from "./settle.ts";
+import { TrackerSetup } from "./TrackerSetup.tsx";
 import { setCalibrating, useGaze } from "./useGaze.ts";
 
 const TICK_MS = 50;
 
 const reducer = (s: CalibrationState, e: CalibrationEvent) => calibrationStep(s, e);
 
-function nextFrames(n: number): Promise<void> {
-  return new Promise((resolve) => {
-    const step = (left: number) => (left <= 0 ? resolve() : window.requestAnimationFrame(() => step(left - 1)));
-    step(n);
-  });
+function readStage(el: HTMLElement): Stage {
+  const { left, top, width, height } = el.getBoundingClientRect();
+  return { left, top, width, height, display: windowDisplay() };
 }
+
+/** a point of the stage's own coordinates in the viewport */
+const inViewport = (stage: Stage) => (p: ViewportPoint) => ({ x: p.x + stage.left, y: p.y + stage.top });
+
+const MOVED = "The window changed its size or display, so the dots were no longer in the right place. Start again.";
 
 function isRecording(s: CalibrationState): boolean {
   return s.step === "device" || s.step === "point" || (s.step === "verify" && !verifyDone(s));
@@ -56,8 +63,14 @@ export function CalibrationScreen() {
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const buffer = React.useRef<TimedPoint[]>([]);
   const ownFullscreen = React.useRef(false);
-  /** the display the running measurement is made on */
-  const display = React.useRef<ScreenRect | undefined>(undefined);
+  /** where the dots of the running measurement are drawn */
+  const [stage, setStage] = React.useState<Stage | undefined>(undefined);
+  /** waiting for the window to settle after Start */
+  const [starting, setStarting] = React.useState(false);
+  const mounted = React.useRef(true);
+  /** the tracker's own calibration was started and is neither saved nor undone */
+  const deviceOpen = React.useRef<DeviceCalibration | undefined>(undefined);
+  const [deviceNote, setDeviceNote] = React.useState<string | undefined>(undefined);
   const recording = isRecording(state);
   const recordingRef = React.useRef(recording);
   recordingRef.current = recording;
@@ -77,7 +90,8 @@ export function CalibrationScreen() {
     buffer.current = [];
     if (!recording) return;
     return gaze.subscribe((s) => {
-      if (s.raw) buffer.current.push({ t: s.t, x: s.raw.x, y: s.raw.y });
+      if (!s.raw) buffer.current.push({ t: s.t, x: 0, y: 0, lost: true });
+      else buffer.current.push({ t: s.t, x: s.raw.x, y: s.raw.y });
     });
   }, [recording, gaze.subscribe]);
 
@@ -102,6 +116,7 @@ export function CalibrationScreen() {
       if (!cancelled) dispatch({ type: "deviceFailed", message: messageOf(err) });
     };
     if (state.stage === "starting") {
+      deviceOpen.current = deviceCal;
       deviceCal.start().then(() => {
         if (!cancelled) dispatch({ type: "deviceReady", nowMs: performance.now() });
       }, fail);
@@ -115,8 +130,8 @@ export function CalibrationScreen() {
         const screen = gaze.source?.status().screen;
         const monitor = monitorSize(screen, window.screen, geo.devicePixelRatio);
         const norm = deviceTarget(target, geo, monitor, screen);
-        deviceCal.addPoint(norm.x, norm.y).then(() => {
-          if (!cancelled) dispatch({ type: "deviceAdded", index });
+        deviceCal.addPoint(norm.x, norm.y).then((taken) => {
+          if (!cancelled) dispatch({ type: "deviceAdded", index, rejected: !taken });
         }, fail);
       }, DISCARD_MS);
       return () => {
@@ -124,7 +139,7 @@ export function CalibrationScreen() {
         window.clearTimeout(timer);
       };
     } else {
-      // finish() also stores the blob (storeDeviceCalibration) for the next connect
+      // in use from here on, but stored only by save()
       deviceCal.finish().then(() => {
         if (!cancelled) dispatch({ type: "deviceFinished", nowMs: performance.now() });
       }, fail);
@@ -133,6 +148,54 @@ export function CalibrationScreen() {
       cancelled = true;
     };
   }, [deviceStage]);
+
+  // back to the tracker's previous calibration unless the new one was saved
+  const undoDevice = React.useCallback(() => {
+    const cal = deviceOpen.current;
+    if (!cal) return;
+    deviceOpen.current = undefined;
+    const say = (text: string) => {
+      if (mounted.current) setDeviceNote(text);
+    };
+    say("Going back to the tracker's previous calibration…");
+    cal.rollback().then(
+      (r) =>
+        say(
+          r === "restored"
+            ? "The tracker's previous calibration is back in use."
+            : r === "unknown"
+              ? "The tracker had no earlier calibration to go back to. Unplug it for a moment to clear the unfinished one."
+              : "",
+        ),
+      (err) => say(`The tracker's previous calibration couldn't be restored: ${messageOf(err)}. Unplug the tracker and connect it again.`),
+    );
+  }, []);
+  React.useEffect(() => {
+    if (state.step === "intro" || state.step === "failed") undoDevice();
+  }, [state.step, undoDevice]);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      undoDevice();
+    };
+  }, [undoDevice]);
+
+  // the dots stay where they were put: a window that changes under them voids the measurement
+  React.useEffect(() => {
+    if (!recording || !stage) return;
+    const check = () => {
+      const el = rootRef.current;
+      if (el && !sameStage(readStage(el), stage)) dispatch({ type: "cancel", message: MOVED });
+    };
+    check();
+    window.addEventListener("resize", check);
+    const id = window.setInterval(check, 250); // moving to another display fires no resize
+    return () => {
+      window.removeEventListener("resize", check);
+      window.clearInterval(id);
+    };
+  }, [recording, stage]);
 
   // --- fullscreen ---
   const exitOwnFullscreen = React.useCallback(() => {
@@ -173,9 +236,13 @@ export function CalibrationScreen() {
   }, [connected]);
 
   const begin = async () => {
-    setSaveNote(undefined);
     const el = rootRef.current;
-    if (el && !document.fullscreenElement && el.requestFullscreen) {
+    // read now: the last rendered status may be older
+    if (!el || starting || gaze.source?.status().displayUnset) return;
+    setStarting(true);
+    setSaveNote(undefined);
+    setDeviceNote(undefined);
+    if (!document.fullscreenElement && el.requestFullscreen) {
       try {
         await el.requestFullscreen();
         ownFullscreen.current = true;
@@ -183,22 +250,48 @@ export function CalibrationScreen() {
         // no fullscreen (iframe, refused): calibrate the window as it is
       }
     }
-    await nextFrames(2); // let the fullscreen geometry settle
-    display.current = windowDisplay();
+    const fullscreen = document.fullscreenElement !== null;
+    const settled = await waitUntilSettled({
+      read: () => readStage(el),
+      same: sameStage,
+      expected: (s) => !fullscreen || fillsDisplay(s, { width: window.outerWidth, height: window.outerHeight }),
+    });
+    if (!mounted.current) return;
+    setStarting(false);
+    if (fullscreen && document.fullscreenElement === null) return; // left again meanwhile
+    if (!settled) {
+      exitOwnFullscreen();
+      dispatch({ type: "cancel", message: "The window kept changing its size. Start again." });
+      return;
+    }
+    setStage(settled);
     dispatch({
       type: "start",
-      targets: calibrationPoints(window.innerWidth, window.innerHeight),
+      targets: calibrationPoints(settled.width, settled.height).map(inViewport(settled)),
+      maxSpreadPx: maxSpreadFor(settled.width),
       nowMs: performance.now(),
       device: useDevice && deviceCal !== undefined,
     });
   };
 
-  const verify = () =>
-    dispatch({ type: "verify", targets: verifyTargets(window.innerWidth, window.innerHeight), nowMs: performance.now() });
+  const verify = () => {
+    if (!stage) return;
+    dispatch({ type: "verify", targets: verifyTargets(stage.width, stage.height).map(inViewport(stage)), nowMs: performance.now() });
+  };
 
   const save = (fitted: Calibration) => {
-    const c: Calibration = { ...fitted, display: display.current };
+    const c: Calibration = { ...fitted, display: stage?.display };
     const stored = gaze.setCalibration(c);
+    const cal = deviceOpen.current;
+    deviceOpen.current = undefined;
+    cal?.commit().then(
+      (ok) => {
+        if (!ok && mounted.current) setDeviceNote("The browser couldn't store the tracker's own calibration: calibrate again after unplugging it.");
+      },
+      (err) => {
+        if (mounted.current) setDeviceNote(`The tracker's own calibration wasn't stored: ${messageOf(err)}`);
+      },
+    );
     setSaveNote(stored ? undefined : "The browser blocked storage: the calibration applies until the page is reloaded.");
     dispatch({ type: "saved", calibration: c });
   };
@@ -220,9 +313,14 @@ export function CalibrationScreen() {
         className={`stp-calib${recording ? " is-recording" : ""}${status?.kind === "mouse" ? " is-mouse" : ""}`}
       >
         {target && (
-          <div key={`${state.step}-${done}`} className="stp-calib-dot" style={{ left: target.x, top: target.y }} aria-hidden="true">
+          <div key={`${state.step}-${done}`} className="stp-calib-dot" style={{ left: target.x - (stage?.left ?? 0), top: target.y - (stage?.top ?? 0) }} aria-hidden="true">
             <span className="stp-calib-ring" style={{ animationDuration: `${POINT_MS}ms` }} />
             <span className="stp-calib-core" />
+          </div>
+        )}
+        {starting && (
+          <div className="stp-calib-wait" role="status">
+            Waiting for fullscreen…
           </div>
         )}
         {state.step === "device" && state.stage !== "point" && (
@@ -244,15 +342,17 @@ export function CalibrationScreen() {
         {state.step === "fitted" && (
           <>
             <ResultPlot
+              stage={stage}
               points={state.pairs.map((p) => ({ target: p.target, measured: applyCalibration(p.measured, state.calibration) }))}
             />
             <div className="stp-calib-card" role="dialog" aria-labelledby="stp-calib-title">
               <span className="stp-eyebrow">{state.device ? "Tracker calibrated · correction fitted" : "Calibration measured"}</span>
               <ErrorLine id="stp-calib-title" px={state.calibration.errorPx} label="Mean error" />
               <p className="stp-small stp-muted">
-                {state.pairs.length} of {state.pairs.length + state.missed} points had a steady gaze. Rings are the targets,
+                {state.pairs.length} of {state.pairs.length + state.misses.length} points had a steady gaze. Rings are the targets,
                 dots where your gaze landed after the correction.
               </p>
+              <MissList misses={state.misses} />
               <div className="stp-overlay-actions">
                 <button type="button" className="stp-btn stp-btn-orange" onClick={verify}>
                   Check on new points
@@ -270,7 +370,7 @@ export function CalibrationScreen() {
 
         {state.step === "verify" && verifyDone(state) && (
           <>
-            <ResultPlot points={state.results} />
+            <ResultPlot stage={stage} points={state.results} />
             <div className="stp-calib-card" role="dialog" aria-labelledby="stp-calib-title">
               <span className="stp-eyebrow">Check</span>
               <ErrorLine id="stp-calib-title" px={verifyError(state.results)} label="Error on new points" />
@@ -293,7 +393,7 @@ export function CalibrationScreen() {
           </>
         )}
 
-        {(state.step === "intro" || state.step === "failed" || state.step === "saved") && (
+        {!starting && (state.step === "intro" || state.step === "failed" || state.step === "saved") && (
           <div className="stp-calib-card" role="region" aria-labelledby="stp-calib-title">
             <div className="stp-calib-head">
               <h1 id="stp-calib-title" className="stp-h2">
@@ -324,9 +424,15 @@ export function CalibrationScreen() {
                   </label>
                 )}
                 <CurrentCalibration calibration={gaze.calibration} />
+                {deviceCal && <StoredDeviceCalibration cal={deviceCal} />}
+                {deviceNote && (
+                  <p className="stp-small stp-muted stp-lh" role="status">
+                    {deviceNote}
+                  </p>
+                )}
                 {status?.kind === "tobii" && connected && <DisplayDetails />}
                 <div className="stp-overlay-actions stp-calib-actions">
-                  <button type="button" className="stp-btn stp-btn-orange" disabled={!connected} onClick={() => void begin()}>
+                  <button type="button" className="stp-btn stp-btn-orange" disabled={!connected || status?.displayUnset} onClick={() => void begin()}>
                     Start
                   </button>
                   {gaze.calibrated && (
@@ -343,6 +449,8 @@ export function CalibrationScreen() {
                 <p className="stp-error" role="alert">
                   {state.message}
                 </p>
+                <MissList misses={state.misses ?? []} />
+                {deviceNote && <p className="stp-small stp-muted stp-lh">{deviceNote}</p>}
                 <div className="stp-overlay-actions stp-calib-actions">
                   <button type="button" className="stp-btn stp-btn-orange" onClick={() => dispatch({ type: "retry" })}>
                     Retry
@@ -359,6 +467,7 @@ export function CalibrationScreen() {
                     : "The correction is reset: gaze is mapped by the window geometry alone."}
                 </p>
                 {saveNote && <p className="stp-small stp-orange">{saveNote}</p>}
+                {deviceNote && <p className="stp-small stp-orange">{deviceNote}</p>}
                 <div className="stp-overlay-actions stp-calib-actions">
                   <Link to={PLAY_ROUTE} className="stp-btn stp-btn-orange">
                     Back to choices
@@ -431,6 +540,48 @@ function CurrentCalibration(props: { calibration: Calibration }) {
   );
 }
 
+/** which points gave no fixation, and why */
+function MissList(props: { misses: Miss[] }) {
+  if (props.misses.length === 0) return null;
+  return (
+    <ul className="stp-small stp-muted stp-calib-misses">
+      {props.misses.map((m) => (
+        <li key={m.index}>
+          Point {m.index + 1}: {missText(m)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** the tracker's own calibration kept in this browser, with a way to drop it */
+function StoredDeviceCalibration(props: { cal: DeviceCalibration }) {
+  const [cleared, setCleared] = React.useState(false);
+  if (cleared) {
+    return (
+      <p className="stp-small stp-muted stp-lh" role="status">
+        Forgotten. The tracker itself keeps its calibration until it is unplugged.
+      </p>
+    );
+  }
+  if (!props.cal.stored()) return null;
+  return (
+    <div className="stp-col stp-gap-sm">
+      <p className="stp-small stp-muted stp-lh">The tracker's own calibration is stored in this browser and used on every connect.</p>
+      <button
+        type="button"
+        className="stp-btn stp-btn-outline stp-btn-sm stp-self-start"
+        onClick={() => {
+          props.cal.clearStored();
+          setCleared(true);
+        }}
+      >
+        Forget the stored tracker calibration
+      </button>
+    </div>
+  );
+}
+
 /** the display and the tracker's setup, as text to check or copy */
 function DisplayDetails() {
   const gaze = useGaze();
@@ -455,6 +606,7 @@ function DisplayDetails() {
   return (
     <>
       {warning && <p className="stp-small stp-orange stp-lh">{warning}</p>}
+      <TrackerSetup />
       <details className="stp-small stp-muted" onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary>Display details</summary>
         <p className="stp-lh">
@@ -477,11 +629,11 @@ function DisplayDetails() {
 }
 
 /** targets (rings) and where the gaze landed (dots), joined by a line */
-function ResultPlot(props: { points: { target: ViewportPoint; measured?: ViewportPoint }[] }) {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+function ResultPlot(props: { stage: Stage | undefined; points: { target: ViewportPoint; measured?: ViewportPoint; miss?: Miss }[] }) {
+  if (!props.stage) return null;
+  const { left, top, width: w, height: h } = props.stage;
   return (
-    <svg className="stp-calib-plot" viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden="true">
+    <svg className="stp-calib-plot" viewBox={`${left} ${top} ${w} ${h}`} width={w} height={h} aria-hidden="true">
       {props.points.map((p, i) => (
         <g key={i}>
           <circle className="stp-calib-target" cx={p.target.x} cy={p.target.y} r={14} />
@@ -495,7 +647,7 @@ function ResultPlot(props: { points: { target: ViewportPoint; measured?: Viewpor
             </>
           ) : (
             <text className="stp-calib-label" x={p.target.x + 18} y={p.target.y - 18}>
-              no steady gaze
+              {p.miss ? missText(p.miss) : "no steady gaze"}
             </text>
           )}
         </g>

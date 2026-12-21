@@ -6,7 +6,15 @@
 // top. Side effects (fullscreen, the tracker, storage) stay in the component;
 // it reports their outcome as events. Times are performance.now() ms.
 import type { Calibration, ViewportPoint } from "../gaze/types.ts";
-import { applyCalibration, collectFixation, fitCalibration, type CalibrationPair } from "../gaze/index.ts";
+import {
+  DEFAULT_FIXATION,
+  applyCalibration,
+  fitCalibration,
+  measureFixation,
+  type CalibrationPair,
+  type FixationOptions,
+  type FixationResult,
+} from "../gaze/index.ts";
 import { distancePx } from "./gazeGeometry.ts";
 
 /** how long each point is shown */
@@ -19,6 +27,18 @@ export interface TimedPoint {
   t: number;
   x: number;
   y: number;
+  /** the tracker reported, but found no eyes (or no gaze): x and y mean nothing */
+  lost?: boolean;
+}
+
+/** why a point gave no fixation */
+export interface Miss {
+  index: number;
+  /** nothing: the tracker sent no samples; eyes: it saw none; few: only for a moment; scattered: the gaze wasn't steady */
+  reason: "nothing" | "eyes" | "few" | "scattered";
+  /** usable samples */
+  samples: number;
+  spreadPx?: number;
 }
 
 export type { CalibrationPair };
@@ -28,6 +48,7 @@ export interface VerifyResult {
   /** calibrated fixation; undefined when the gaze wasn't steady */
   measured?: ViewportPoint;
   errorPx?: number;
+  miss?: Miss;
 }
 
 interface Recording {
@@ -36,6 +57,8 @@ interface Recording {
   startedMs: number;
   /** uncalibrated viewport samples for the current point, after DISCARD_MS */
   samples: TimedPoint[];
+  /** the gaze may scatter this much, CSS px (maxSpreadFor) */
+  maxSpreadPx: number;
 }
 
 export type CalibrationState =
@@ -46,22 +69,25 @@ export type CalibrationState =
       targets: ViewportPoint[];
       index: number;
       startedMs: number;
-      /** the tracker took the current point */
+      /** the tracker answered for the current point */
       added: boolean;
+      /** points the tracker rejected */
+      rejected: number;
+      maxSpreadPx: number;
     }
-  | ({ step: "point"; pairs: CalibrationPair[]; missed: number; device: boolean } & Recording)
-  | { step: "fitted"; calibration: Calibration; pairs: CalibrationPair[]; missed: number; device: boolean }
+  | ({ step: "point"; pairs: CalibrationPair[]; misses: Miss[]; device: boolean } & Recording)
+  | { step: "fitted"; calibration: Calibration; pairs: CalibrationPair[]; misses: Miss[]; device: boolean; maxSpreadPx: number }
   | ({ step: "verify"; calibration: Calibration; pairs: CalibrationPair[]; device: boolean; results: VerifyResult[] } & Recording)
-  | { step: "failed"; message: string }
+  | { step: "failed"; message: string; misses?: Miss[]; total?: number }
   | { step: "saved"; calibration: Calibration; device: boolean };
 
 export type CalibrationEvent =
-  | { type: "start"; targets: ViewportPoint[]; nowMs: number; device: boolean }
+  | { type: "start"; targets: ViewportPoint[]; nowMs: number; device: boolean; maxSpreadPx?: number }
   /** the tracker's calibration started */
   | { type: "deviceReady"; nowMs: number }
-  /** the tracker took point `index` */
-  | { type: "deviceAdded"; index: number }
-  /** the tracker stored its calibration: on to the affine pass */
+  /** the tracker took (or rejected) point `index` */
+  | { type: "deviceAdded"; index: number; rejected?: boolean }
+  /** the tracker computed its calibration: on to the affine pass */
   | { type: "deviceFinished"; nowMs: number }
   | { type: "deviceFailed"; message: string }
   /** advances the clock; `samples` = uncalibrated viewport points since the last tick */
@@ -72,12 +98,12 @@ export type CalibrationEvent =
   | { type: "cancel"; message?: string };
 
 export interface CalibrationDeps {
-  collectFixation: (samples: ViewportPoint[]) => ViewportPoint | undefined;
+  measureFixation: (samples: ViewportPoint[], opts: Partial<FixationOptions>) => FixationResult;
   fitCalibration: (pairs: CalibrationPair[], nowIso: string) => Calibration;
   applyCalibration: (p: ViewportPoint, c: Calibration) => ViewportPoint;
 }
 
-export const GAZE_DEPS: CalibrationDeps = { collectFixation, fitCalibration, applyCalibration };
+export const GAZE_DEPS: CalibrationDeps = { measureFixation, fitCalibration, applyCalibration };
 
 export const INITIAL_CALIBRATION_STATE: CalibrationState = { step: "intro" };
 
@@ -94,9 +120,13 @@ function record(rec: Recording, samples: TimedPoint[] | undefined, nowMs: number
   return kept.length > 0 ? [...rec.samples, ...kept] : rec.samples;
 }
 
-function fixation(samples: TimedPoint[], deps: CalibrationDeps): ViewportPoint | undefined {
-  if (samples.length === 0) return undefined;
-  return deps.collectFixation(samples.map((s) => ({ x: s.x, y: s.y })));
+function fixation(rec: Recording, samples: TimedPoint[], deps: CalibrationDeps): { point: ViewportPoint } | { miss: Miss } {
+  const { index, maxSpreadPx } = rec;
+  if (samples.length === 0) return { miss: { index, reason: "nothing", samples: 0 } };
+  const seen = samples.filter((s) => !s.lost);
+  if (seen.length === 0) return { miss: { index, reason: "eyes", samples: 0 } };
+  const r = deps.measureFixation(seen.map((s) => ({ x: s.x, y: s.y })), { maxSpreadPx });
+  return "point" in r ? r : { miss: { index, ...r } };
 }
 
 export function calibrationStep(
@@ -105,12 +135,14 @@ export function calibrationStep(
   deps: CalibrationDeps = GAZE_DEPS,
 ): CalibrationState {
   switch (event.type) {
-    case "start":
+    case "start": {
+      const maxSpreadPx = event.maxSpreadPx ?? DEFAULT_FIXATION.maxSpreadPx;
       if (event.targets.length === 0) return { step: "failed", message: "There are no points to show." };
       if (event.device) {
-        return { step: "device", stage: "starting", targets: event.targets, index: 0, startedMs: event.nowMs, added: false };
+        return { step: "device", stage: "starting", targets: event.targets, index: 0, startedMs: event.nowMs, added: false, rejected: 0, maxSpreadPx };
       }
-      return { step: "point", targets: event.targets, index: 0, startedMs: event.nowMs, samples: [], pairs: [], missed: 0, device: false };
+      return { step: "point", targets: event.targets, index: 0, startedMs: event.nowMs, samples: [], pairs: [], misses: [], device: false, maxSpreadPx };
+    }
 
     case "deviceReady":
       if (state.step !== "device" || state.stage !== "starting") return state;
@@ -118,11 +150,11 @@ export function calibrationStep(
 
     case "deviceAdded":
       if (state.step !== "device" || state.stage !== "point" || state.index !== event.index) return state;
-      return { ...state, added: true };
+      return { ...state, added: true, rejected: state.rejected + (event.rejected ? 1 : 0) };
 
     case "deviceFinished":
       if (state.step !== "device") return state;
-      return { step: "point", targets: state.targets, index: 0, startedMs: event.nowMs, samples: [], pairs: [], missed: 0, device: true };
+      return { step: "point", targets: state.targets, index: 0, startedMs: event.nowMs, samples: [], pairs: [], misses: [], device: true, maxSpreadPx: state.maxSpreadPx };
 
     case "deviceFailed":
       if (state.step !== "device") return state;
@@ -143,6 +175,7 @@ export function calibrationStep(
         index: 0,
         startedMs: event.nowMs,
         samples: [],
+        maxSpreadPx: state.maxSpreadPx,
         results: [],
       };
 
@@ -168,29 +201,39 @@ function tick(
     if (state.index + 1 < state.targets.length) {
       return { ...state, index: state.index + 1, startedMs: nowMs, added: false };
     }
+    const taken = state.targets.length - state.rejected;
+    if (taken < minPairs(state.targets.length)) {
+      return {
+        step: "failed",
+        message:
+          `The tracker rejected ${state.rejected} of ${state.targets.length} points. ` +
+          "It probably didn't see your eyes: sit 50 to 80 cm in front of it, check that nothing covers it, and try again.",
+      };
+    }
     return { ...state, stage: "finishing" };
   }
 
   if (state.step === "point") {
     const samples = record(state, event.samples, nowMs);
     if (nowMs - state.startedMs < POINT_MS) return samples === state.samples ? state : { ...state, samples };
-    const measured = fixation(samples, deps);
-    const pairs = measured ? [...state.pairs, { measured, target: state.targets[state.index] }] : state.pairs;
-    const missed = measured ? state.missed : state.missed + 1;
+    const fix = fixation(state, samples, deps);
+    const pairs = "point" in fix ? [...state.pairs, { measured: fix.point, target: state.targets[state.index] }] : state.pairs;
+    const misses = "miss" in fix ? [...state.misses, fix.miss] : state.misses;
     if (state.index + 1 < state.targets.length) {
-      return { ...state, index: state.index + 1, startedMs: nowMs, samples: [], pairs, missed };
+      return { ...state, index: state.index + 1, startedMs: nowMs, samples: [], pairs, misses };
     }
     const need = minPairs(state.targets.length);
     if (pairs.length < need) {
       return {
         step: "failed",
         message:
-          `Only ${pairs.length} of ${state.targets.length} points had a steady gaze (${need} needed). ` +
-          "Sit still, keep your eyes on each dot until it is gone, and try again.",
+          `Only ${pairs.length} of ${state.targets.length} points had a steady gaze (${need} needed). ${missAdvice(misses)}`,
+        misses,
+        total: state.targets.length,
       };
     }
     try {
-      return { step: "fitted", calibration: deps.fitCalibration(pairs, event.nowIso), pairs, missed, device: state.device };
+      return { step: "fitted", calibration: deps.fitCalibration(pairs, event.nowIso), pairs, misses, device: state.device, maxSpreadPx: state.maxSpreadPx };
     } catch (err) {
       return { step: "failed", message: `The correction could not be fitted: ${err instanceof Error ? err.message : String(err)}` };
     }
@@ -201,13 +244,51 @@ function tick(
     const samples = record(state, event.samples, nowMs);
     if (nowMs - state.startedMs < POINT_MS) return samples === state.samples ? state : { ...state, samples };
     const target = state.targets[state.index];
-    const fix = fixation(samples, deps);
-    const measured = fix ? deps.applyCalibration(fix, state.calibration) : undefined;
-    const result: VerifyResult = measured ? { target, measured, errorPx: distancePx(measured, target) } : { target };
+    const fix = fixation(state, samples, deps);
+    let result: VerifyResult;
+    if ("point" in fix) {
+      const measured = deps.applyCalibration(fix.point, state.calibration);
+      result = { target, measured, errorPx: distancePx(measured, target) };
+    } else {
+      result = { target, miss: fix.miss };
+    }
     return { ...state, index: state.index + 1, startedMs: nowMs, samples: [], results: [...state.results, result] };
   }
 
   return state;
+}
+
+/** "no eyes detected", "gaze too scattered (310 px)" */
+export function missText(m: Miss): string {
+  switch (m.reason) {
+    case "nothing":
+      return "no data from the tracker";
+    case "eyes":
+      return "no eyes detected";
+    case "few":
+      return `eyes seen only briefly (${m.samples} sample${m.samples === 1 ? "" : "s"})`;
+    case "scattered":
+      return `gaze too scattered${m.spreadPx !== undefined ? ` (${Math.round(m.spreadPx)} px)` : ""}`;
+  }
+}
+
+/** what to do about the most common reason */
+export function missAdvice(misses: Miss[]): string {
+  const count = (r: Miss["reason"]) => misses.filter((m) => m.reason === r).length;
+  const reasons: Miss["reason"][] = ["nothing", "eyes", "few", "scattered"];
+  const [top] = reasons.sort((a, b) => count(b) - count(a));
+  switch (top) {
+    case "nothing":
+      return "The tracker sent nothing: unplug it, plug it in again and reconnect.";
+    case "eyes":
+    case "few":
+      return "The tracker didn't see your eyes long enough: sit 50 to 80 cm in front of it, face it, and check that nothing covers it.";
+    default:
+      return (
+        "The gaze jumped around too much: keep your eyes on each dot until it is gone. " +
+        "If you did, check the tracker's display setup and calibrate the tracker itself too."
+      );
+  }
 }
 
 /** all verification points are recorded */

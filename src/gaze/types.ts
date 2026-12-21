@@ -29,6 +29,19 @@ export interface ScreenRect {
   height: number;
 }
 
+export interface Point3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Corners of the tracked display in mm in the tracker's frame (displayArea.ts). */
+export interface DisplayCorners {
+  tl: Point3;
+  tr: Point3;
+  bl: Point3;
+}
+
 export interface GazeStatus {
   kind: GazeSourceKind;
   connection: GazeConnection;
@@ -43,8 +56,12 @@ export interface GazeStatus {
   message?: string;
   /** raw device status from the tracker (e.g. Tobii "Tracking", "DeviceNotConnected") */
   device?: string;
-  /** physical size of the tracked display in mm, when the tracker reports it */
+  /** physical size of the display the tracker is set up for in mm; absent when it isn't set up or doesn't say */
   displayMm?: { width: number; height: number };
+  /** the display area as the tracker reports it, plausible or not */
+  displayArea?: DisplayCorners;
+  /** the reported area can't be a display (a reset tracker's few mm): the gaze is useless until it is set */
+  displayUnset?: boolean;
   /**
    * what the gaze follows: the eyes (tobii, mouse) or only the head (webxr
    * head gaze, coarser). undefined = eyes.
@@ -69,18 +86,34 @@ export interface GazeSource {
   onStatus(cb: (s: GazeStatus) => void): () => void;
   /** present when the tracker can calibrate itself (tobii) */
   readonly deviceCalibration?: DeviceCalibration;
+  /**
+   * Writes the display area into the tracker, reads it back and resolves
+   * with what it holds; rejects when it didn't take. Changes the tracker's
+   * own setup: only on an explicit click.
+   */
+  setDisplayArea?(corners: DisplayCorners): Promise<DisplayCorners>;
 }
 
 /**
  * Calibration done by the tracker itself. Points are in [0,1]² of the
- * screen the tracker is mounted on. The finished blob can be stored and
- * re-applied on the next connect.
+ * screen the tracker is mounted on. start() remembers the calibration the
+ * tracker had; a finished one is in use at once but stored, and re-applied
+ * on every connect, only by commit(). Until then rollback() brings the
+ * previous one back. The calls run one after the other.
  */
 export interface DeviceCalibration {
   start(): Promise<void>;
-  addPoint(xNorm: number, yNorm: number): Promise<void>;
-  finish(): Promise<Uint8Array>;
-  apply(blob: Uint8Array): Promise<void>;
+  /** false when the tracker rejected the point */
+  addPoint(xNorm: number, yNorm: number): Promise<boolean>;
+  finish(): Promise<void>;
+  /** false when the browser blocked storage */
+  commit(): Promise<boolean>;
+  /** "unchanged": there was nothing to undo; "unknown": no previous calibration to go back to */
+  rollback(): Promise<"restored" | "unchanged" | "unknown">;
+  /** a calibration is stored in this browser */
+  stored(): boolean;
+  /** forgets the stored one; the tracker keeps what it has until it loses power */
+  clearStored(): void;
 }
 
 /** The browser window's placement, read from window/screen at sample time. */

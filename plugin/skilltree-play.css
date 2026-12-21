@@ -1085,6 +1085,7 @@
 .skilltree-play .stp-calib-measured { fill: var(--st-open); }
 .skilltree-play .stp-calib-miss { stroke: var(--st-open); stroke-opacity: 0.6; stroke-width: 1.5; }
 .skilltree-play .stp-calib-label { fill: var(--st-muted); font-family: var(--stp-mono); font-size: 12px; }
+.skilltree-play .stp-calib-misses { margin: 0; padding-left: 18px; }
 .skilltree-play .stp-calib-details { color: inherit; margin: 0; user-select: text; white-space: pre-wrap; }
 
 /* --- test mode ------------------------------------------------------------------------------
