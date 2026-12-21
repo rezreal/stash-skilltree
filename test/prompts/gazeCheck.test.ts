@@ -29,6 +29,60 @@ function feed(c: GazeTargetCheck, from: number, to: number, s: Omit<GazeCheckInp
   for (let t = from; t < to; t += STEP) c.push({ t, videoTime: 10 + t / 1000, ...s });
 }
 
+describe("off_screen: lost gaze", () => {
+  const region: Region = { kind: "outside", of: { left: 0, top: 0, right: 640, bottom: 360 } };
+  const ON_VIDEO = { gaze: { x: 300, y: 200 }, gazeValid: true, region };
+  const BESIDE = { gaze: { x: 900, y: 200 }, gazeValid: true, region };
+  const NO_GAZE = { gazeValid: false, region };
+  const off = () => createGazeTargetCheck(spec({ target: "off_screen", holdSec: 2 }));
+
+  it("turning away from the tracker is looking away and passes the hold", () => {
+    const c = off();
+    feed(c, 0, 1000, ON_VIDEO);
+    assert.equal(c.current(980), "off");
+    feed(c, 1000, 1360, NO_GAZE);
+    assert.equal(c.current(1340), "off"); // could still be a blink
+    feed(c, 1360, 2000, NO_GAZE);
+    assert.equal(c.current(1980), "on");
+    feed(c, 2000, 3500, NO_GAZE);
+    assert.equal(c.result().passed, true);
+  });
+
+  it("blinking at the video never counts as looking away", () => {
+    const c = off();
+    for (let t = 0; t < 5000; t += 1000) {
+      feed(c, t, t + 700, ON_VIDEO);
+      for (let b = t + 700; b < t + 1000; b += STEP) {
+        c.push({ t: b, videoTime: 10 + b / 1000, ...NO_GAZE });
+        assert.equal(c.current(b), "off");
+      }
+    }
+    assert.equal(c.result().progress, 0);
+  });
+
+  it("losing the gaze while looking beside the video stays on target throughout", () => {
+    const c = off();
+    feed(c, 0, 500, BESIDE);
+    for (let t = 500; t < 2100; t += STEP) {
+      c.push({ t, videoTime: 10 + t / 1000, ...NO_GAZE });
+      assert.equal(c.current(t), "on");
+    }
+    assert.equal(c.result().passed, true);
+  });
+
+  it("without gaze from the start the first moment is unknown, not off", () => {
+    const c = off();
+    feed(c, 0, 20, NO_GAZE);
+    assert.equal(c.current(0), "unknown");
+  });
+
+  it("other targets: lost gaze is still off target", () => {
+    const c = createGazeTargetCheck(spec({ holdSec: 2 }));
+    feed(c, 0, 1000, BLINK);
+    assert.equal(c.current(980), "off");
+  });
+});
+
 describe("createGazeTargetCheck", () => {
   it("passes after a continuous hold of holdSec", () => {
     const c = createGazeTargetCheck(spec({ holdSec: 2 }));

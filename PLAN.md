@@ -160,7 +160,8 @@ Watch policy = rules composed per scene from its tags:
   longer windows only count toward the prompts share at the end. A marker
   tag with `st.kind=replay`, `st.replay=yes|no` overrides this per marker.
   **Gaze prompts replace the attention target** while their window is
-  active: attending = gaze inside the target region (`eyes_closed`: eyes
+  active: attending = gaze inside the target region (`off_screen`: gaze off
+  the video, or lost for longer than a blink; `eyes_closed`: eyes
   closed — tracker present without gaze or webcam blink scores; an explicit
   "open" wins), so the usual grace → pause → resume → abort applies to the
   prompt ("Your eyes are open – close them to continue"; resumes as soon as

@@ -18,6 +18,12 @@
 // the prompt. "unknown" (no fresh sample, target not located, no evidence)
 // never pauses.
 //
+// The target "off_screen" also counts lost gaze as on target: a viewer who
+// turns away is out of the tracker's sight. Only once the gaze is lost for
+// longer than a blink (DEFAULT_GAZE_ATTENTION.blinkMs); until then the state
+// before it holds, so blinking at the video neither scores nor resumes a
+// paused clip. The tracker can't tell this from closed eyes, which count too.
+//
 // The target "eyes_closed" has no region: the viewer is told to close the
 // eyes ("close your eyes" in a gaze sequence). In short windows it passes
 // when the eyes stay closed for min(holdSec, EYES_CLOSED_GAZE.maxHoldSec) -
@@ -44,6 +50,7 @@ import { ACTION_THRESHOLDS } from "./actionCheck.ts";
 import { createHoldTracker, createShareTracker, isSustained, sharePercentText, SUSTAINED_MIN_SHARE } from "./hold.ts";
 import type { HoldState, HoldTracker, ShareTracker } from "./hold.ts";
 import { pointInRegion } from "./regions.ts";
+import { DEFAULT_GAZE_ATTENTION } from "../gaze/types.ts";
 import type { ViewportPoint } from "../gaze/types.ts";
 import type { CheckResult, PromptSpec, Region, ViewerFrame } from "./types.ts";
 
@@ -172,6 +179,13 @@ export function createGazeTargetCheck(spec: PromptSpec, opts?: GazeCheckOptions)
   });
   const share = createShareTracker({ maxDtMs });
   let last: { t: number; state: HoldState } | undefined;
+  /** off_screen: since when the tracker has no gaze */
+  let lostSince: number | undefined;
+  /** off_screen without gaze: a blink keeps the state before it, longer is looking away */
+  const lostState = (t: number): HoldState => {
+    lostSince ??= t;
+    return t - lostSince > DEFAULT_GAZE_ATTENTION.blinkMs ? "in" : (last?.state ?? "unknown");
+  };
   const video = createVideoClock();
   const add = (t: number, state: HoldState): void => {
     hold.push(t, state);
@@ -184,14 +198,18 @@ export function createGazeTargetCheck(spec: PromptSpec, opts?: GazeCheckOptions)
         hold.cut();
         share.cut();
         last = undefined;
+        lostSince = undefined;
         return;
       }
+      if (i.gazeValid) lostSince = undefined;
       const state =
         i.region === undefined
           ? "unknown"
-          : i.gazeValid && i.gaze !== undefined && pointInRegion(i.gaze, i.region)
-            ? "in"
-            : "out";
+          : spec.target === "off_screen" && !i.gazeValid
+            ? lostState(i.t)
+            : i.gazeValid && i.gaze !== undefined && pointInRegion(i.gaze, i.region)
+              ? "in"
+              : "out";
       if (Number.isFinite(i.t)) last = { t: i.t, state };
       // a paused clip asks nothing: only time the video moves on counts
       if (video.advanced(i.videoTime)) add(i.t, state);
@@ -206,6 +224,7 @@ export function createGazeTargetCheck(spec: PromptSpec, opts?: GazeCheckOptions)
     idle(t) {
       add(t, "unknown");
       last = undefined;
+      lostSince = undefined;
     },
     current(t) {
       return last !== undefined && Math.abs(t - last.t) <= GAZE_STALE_MS ? MOMENT[last.state] : "unknown";
@@ -217,6 +236,7 @@ export function createGazeTargetCheck(spec: PromptSpec, opts?: GazeCheckOptions)
       hold.reset();
       share.reset();
       last = undefined;
+      lostSince = undefined;
     },
   };
 }

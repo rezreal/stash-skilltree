@@ -267,7 +267,8 @@ describe("off_screen prompt: when the look-away callout shows (runner + wiring +
   const ON_VIDEO = { x: 400, y: 300 };
   const BESIDE = { x: 900, y: 700 };
 
-  function simulate(gazeAt: (nowMs: number) => { x: number; y: number }, untilMs: number) {
+  /** gazeAt undefined: the tracker has no gaze */
+  function simulate(gazeAt: (nowMs: number) => { x: number; y: number } | undefined, untilMs: number) {
     const runner = createPromptRunner([SPEC]);
     runner.setVideoBox(BOX);
     let session: SessionState = createSession({ scene: scene("s", [], { durationSec: 1800 }), policy: DEFAULT_POLICY, nowMs: 0 });
@@ -277,7 +278,7 @@ describe("off_screen prompt: when the look-away callout shows (runner + wiring +
     for (let now = 0; now <= untilMs; now += 50) {
       const point = gazeAt(now);
       if (now % 100 === 0) runner.update({ videoTime: vt, nowMs: now });
-      runner.feedGaze({ t: now, point, valid: true, present: true });
+      runner.feedGaze(point ? { t: now, point, valid: true, present: true } : { t: now, valid: false, present: false });
       const prompt = promptAttentionFrom(runner.currentGaze(now));
       if (now % 250 === 0) {
         const attending = sessionAttending(away, present, { required: true, prompt });
@@ -290,7 +291,7 @@ describe("off_screen prompt: when the look-away callout shows (runner + wiring +
         enabled &&
         typeof aim === "object" &&
         "awayFrom" in aim &&
-        calloutMode({ point, valid: true, viewport, target: aim.awayFrom, fullscreen: false, away: true }) !== undefined;
+        calloutMode({ point, valid: !!point, viewport, target: aim.awayFrom, fullscreen: false, away: true }) !== undefined;
       log.push({ nowMs: now, phase: session.phase, shown });
       if (session.phase !== "paused" && session.phase !== "aborted") vt += 0.05;
     }
@@ -306,6 +307,12 @@ describe("off_screen prompt: when the look-away callout shows (runner + wiring +
     // one unbroken stretch
     assert.equal(shown.length, (7950 - shown[0]!.nowMs) / 50 + 1);
     assert.equal(log[log.length - 1]!.phase, "playing");
+  });
+
+  it("a viewer who turns away from the tracker resumes the clip and is not told to look away", () => {
+    const log = simulate((t) => (t < 5000 ? ON_VIDEO : undefined), 12_000);
+    assert.equal(log.find((l) => l.nowMs === 4950)!.phase, "paused");
+    assert.ok(log.filter((l) => l.nowMs >= 5500).every((l) => l.phase === "playing" && !l.shown));
   });
 
   it("never shows while the viewer keeps looking beside the video", () => {
