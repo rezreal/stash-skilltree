@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TOBII_AREAS_KEY, areaFromSetup, areaSize, loadArea, plausibleArea, sameArea, saveArea, sizeFromDiagonal } from "../../src/gaze/displayArea.ts";
 import { maxSpreadFor } from "../../src/gaze/calibration.ts";
-import { initialFields, readSetup, sizeText, withDiagonal } from "../../src/player/displaySetup.ts";
+import { initialFields, readSetup, sizeText, withDiagonal, writeFailure } from "../../src/player/displaySetup.ts";
 
 const UHD = { x: -3840, y: 0, width: 3840, height: 2160 };
 const area = areaFromSetup({ widthMm: 600, heightMm: 337.5, gapMm: 10, offsetMm: 0 });
@@ -52,7 +52,7 @@ test("areas are kept per display and broken entries ignored", () => {
 test("the setup form: fields to corners, with errors in plain words", () => {
   const empty = initialFields(box(4, 4), UHD);
   assert.deepEqual([empty.widthMm, empty.gapMm, empty.offsetMm], ["", "10", "0"]);
-  assert.deepEqual(readSetup(empty, UHD), { error: "Enter the picture's width and height in mm, or its diagonal in inches." });
+  assert.deepEqual(readSetup(empty, UHD), { error: "Enter the picture's width and height in mm." });
   const f = withDiagonal(empty, "27", UHD);
   assert.deepEqual([f.widthMm, f.heightMm], ["597.7", "336.2"]);
   const ok = readSetup(f, UHD);
@@ -65,6 +65,21 @@ test("the setup form: fields to corners, with errors in plain words", () => {
   assert.ok("corners" in comma);
   const other = readSetup({ ...f, widthMm: "800" }, UHD);
   assert.ok("corners" in other && /another shape/.test(other.warning!));
+});
+
+test("a 599×340 mm display at -2560,-320, 2560×1440 points", () => {
+  const lg = { x: -2560, y: -320, width: 2560, height: 1440 };
+  const r = readSetup({ ...initialFields(box(4, 4), lg), widthMm: "599", heightMm: "340" }, lg);
+  assert.ok("corners" in r && r.warning === undefined);
+  assert.deepEqual(r.corners, { tl: { x: -299.5, y: 350, z: 0 }, tr: { x: 299.5, y: 350, z: 0 }, bl: { x: -299.5, y: 10, z: 0 } });
+  const s = new Mem();
+  saveArea({ ...lg, y: -295 }, r.corners, s); // saved from a window: menu bar
+  assert.deepEqual(loadArea(lg, s), r.corners);
+  assert.equal(loadArea({ x: 0, y: 0, width: 1792, height: 1120 }, s), undefined, "not for the built-in display");
+  const report = writeFailure({ reason: "ignored", tracker: "EyeChip", sent: r.corners, before: box(4, 4), held: box(4, 4) });
+  assert.match(report, /^Tracker: EyeChip$/m);
+  assert.match(report, /^Written: 599×340 mm, top left -299\.5, 350, 0 /m);
+  assert.match(report, /^Now held: 4×4 mm, top left -2, 4, 0 /m);
 });
 
 test("the allowed scatter grows with the display's CSS width", () => {

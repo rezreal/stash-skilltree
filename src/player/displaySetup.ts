@@ -43,7 +43,7 @@ export function readSetup(f: SetupFields, display: Size): SetupResult {
   const heightMm = num(f.heightMm);
   const gapMm = num(f.gapMm);
   const offsetMm = num(f.offsetMm);
-  if (![widthMm, heightMm].every(Number.isFinite)) return { error: "Enter the picture's width and height in mm, or its diagonal in inches." };
+  if (![widthMm, heightMm].every(Number.isFinite)) return { error: "Enter the picture's width and height in mm." };
   if (![gapMm, offsetMm].every(Number.isFinite)) return { error: "Enter the tracker's position as numbers in mm." };
   if (widthMm < 100 || heightMm < 100) return { error: "That is too small for a display. Are the values in mm?" };
   if (Math.abs(gapMm) > 500 || Math.abs(offsetMm) > widthMm / 2) return { error: "The tracker has to be close to the display, in front of it." };
@@ -59,6 +59,18 @@ const point = (p: Point3) => `${show(p.x)}, ${show(p.y)}, ${show(p.z)}`;
 export function sizeText(c: DisplayCorners): string {
   const { width, height } = areaSize(c);
   return `${show(width)}×${show(height)} mm`;
+}
+
+/** what to report when a write didn't take: the reason and the raw values on both sides */
+export function writeFailure(i: { reason: string; tracker?: string; sent: DisplayCorners; before?: DisplayCorners; held?: DisplayCorners }): string {
+  const raw = (c: DisplayCorners | undefined) => (c ? `${sizeText(c)}, ${cornersText(c)}` : "not reported");
+  return [
+    `Tracker: ${i.tracker ?? "unknown"}`,
+    `Reason: ${i.reason}`,
+    `Written: ${raw(i.sent)}`,
+    `Before: ${raw(i.before)}`,
+    `Now held: ${raw(i.held)}`,
+  ].join("\n");
 }
 
 /** the raw corners, x, y, z in mm */

@@ -35,6 +35,20 @@ test("an animated resize counts from its last step", async () => {
   assert.deepEqual((await settle([...steps, [700, full, OUTER]])).value, full);
 });
 
+test("macOS: old size first, then a late animation in uneven steps with pauses", async () => {
+  const lg = { x: -2560, y: -320, width: 2560, height: 1440 };
+  const at = (width: number, height: number): Stage => ({ left: 0, top: 0, width, height, display: lg });
+  const outer = (s: Stage) => ({ width: s.width, height: s.height });
+  const last = at(2560, 1440);
+  const early = at(1400, 800);
+  // the last pause (350 ms) is longer than the quiet time; the display isn't filled yet, so it doesn't count
+  const steps: [number, Stage][] = [[0, early], [650, at(1610, 960)], [700, at(1900, 1100)], [800, at(2300, 1310)], [900, at(2560, 1415)], [1250, last]];
+  const { value, t } = await settle(steps.map(([from, s]) => [from, s, s === early ? { width: 1400, height: 880 } : outer(s)]));
+  assert.deepEqual(value, last);
+  assert.ok(t >= 1500 && t < 1700, String(t));
+  assert.deepEqual(calibrationPoints(value!.width, value!.height)[0], { x: 1280, y: 720 });
+});
+
 test("a window that never fills the display is used after the timeout; one that never holds still is not", async () => {
   const notch: Stage = { ...full, height: 2100 };
   const { value, t } = await settle([[0, notch, OUTER]]);

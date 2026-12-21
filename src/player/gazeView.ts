@@ -178,7 +178,7 @@ export interface GazeChipView {
 }
 
 export const TOBII_HINT =
-  "Plug in the tracker and use Chrome or Edge. On Windows, stop the Tobii services " +
+  "Plug in the tracker and use Chrome or Edge; no Tobii software is needed. If it is installed on Windows, stop the Tobii services " +
   "(Tobii Service and Tobii Experience) first, so the browser can claim the device. " +
   "Then press Connect and pick the tracker; later visits reconnect by themselves.";
 

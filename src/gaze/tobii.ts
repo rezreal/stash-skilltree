@@ -162,8 +162,8 @@ export const MSG_CALIBRATION_FAILED = "The stored tracker calibration couldn't b
 export const MSG_CALIBRATION_OTHER_AREA =
   "The stored tracker calibration wasn't made with the tracker's current display setup, so it isn't used; please calibrate again.";
 export const MSG_IN_USE =
-  "The eye tracker is in use by another program. On Windows, stop the Tobii services " +
-  "(Tobii Service / Tobii Experience) so the browser can claim its USB interface, then connect again.";
+  "The eye tracker is in use by another browser tab or program. Close that and connect again. " +
+  "On Windows it is usually Tobii's own services (Tobii Service / Tobii Experience): stop them first.";
 
 /** Status message for a failure while picking the device. */
 export function pickErrorMessage(e: unknown): string {
@@ -323,7 +323,7 @@ export function createTobiiSource(opts: TobiiSourceOptions = {}): GazeSource {
       return MSG_AREA_RESTORED;
     } catch (e) {
       console.warn("[skilltree] the saved display setup couldn't be written back", e);
-      return `The display setup saved for this display couldn't be written back: ${errMessage(e)}`;
+      return `The display setup saved for this display couldn't be written back: ${errMessage(e)} "Display details" shows what the tracker holds.`;
     }
   }
 

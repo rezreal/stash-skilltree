@@ -6,7 +6,7 @@
 import type { DisplayCorners } from "../gaze/types.ts";
 import { loadArea, sameArea, saveArea, windowDisplay } from "../gaze/index.ts";
 import { errorText as messageOf } from "./common.tsx";
-import { cornersText, initialFields, readSetup, sizeText, withDiagonal, type SetupFields } from "./displaySetup.ts";
+import { cornersText, initialFields, readSetup, sizeText, withDiagonal, writeFailure, type SetupFields } from "./displaySetup.ts";
 import { browserStorage } from "./storage.ts";
 import { useGaze } from "./useGaze.ts";
 
@@ -16,7 +16,7 @@ export function TrackerSetup() {
   const held = status?.displayArea;
   const [fields, setFields] = React.useState<SetupFields>(() => initialFields(held, display));
   const [busy, setBusy] = React.useState(false);
-  const [note, setNote] = React.useState<{ text: string; ok: boolean } | undefined>(undefined);
+  const [note, setNote] = React.useState<{ text: string; ok: boolean; raw?: string } | undefined>(undefined);
   if (!source?.setDisplayArea) return null;
 
   const saved = loadArea(display, browserStorage());
@@ -36,7 +36,14 @@ export function TrackerSetup() {
           (kept ? "" : " The browser blocked storage, so these values aren't remembered."),
       });
     } catch (err) {
-      setNote({ ok: false, text: `The display setup didn't take: ${messageOf(err)}` });
+      const after = source.status();
+      setNote({
+        ok: false,
+        text:
+          "The tracker didn't take the display setup, so it can't be calibrated yet. Unplug it, plug it in again and retry once. " +
+          "If it fails again, please report these lines:",
+        raw: writeFailure({ reason: messageOf(err), tracker: after.device, sent: corners, before: held, held: after.displayArea }),
+      });
     } finally {
       setBusy(false);
     }
@@ -73,17 +80,26 @@ export function TrackerSetup() {
         <summary>Set the tracker up for this display</summary>
         <div className="stp-col stp-gap-sm">
           <p className="stp-muted stp-lh">
-            Measure the visible picture without the frame. The tracker belongs centred under it; 10 mm fits one stuck to the
-            lower edge. This changes the setup in the tracker itself. The tracker forgets it when it is unplugged; the values are
-            kept in this browser and written back on the next connect.
+            Measure the lit picture with a ruler, without the frame, to the nearest mm. Or enter the diagonal the display is
+            sold with and both are filled in.
           </p>
           <div className="stp-form-grid">
-            {field("diagonalIn", "Diagonal in inches (fills in the size)")}
-            {field("widthMm", "Width in mm")}
-            {field("heightMm", "Height in mm")}
-            {field("gapMm", "Picture's lower edge above the tracker, mm")}
-            {field("offsetMm", "Tracker right of the middle, mm (left: negative)")}
+            {field("widthMm", "Picture width, mm")}
+            {field("heightMm", "Picture height, mm")}
+            {field("diagonalIn", "or diagonal, inches")}
           </div>
+          <p className="stp-muted stp-lh">
+            The tracker is taken to sit centred at the picture's lower edge, facing you. If yours sits elsewhere, adjust this. A
+            few mm don't matter: the calibration evens them out.
+          </p>
+          <div className="stp-form-grid">
+            {field("gapMm", "Picture starts this far above the tracker, mm")}
+            {field("offsetMm", "Tracker is right of the middle by, mm (left: -)")}
+          </div>
+          <p className="stp-muted stp-lh">
+            This changes the setup in the tracker itself. It forgets it without power, so the values are kept in this browser and
+            written back on the next connect.
+          </p>
           {"error" in entered ? (
             <p className="stp-muted">{entered.error}</p>
           ) : (
@@ -111,6 +127,7 @@ export function TrackerSetup() {
           {note.text}
         </p>
       )}
+      {note?.raw && <pre className="stp-small stp-calib-details">{note.raw}</pre>}
     </div>
   );
 }

@@ -22,6 +22,8 @@ const DISPLAYS: Record<string, Display> = {
   "left of main": { left: -1920, top: 0, width: 1920, height: 1080, dpr: 1 },
   "left, other size and dpr, lower": { left: -1280, top: 200, width: 1280, height: 720, dpr: 2 },
   "right of main": { left: 1920, top: 0, width: 2560, height: 1440, dpr: 1.5 },
+  // a 27" 4K display at scale 2 on a Mac, not aligned with the main one
+  "left of a MacBook, scale 2, higher": { left: -2560, top: -320, width: 2560, height: 1440, dpr: 2 },
   "above main": { left: 0, top: -1080, width: 1920, height: 1080, dpr: 1 },
 };
 
@@ -131,6 +133,13 @@ describe("windowDisplay", () => {
     assert.deepEqual(windowDisplay(full, bar), { ...LEFT, y: -200 });
     const notch = { ...full, screenX: 0, screenY: 32, outerHeight: 1048 };
     assert.deepEqual(windowDisplay(notch, { ...size, availWidth: 1920, availHeight: 1048, availLeft: 0, availTop: 32 }), MAIN);
+  });
+  it("finds the same display from a window under the menu bar and in fullscreen", () => {
+    const uhd = { width: 2560, height: 1440, availWidth: 2560, availHeight: 1415, availLeft: -2560, availTop: -295 };
+    const inWindow = windowDisplay({ ...WINDOWED, screenX: -2400, screenY: -200 }, uhd);
+    const full = windowDisplay({ ...WINDOWED, fullscreen: true, screenX: -2560, screenY: -320, outerWidth: 2560, outerHeight: 1440 }, uhd);
+    assert.deepEqual(full, { x: -2560, y: -320, width: 2560, height: 1440 });
+    assert.equal(sameDisplay(inWindow, full), true, "an area saved from the window is found again");
   });
   it("falls back to the main display without availLeft/availTop", () => {
     assert.deepEqual(windowDisplay(WINDOWED, size), MAIN);

@@ -35,16 +35,19 @@ and publishes the package source to GitHub Pages
 
 ## Eye tracker on a second display
 
-The tracker can be on any display. Move the browser window there and open
+The tracker can be on any display, and no Tobii software is needed, so this
+works on a Mac too. Move the browser window there and open
 `/skilltree/calibrate`. The tracker has to know the size and position of its
 display, and it forgets both when it is unplugged. Without them the page says
 that the tracker isn't set up and doesn't start a calibration. Enter the
 picture's width and height in mm (or its diagonal in inches) under **Set the
-tracker up for this display** and press **Write this to the tracker**. This
+tracker up for this display**, correct the tracker's position if it isn't
+centred at the picture's lower edge, and press **Write this to the tracker**. This
 changes the setup stored in the tracker itself, so it happens only on that
 click. The values are kept in the browser for each display and written back on
 connect when the tracker has lost its setup; a setup it still has is never
-overwritten.
+overwritten. If the tracker doesn't take the values, the page says so and lists
+what was written and what the tracker holds.
 
 Then calibrate. The dots start once the window fills the display, and a window
 that changes while they run stops the calibration. When too few points work,
