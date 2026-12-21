@@ -90,8 +90,8 @@ except SystemExit:
     pass
 # --- taxonomy extensions ------------------------------------------------------
 assert em.TYPES == ["repeat", "gaze", "action", "spend", "mail", "say", "answer"]
-assert em.ACTIONS[-16:-3] == ["blink", "no_blink", "smile", "head_down", "lean_in", "sit", "all_fours",
-                            "bow", "salute", "fist", "palms", "turn_around", "drink"]
+assert em.ACTIONS[-17:-3] == ["blink", "no_blink", "smile", "head_down", "lean_in", "sit", "all_fours",
+                            "bow", "salute", "fist", "palms", "turn_around", "drink", "sniff"]
 assert em.ACTIONS[-3:] == ["edge", "no_orgasm", "orgasm"]
 assert em.ACTION_WINDOWS == {"edge": 60, "no_orgasm": 60, "orgasm": 30}
 assert len(set(em.ACTIONS)) == len(em.ACTIONS)
@@ -181,6 +181,24 @@ assert ok(item("mail", 3, phrase="To: x | body", until=4))["end_seconds"] == 34.
 # held actions run to until_cue's end + window
 assert ok(item("action", 1, action="kneel", until=2))["end_seconds"] == 8 + 5
 assert ok(item("action", 1, action="drink"))["tag"] == "Prompt: action · drink"
+assert ok(item("action", 1, action="sniff"))["tag_fields"] == {"st.kind": "prompt", "st.check": "action", "st.action": "sniff"}
+# the action lists in the plugin and here are the same
+import re
+for path in ("src/prompts/types.ts", "src/ui/setupForm.ts"):
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", path), encoding="utf-8") as f:
+        block = re.search(r"PROMPT_ACTIONS = \[(.*?)\] as const", f.read(), re.S).group(1)
+    assert re.findall(r'^\s*"(\w+)",', block, re.M) == em.ACTIONS, path
+# sniffs in quick succession become one marker, separate ones stay
+def act(sec, end, action="sniff"):
+    return {"type": "action", "seconds": sec, "end_seconds": end, "title": "x", "tag": "Prompt: action \u00b7 " + action,
+            "tag_fields": {"st.kind": "prompt", "st.check": "action", "st.action": action}}
+raw = [act(14, 21), act(0, 7), act(2, 9), act(6, 13), act(8, 15, "kneel"), act(40, 47)]
+sn = em.postprocess(raw)
+assert [(m["tag_fields"]["st.action"], m["seconds"], m["end_seconds"]) for m in sn] == [
+    ("sniff", 0, 13), ("kneel", 8, 15), ("sniff", 14, 21), ("sniff", 40, 47)], sn
+assert raw[1]["end_seconds"] == 7, "input untouched"
+# a longer window inside a shorter one's 3 s duplicate gap isn't lost
+assert [m["end_seconds"] for m in em.postprocess([act(0, 7), act(1, 30)])] == [30]
 # sensor actions get their own windows (src/prompts/specs.ts DEFAULT_ACTION_WINDOWS)
 assert ok(item("action", 1, action="edge"))["end_seconds"] == 4 + 60
 assert ok(item("action", 1, action="orgasm"))["end_seconds"] == 4 + 30
@@ -285,4 +303,53 @@ assert len(prompts) == 1 and "Performer: Ana" in prompts[0] and "Audio only" in 
 assert len(rows) == 1 and rows[0]["scene_id"] == "42"
 got = [(m["type"], m["seconds"], m["end_seconds"]) for m in rows[0]["markers"]]
 assert got == [("repeat", 25.2, 27.0 + 6), ("action", 65.0, 73.0)], got
+
+# --tag: scenes by tag (with sub-tags) and captions
+class TagStash:
+    def __init__(self, tags):
+        self.tags, self.filters = tags, []
+    def gql(self, query, variables=None):
+        if "findTags" in query:
+            return {"findTags": {"tags": self.tags}}
+        self.filters.append(variables["s"])
+        page = variables["f"]["page"]
+        return {"findScenes": {"scenes": [{"id": "5", "captions": [{}]}] if page == 1 else []}}
+ts = TagStash([{"id": "9", "name": "Some tag"}])
+assert [s["id"] for s in em.iter_scenes(ts, None, 0, "Some tag")] == ["5"]
+assert ts.filters[0] == {"captions": {"value": "", "modifier": "NOT_NULL"},
+                         "tags": {"value": ["9"], "modifier": "INCLUDES", "depth": -1}}
+ts = TagStash([])
+assert [s["id"] for s in em.iter_scenes(ts, None, 0)] == ["5"] and "tags" not in ts.filters[0]
+try:
+    list(em.iter_scenes(ts, None, 0, "nope"))
+    raise AssertionError("unknown tag accepted")
+except SystemExit:
+    pass
+# --actions: only those are kept
+only = types.SimpleNamespace(**dict(vars(args), types=["action"], actions=["sniff"]))
+assert em.validate(item("action", 1, action="sniff"), c2, only)[0]
+assert em.validate(item("action", 1, action="kneel"), c2, only) == (None, "action-not-asked-for")
+assert em.validate(item("answer", 2, phrase="yes"), c2, only) == (None, "type")
+# apply: a scan for some actions doesn't mark the scene as extracted, a full one does
+class ApplyStash:
+    calls = []
+    def __init__(self, url, key):
+        pass
+    def gql(self, query, variables=None):
+        self.calls.append(query.split("{ ", 1)[1].split("(")[0])
+        return {"findTags": {"tags": [{"id": "1", "name": "t"}]}}
+real_stash = em.Stash
+em.Stash = ApplyStash
+try:
+    for extra, marked in (({"actions": ["sniff"]}, 0), ({}, 1)):
+        ApplyStash.calls = []
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
+            path = os.path.join(d, "r.jsonl")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(json.dumps(dict({"scene_id": "5", "markers": [act(0, 7)]}, **extra)) + "\n")
+            em.cmd_apply(types.SimpleNamespace(stash="x", api_key="", review=path, dry_run=False))
+        assert ApplyStash.calls.count("sceneMarkerCreate") == 1, ApplyStash.calls
+        assert ApplyStash.calls.count("sceneUpdate") == marked, ApplyStash.calls
+finally:
+    em.Stash = real_stash
 print("OK")

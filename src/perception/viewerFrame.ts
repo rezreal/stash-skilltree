@@ -105,6 +105,88 @@ export function handToMouth(pose: readonly NormPoint[] | undefined, aspect = 4 /
 }
 
 /**
+ * The zone around the nose that counts as "at the nose", in shoulder widths
+ * (about 38 cm). Nose tip and lips are only about 0.1 apart. The pose model's
+ * jitter is of that order, and its finger points sit nearer the knuckles than
+ * the tips, so a hand at the nose often reads as one at the mouth. The two
+ * can't be told apart reliably: the zone reaches down past the mouth, and
+ * stops short of the chin (about 0.2 below the nose), the cheekbones and the
+ * forehead (about 0.2 away).
+ */
+export const HAND_TO_NOSE = {
+  /** to either side of the nose: a finger beside it, not a palm on the cheek */
+  side: 0.16,
+  /** above the nose tip: about eye height, not the forehead */
+  above: 0.1,
+  /** below the mouth: fingers around a small bottle under the nose, not a hand at the chin */
+  belowMouth: 0.08,
+  /** nose to mouth when the mouth is hidden, and the range a measured distance is kept in */
+  noseToMouth: 0.1,
+  noseToMouthMin: 0.08,
+  noseToMouthMax: 0.16,
+  /** eyes to nose tip, to place a nose the hand hides */
+  eyesToNose: 0.12,
+} as const;
+
+/**
+ * Is a hand at the nose? A finger point (pinky, index, thumb) inside the
+ * HAND_TO_NOSE zone, which follows the head's tilt (nose to mouth). The wrist
+ * doesn't count: at the nose it is as low as it is for fingers on the chin.
+ * undefined when the shoulders, the nose (and the eyes in its place) or every
+ * finger point can't be seen.
+ */
+export function handToNose(pose: readonly NormPoint[] | undefined, aspect = 4 / 3): boolean | undefined {
+  if (!pose) return undefined;
+  const { minVisibility, shoulderVisibility } = HAND_TO_MOUTH;
+  const N = HAND_TO_NOSE;
+  const ls = pose[POSE.leftShoulder];
+  const rs = pose[POSE.rightShoulder];
+  if (!visible(ls, shoulderVisibility) || !visible(rs, shoulderVisibility)) return undefined;
+  const sw = Math.hypot((ls.x - rs.x) * aspect, ls.y - rs.y);
+  if (!(sw > 0)) return undefined;
+  /** a point in shoulder widths; the midpoint of a pair when both are visible */
+  const at = (p: NormPoint) => ({ x: (p.x * aspect) / sw, y: p.y / sw });
+  const mid = (i: number, j: number) => {
+    const a = pose[i];
+    const b = pose[j];
+    return visible(a, minVisibility) && visible(b, minVisibility) ? at({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }) : undefined;
+  };
+  const noseSeen = pose[POSE.nose];
+  const eyes = mid(POSE.leftEye, POSE.rightEye);
+  let nose: { x: number; y: number };
+  if (visible(noseSeen, minVisibility)) nose = at(noseSeen);
+  else if (eyes) nose = { x: eyes.x, y: eyes.y + N.eyesToNose };
+  else return undefined;
+
+  // the face's own "down", so a tilted head tilts the zone
+  let down = { x: 0, y: 1 };
+  let toMouth: number = N.noseToMouth;
+  const mouth = visible(noseSeen, minVisibility) ? mid(POSE.mouthLeft, POSE.mouthRight) : undefined;
+  if (mouth) {
+    const d = Math.hypot(mouth.x - nose.x, mouth.y - nose.y);
+    // shorter: the face points up or down at the camera and the direction is noise
+    if (d >= N.noseToMouthMin / 2) down = { x: (mouth.x - nose.x) / d, y: (mouth.y - nose.y) / d };
+    toMouth = Math.min(N.noseToMouthMax, Math.max(N.noseToMouthMin, d));
+  }
+
+  let seen = false;
+  for (const i of [POSE.leftPinky, POSE.rightPinky, POSE.leftIndex, POSE.rightIndex, POSE.leftThumb, POSE.rightThumb]) {
+    const p = pose[i];
+    if (!visible(p, minVisibility)) continue;
+    seen = true;
+    const q = at(p);
+    const dx = q.x - nose.x;
+    const dy = q.y - nose.y;
+    const v = dx * down.x + dy * down.y;
+    const u = dx * down.y - dy * down.x;
+    // straight sides from the nose to the mouth, rounded above and below
+    const over = v < 0 ? v / N.above : v > toMouth ? (v - toMouth) / N.belowMouth : 0;
+    if (Math.hypot(u / N.side, over) <= 1) return true;
+  }
+  return seen ? false : undefined;
+}
+
+/**
  * Mean Euclidean displacement (normalized units) over the landmarks present
  * and visible (>= minVisibility) in both frames. undefined when nothing is
  * comparable.
@@ -202,6 +284,8 @@ export function createViewerFrameMapper(): ViewerFrameMapper {
       if (r.aspect && Number.isFinite(r.aspect)) frame.aspect = r.aspect;
       const atMouth = handToMouth(pose, frame.aspect);
       if (atMouth !== undefined) frame.handToMouth = atMouth;
+      const atNose = handToNose(pose, frame.aspect);
+      if (atNose !== undefined) frame.handToNose = atNose;
       if (facePresent) {
         const shapes = r.blendshapes?.[0];
         const l = blendshapeScore(shapes, "eyeBlinkLeft");

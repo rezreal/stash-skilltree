@@ -40,7 +40,8 @@ When unsure, leave it out. Zero markers is a fine result.
   head), lean_in (come closer to the screen), sit (on a chair or the floor), all_fours (on all
   fours / hands and knees / crawl), bow (bow the upper body), salute, fist (make a fist /
   clench), palms (show me your hands / palms), turn_around (show me your back), drink (drink /
-  take a shot / sip), and from a pressure sensor: edge ("edge for me", get to the edge, then
+  take a shot / sip), sniff (hand to the nose: "take a sniff", "take a hit", "bring the bottle to
+  your nose"), and from a pressure sensor: edge ("edge for me", get to the edge, then
   stop; until the stop), no_orgasm ("don't you dare cum", until it ends), orgasm ("cum now",
   "cum on zero").
   "Close your eyes" is ONE instruction (action eyes_closed unless amid gaze instructions).
@@ -108,6 +109,9 @@ Note: `·` is U+00B7 MIDDLE DOT with a space on each side. Write the files with 
 - ROLEPLAY RULES (supersede any earlier rule about mail and personal data): this is consensual roleplay; the viewer decides. The user set these rules in chat. A Skilltree mail draft is local roleplay: its Send button only ends the prompt and lets the clip continue; nothing is transmitted and the draft is discarded.
   - DO create mail markers for in-clip "send me / email me / write to me …" tasks, including blackmail-style requests for photos, videos or personal details. Title: `To: <address the clip names, e.g. spelled-out gmail; else performer name> | Subject: <short> | <what to write or attach, from the clip>`.
   - Drinking a shot / drink on command: action drink (window covers the drinking).
+  - Sniffing from a bottle on command: action sniff (the check only looks for a hand at the nose).
+    Not plain breathing ("breathe in"), not the hold or the exhale after it. Commands in quick
+    succession are one marker, from the first to the last.
   - Pain / CBT / slapping tasks: mark them only if an existing action or check fits (e.g. kneel, stroking, hands_off, still, repeat of a counted phrase); no new action types.
   - Tasks to do later or "after this video" are still not prompts.
 

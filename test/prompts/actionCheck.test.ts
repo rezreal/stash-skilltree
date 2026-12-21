@@ -201,6 +201,34 @@ describe("mouth_open / mouth_closed / hand_to_mouth", () => {
   });
 });
 
+describe("sniff", () => {
+  it("a hand at the nose for 0.8 s, gated on the pose, not the face; flicker is fine", () => {
+    const c = check("sniff", 3);
+    feed(c, 0, 500, () => ({ facePresent: false, handToNose: true }));
+    feed(c, 500, 700, () => ({ facePresent: false, handToNose: false })); // 200 ms flicker
+    assert.equal(c.result().passed, false);
+    feed(c, 700, 1200, () => ({ facePresent: false, handToNose: true }));
+    assert.equal(c.result().passed, true);
+  });
+  it("a hand passing by, one only at the mouth's reach, or none doesn't pass", () => {
+    const c = check("sniff");
+    feed(c, 0, 400, () => ({ handToNose: true }));
+    feed(c, 400, 3000, () => ({ handToNose: false, handToMouth: true }));
+    assert.equal(c.result().passed, false);
+    assert.equal(c.result().hint, "Bring a hand to your nose");
+    const unseen = check("sniff");
+    feed(unseen, 0, 3000, () => ({}));
+    assert.equal(unseen.result().passed, false);
+  });
+  it("one hold is enough in a long window, without a share", () => {
+    const c = createActionCheck(spec({ check: "action", action: "sniff", holdSec: 2, start: 0, end: 60 }));
+    feed(c, 0, 1000, () => ({ handToNose: true }));
+    feed(c, 1000, 60_000, () => ({ handToNose: false }));
+    assert.equal(c.result().passed, true);
+    assert.equal(c.result().share, undefined);
+  });
+});
+
 describe("body-pose actions", () => {
   const UP = pose({ nose: [0.5, 0.3], leftShoulder: [0.4, 0.5], rightShoulder: [0.6, 0.5], leftWrist: [0.4, 0.05], rightWrist: [0.6, 0.05] });
   const DOWN = pose({ nose: [0.5, 0.3], leftShoulder: [0.4, 0.5], rightShoulder: [0.6, 0.5], leftWrist: [0.42, 0.8], rightWrist: [0.58, 0.8] });

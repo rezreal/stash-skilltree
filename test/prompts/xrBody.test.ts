@@ -12,6 +12,7 @@ import {
   xrCanJudge,
   xrHandRaised,
   xrHandToMouth,
+  xrHandToNose,
 } from "../../src/prompts/xrBody.ts";
 import { spec } from "./fixtures.ts";
 import { EYES, hand, headAt, LAP_R, snap } from "./xrFixtures.ts";
@@ -53,6 +54,27 @@ describe("hand booleans", () => {
   });
 });
 
+describe("xrHandToNose", () => {
+  const tipAt = (x: number, y: number, z: number, head = headAt()) => xrHandToNose(snap(0, { head, right: { indexTip: headPoint(head, { x, y, z }) } }));
+  it("a fingertip at the nose, down to the lips", () => {
+    assert.equal(tipAt(0, -0.045, -0.03), true);
+    assert.equal(tipAt(0.03, -0.045, -0.02), true, "beside the nose");
+    assert.equal(tipAt(0, -0.08, -0.03), true, "just below it");
+    assert.equal(tipAt(0, -0.08, -0.03, headAt(-30, 40)), true, "with the head turned");
+  });
+  it("not at the chin, cheek, forehead or on the head", () => {
+    assert.equal(tipAt(0, -0.115, -0.01), false, "chin");
+    assert.equal(tipAt(0.065, -0.05, 0), false, "cheek");
+    assert.equal(tipAt(0, 0.05, 0), false, "forehead");
+    assert.equal(tipAt(0, 0.13, 0.08), false, "top of the head");
+    assert.equal(xrHandToNose(snap(0)), false);
+  });
+  it("can't tell without head or fingertips", () => {
+    assert.equal(xrHandToNose(snap(0, { head: undefined })), undefined);
+    assert.equal(xrHandToNose(snap(0, { left: undefined, right: { palm: EYES } })), undefined);
+  });
+});
+
 describe("assessXRPose", () => {
   const up = { x: 0, y: 1, z: 0 };
   it("arms_up needs both wrists well above the head", () => {
@@ -87,7 +109,7 @@ describe("assessXRPose", () => {
 
 describe("xrCanJudge", () => {
   it("covers hands and head, not eyes, mouth, legs", () => {
-    for (const a of ["nod", "shake_head", "stroking", "hands_off", "hand_raised", "hand_to_mouth", "arms_up", "hands_on_head", "hands_together"] as const) {
+    for (const a of ["nod", "shake_head", "stroking", "hands_off", "hand_raised", "hand_to_mouth", "sniff", "arms_up", "hands_on_head", "hands_together"] as const) {
       assert.ok(xrCanJudge(a), a);
     }
     for (const a of ["eyes_closed", "mouth_open", "still", "kneel", "stand", "lie_down", "cobra"] as const) assert.ok(!xrCanJudge(a), a);
@@ -172,6 +194,16 @@ describe("action checks from XR frames", () => {
     assert.equal(run("nod", (t) => snap(t, { head: headAt(osc(t)) }), 2500).passed, true);
     assert.equal(run("nod", (t) => snap(t, { head: headAt(0, osc(t)) }), 2500).passed, false);
     assert.equal(run("shake_head", (t) => snap(t, { head: headAt(0, osc(t)) }), 2500).passed, true);
+  });
+  it("sniff: a hand held at the nose; one hold is enough in a long window", () => {
+    const nose = headPoint(headAt(), XR_BODY.noseLocal);
+    const up = (t: number) => snap(t, { right: hand({ x: nose.x, y: nose.y, z: nose.z - 0.19 }, { x: 0, y: 0, z: 1 }) });
+    assert.equal(run("sniff", up, 500).passed, false);
+    assert.equal(run("sniff", (t) => (t < 1000 ? up(t) : snap(t)), 20_000, 60).passed, true);
+    const low = run("sniff", (t) => snap(t), 3000);
+    assert.equal(low.passed, false);
+    assert.equal(low.hint, "Bring a hand to your nose");
+    assert.equal(run("sniff", (t) => snap(t, { left: undefined, right: undefined }), 3000).hint, "Keep your hands where the headset can see them");
   });
   it("arms_up, hand_raised, hands_together hold", () => {
     const up = { x: 0, y: 1, z: 0 };

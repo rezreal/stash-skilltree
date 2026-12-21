@@ -28,6 +28,7 @@ describe("prompt wording", () => {
   it("actions in plain words", () => {
     assert.equal(actionWords("hands_on_head"), "Hands on your head");
     assert.equal(actionWords("shake_head"), "Shake your head");
+    assert.equal(actionWords("sniff"), "Hand to your nose");
     for (const a of PROMPT_ACTIONS) assert.doesNotMatch(actionWords(a), /_/);
   });
 

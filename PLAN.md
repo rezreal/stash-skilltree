@@ -144,8 +144,10 @@ Watch policy = rules composed per scene from its tags:
   sitting on the heels, stand, lie down; yoga: cat, cow, extended puppy,
   downward dog, plank, plow, straddle stretch, upward seated straddle, child's
   pose, standing forward fold, happy baby, savasana, upward salute, warrior II, tree, cobra, butterfly, shoulder stand;
-  mouth open / closed from the face's jawOpen, a hand at the mouth from the
-  pose; stroking / hands off: a wrist stroking at the lap, body-relative to
+  mouth open / closed from the face's jawOpen, a hand at the mouth or (sniff)
+  at the nose from the pose - the nose zone reaches down past the mouth, since
+  the two are too close to tell apart, but not to the chin, and only the
+  gesture is judged; stroking / hands off: a wrist stroking at the lap, body-relative to
   the hips in shoulder widths, with a per-browser stroke-camera calibration
   at /skilltree/stroke-camera (framing, 5 s stroke, 3 s rest); windows over
   10 s score poses, mouth closed, still, stroking and hands off by the share

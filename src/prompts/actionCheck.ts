@@ -17,6 +17,10 @@
 // hand_to_mouth: a hand at the mouth per the viewer pose (viewerFrame.ts
 // handToMouth), gated on the pose rather than the face, since the hand often
 // hides the face; holds for min(holdSec, handToMouthMaxSec).
+// sniff: a hand at the nose (viewerFrame.ts handToNose), gated on the pose like
+// hand_to_mouth; holds for min(holdSec, sniffMaxSec). One hold is enough in a
+// window of any length ("keep sniffing"). Only the gesture is judged: an
+// empty hand passes.
 // stroking / hands_off: a wrist stroking at the lap, or not (stroke.ts, with
 // the stroke-camera calibration from the options), gated on the pose; while
 // the lap isn't in view they are unknown with a framing hint.
@@ -106,6 +110,7 @@ export const ACTION_THRESHOLDS = {
   /** drink: pitch at or above this, degrees (head tilted back) */
   drinkPitchDeg: 10,
   drinkMaxSec: 0.8,
+  sniffMaxSec: 0.8,
 } as const;
 
 /** What the viewer should change for the face and gesture actions. */
@@ -116,6 +121,7 @@ export const ACTION_HINTS = {
   showBack: "Step back so the camera sees your shoulders",
   headBack: "Tilt your head back",
   handToMouth: "Bring the drink to your mouth",
+  handToNose: "Bring a hand to your nose",
 } as const;
 
 /** actions a long window scores by share instead of by one hold (see the top) */
@@ -471,6 +477,24 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
       };
       break;
     }
+    case "sniff": {
+      needSec = Math.min(spec.holdSec, T.sniffMaxSec);
+      tolerance = T.handToMouthFlickerMs;
+      label = "hand at nose";
+      const tracker = createHintTracker();
+      hints = tracker;
+      classify = (f) => {
+        const v: PostureVerdict =
+          f.handToNose === undefined
+            ? { state: "unknown", hint: f.xr ? (f.xr.hint ?? XR_HINTS.hands) : POSTURE_HINTS.notInView }
+            : f.handToNose
+              ? { state: "in" }
+              : { state: "out", hint: ACTION_HINTS.handToNose };
+        tracker.push(f.t, v);
+        return v.state;
+      };
+      break;
+    }
     case "stroking":
     case "hands_off": {
       const camera = createStrokeTracker(opts?.stroke);
@@ -517,6 +541,7 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
     !isPoseAction(action) &&
     action !== "hand_to_mouth" &&
     action !== "drink" &&
+    action !== "sniff" &&
     action !== "fist" &&
     action !== "turn_around" &&
     !isStrokeAction(action);

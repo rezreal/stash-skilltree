@@ -145,6 +145,7 @@ and swing logic judges them:
 | `hands_on_head` | both palms within 20 cm of the head centre, not below the eyes |
 | `hands_together` | palms (or wrists) within 10 cm, in front of the chest |
 | `hand_to_mouth` | a fingertip within 7 cm (or the palm within 11 cm) of the mouth |
+| `sniff` | a fingertip within 5.5 cm of the nose tip (the lips are inside that, chin and cheeks are not); only the gesture counts, an empty hand passes |
 | `stroking`, `hands_off` | a wrist's up-down swings at the lap, body-relative (below) |
 
 For stroking, the hips aren't tracked. They are estimated 50 cm below a neck
@@ -273,6 +274,19 @@ python3 tools/extract_markers.py --stash https://stash.lan/stash --insecure \
 Created markers carry the `Skilltree: auto-marker` tag for bulk review or
 removal. Processed scenes get `st.markers_extracted_at` and are skipped on the
 next run unless `--force` is given.
+
+`apply` always creates markers and never compares with those already there, so
+applying a full `--force` re-scan duplicates them. To look for one new action
+in scenes already extracted, keep only that action. `--tag` limits the scan to
+scenes with a tag (or its sub-tags):
+
+```bash
+python3 tools/extract_markers.py --stash https://stash.lan/stash --insecure \
+  extract --model <model id in LM Studio> --tag <tag name> --actions sniff --force -o sniff.jsonl
+```
+
+`extract` appends to its output file and `apply` creates the markers again
+each time, so use a new file per scan and apply it once.
 
 ## License
 

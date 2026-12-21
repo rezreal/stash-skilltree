@@ -8,6 +8,7 @@ import {
   createViewerFrameMapper,
   handRaised,
   handToMouth,
+  handToNose,
   meanDisplacement,
   personPresent,
 } from "../../src/perception/viewerFrame.ts";
@@ -62,6 +63,72 @@ describe("handToMouth", () => {
       (["leftWrist", "rightWrist", "leftPinky", "rightPinky", "leftIndex", "rightIndex", "leftThumb", "rightThumb"] as const).map((k) => [k, hidden]),
     );
     assert.equal(handToMouth(body({ ...head, ...noHands })), undefined);
+  });
+});
+
+describe("handToNose", () => {
+  // an adult face in a 4:3 frame, y in shoulder widths (sw 0.2 * 4/3) from the nose tip
+  const sw = (0.2 * 4) / 3;
+  const pt = (u: number, v: number, visibility = 0.9): NormPoint => ({ x: 0.5 + (u * sw * 3) / 4, y: 0.38 + v * sw, visibility });
+  const face = {
+    nose: pt(0, 0),
+    leftEye: pt(0.08, -0.12),
+    rightEye: pt(-0.08, -0.12),
+    mouthLeft: pt(0.07, 0.1),
+    mouthRight: pt(-0.07, 0.1),
+  };
+  const at = (u: number, v: number, over = {}) => handToNose(body({ ...face, leftIndex: pt(u, v), ...over }));
+
+  it("passes at, beside and just below the nose, down to the mouth", () => {
+    assert.equal(at(0, 0), true);
+    assert.equal(at(0.12, 0), true, "beside the nose");
+    assert.equal(at(-0.12, 0.05), true);
+    assert.equal(at(0, 0.1), true, "at the mouth: too close to tell apart");
+    assert.equal(at(0.03, 0.16), true, "fingers around a small bottle under the nose");
+    assert.equal(handToNose(body({ ...face, rightThumb: pt(0, 0.05) })), true, "any finger of either hand");
+  });
+
+  it("not at the chin, cheek, forehead or on the head, nor in the lap", () => {
+    for (const [u, v, what] of [
+      [0, 0.21, "chin"],
+      [0, 0.3, "under the chin"],
+      [0.2, 0, "cheek"],
+      [-0.19, 0.08, "lower cheek"],
+      [0.14, 0.17, "jaw"],
+      [0, -0.2, "forehead"],
+      [0, -0.45, "top of the head"],
+    ] as const) assert.equal(at(u, v), false, what);
+    assert.equal(handToNose(body(face)), false);
+  });
+
+  it("the wrist alone doesn't count", () => {
+    assert.equal(handToNose(body({ ...face, leftWrist: pt(0, 0.1) })), false);
+  });
+
+  it("follows a tilted head", () => {
+    // head tipped 90 degrees: the mouth is beside the nose in the image
+    const tipped = { mouthLeft: pt(0.1, 0.07), mouthRight: pt(0.1, -0.07) };
+    assert.equal(at(0.17, 0, tipped), true, "just past the mouth");
+    assert.equal(at(0.22, 0, tipped), false, "the chin");
+    assert.equal(at(0, 0.2, tipped), false, "the cheek");
+  });
+
+  it("the hand may hide the mouth or the nose", () => {
+    const noMouth = { mouthLeft: pt(0, 0.1, 0.1), mouthRight: pt(0, 0.1, 0.1) };
+    const noNose = { ...noMouth, nose: pt(0, 0, 0.1) };
+    for (const over of [noMouth, noNose]) {
+      assert.equal(at(0, 0.05, over), true);
+      assert.equal(at(0, 0.21, over), false);
+    }
+    assert.equal(at(0, 0, { ...noNose, leftEye: pt(0, 0, 0.1) }), undefined);
+  });
+
+  it("can't tell without shoulders or finger points", () => {
+    assert.equal(handToNose(undefined), undefined);
+    assert.equal(at(0, 0, { leftShoulder: { x: 0.6, y: 0.6, visibility: 0.2 } }), undefined);
+    const hidden = pt(0, 0, 0.1);
+    const none = { leftPinky: hidden, rightPinky: hidden, leftIndex: hidden, rightIndex: hidden, leftThumb: hidden, rightThumb: hidden };
+    assert.equal(handToNose(body({ ...face, ...none })), undefined);
   });
 });
 
@@ -139,6 +206,7 @@ describe("createViewerFrameMapper", () => {
     assert.equal(f.handRaised, true);
     assert.equal(f.jawOpen, 0.6);
     assert.equal(typeof f.handToMouth, "boolean");
+    assert.equal(typeof f.handToNose, "boolean");
     assert.equal(f.pose!.length, 33);
     assert.equal(f.aspect, 4 / 3);
     assert.equal(f.motion, undefined, "no previous frame");

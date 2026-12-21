@@ -13,6 +13,7 @@ Examples:
   extract_markers.py extract --model qwen2.5-14b-instruct --limit 5 -o review.jsonl
   extract_markers.py extract --scene 123 --scene 456 -o review.jsonl
   extract_markers.py --stash https://stash.lan/stash --insecure extract --model ... --limit 3
+  extract_markers.py extract --model ... --tag Name --actions sniff --force -o sniff.jsonl
   extract_markers.py apply review.jsonl
   extract_markers.py --stash https://stash.lan/stash --insecure --resolve stash.lan:192.168.1.10 extract ...
 
@@ -49,7 +50,7 @@ ACTIONS = ["nod", "shake_head", "eyes_closed", "eyes_open", "hand_raised", "stil
            "hastasana", "warrior", "tree", "cobra",
            "butterfly", "shoulder_stand",
            "blink", "no_blink", "smile", "head_down", "lean_in", "sit", "all_fours",
-           "bow", "salute", "fist", "palms", "turn_around", "drink",
+           "bow", "salute", "fist", "palms", "turn_around", "drink", "sniff",
            "edge", "no_orgasm", "orgasm"]
 TYPES = ["repeat", "gaze", "action", "spend", "mail", "say", "answer"]
 
@@ -101,8 +102,9 @@ types. "phrase" carries the text for repeat, say, answer and mail.
   ("don't blink": eyes stay open), smile, still (stay completely still),
   mouth_open (open the mouth wide), mouth_closed (keep it closed),
   hand_to_mouth (hand up to the mouth, suck your fingers), drink (drink /
-  take a shot / sip), head_down (lower / bow your head), lean_in (come closer
-  to the screen), hand_raised, arms_up, hands_on_head, hands_together, fist
+  take a shot / sip), sniff (hand to the nose: "sniff", "take a sniff", "take a
+  hit", "inhale from the bottle", "bring the bottle to your nose"),
+  head_down (lower / bow your head), lean_in (come closer to the screen), hand_raised, arms_up, hands_on_head, hands_together, fist
   (make a fist / clench), palms (show me your hands / palms), salute
   (military salute), stroking (touch / stroke yourself), hands_off (stop,
   hands off), stand, sit (on a chair or the floor), kneel, kneel_sit (kneel
@@ -145,6 +147,11 @@ Rules:
   knees", "did you send it?"), else 0.
 - One sustained stroking phase is ONE stroking marker (until_cue = its last
   command); an explicit stop ("stop", "hands off", "let go") is hands_off.
+- sniff needs a command to the viewer. Plain breathing ("breathe in", "take a
+  deep breath"), the speaker sniffing and mere mentions of a bottle are not
+  sniff. In "sniff ... hold it ... and exhale" mark only the sniff. Commands
+  in quick succession ("sniff ... again ... sniff"), or "keep sniffing", are
+  ONE sniff marker (until_cue = the last command).
 - "Close your eyes" is ONE instruction: gaze eyes_closed inside a run of gaze
   instructions, otherwise action eyes_closed. Never both.
 - Clicks of a clicker / metronome are sounds, not instructions.
@@ -172,7 +179,9 @@ Transcript:
 [14] (01:26.0) Write: I am your good pet.
 [15] (01:34.0) Do you want to obey me? Say yes.
 [16] (01:40.0) Now say my name.
-[17] (01:46.0) Tomorrow you will wear something pink."""
+[17] (01:46.0) Tomorrow you will wear something pink.
+[18] (01:52.0) Bring the bottle to your nose and take a hit.
+[19] (01:57.0) Hold it. And breathe out."""
 
 
 def _few_shot(type, a, b, phrase="", target="", action="", amount="", until=0):
@@ -191,6 +200,7 @@ FEW_SHOT_ASSISTANT = json.dumps({"instructions": [
               " | I am your good pet."),
     _few_shot("answer", 15, 15, phrase="yes"),
     _few_shot("repeat", 16, 16, phrase=PERFORMER),
+    _few_shot("action", 18, 18, action="sniff"),
 ]}, ensure_ascii=False)
 
 ITEM_FIELDS = ["type", "cue_start", "cue_end", "until_cue", "phrase", "target", "action", "amount"]
@@ -273,7 +283,19 @@ SCENE_FIELDS = """
 """
 
 
-def iter_scenes(stash, scene_ids, limit):
+def find_tag(stash, name):
+    """id of the tag with this name"""
+    data = stash.gql("query($f: TagFilterType) { findTags(tag_filter: $f) { tags { id name } } }",
+                     {"f": {"name": {"value": name, "modifier": "EQUALS"}}})
+    tags = data["findTags"]["tags"]
+    if not tags:
+        raise SystemExit("no tag named %r in stash" % name)
+    return tags[0]["id"]
+
+
+def iter_scenes(stash, scene_ids, limit, tag=""):
+    """The given scenes, else every scene with captions (with `tag`: only those
+    carrying it or one of its sub-tags)."""
     if scene_ids:
         for sid in scene_ids:
             data = stash.gql("query($id: ID!) { findScene(id: $id) { %s } }" % SCENE_FIELDS, {"id": sid})
@@ -282,13 +304,16 @@ def iter_scenes(stash, scene_ids, limit):
             else:
                 print("scene %s: not found" % sid, file=sys.stderr)
         return
+    scene_filter = {"captions": {"value": "", "modifier": "NOT_NULL"}}
+    if tag:
+        scene_filter["tags"] = {"value": [find_tag(stash, tag)], "modifier": "INCLUDES", "depth": -1}
     page, seen = 1, 0
     while True:
         data = stash.gql(
             "query($f: FindFilterType, $s: SceneFilterType) { findScenes(filter: $f, scene_filter: $s) "
             "{ count scenes { %s } } }" % SCENE_FIELDS,
             {"f": {"page": page, "per_page": 100, "sort": "id", "direction": "ASC"},
-             "s": {"captions": {"value": "", "modifier": "NOT_NULL"}}},
+             "s": scene_filter},
         )
         scenes = data["findScenes"]["scenes"]
         if not scenes:
@@ -628,6 +653,8 @@ def validate(item, chunk, args, audio_only=False, performers=()):
         action = item.get("action")
         if action not in ACTIONS:
             return None, "action"
+        if getattr(args, "actions", None) and action not in args.actions:
+            return None, "action-not-asked-for"
         title, reason = text[:120], None
         fields["st.action"] = action
     if title is None:
@@ -697,8 +724,24 @@ def sequence_repeats(markers, min_len=MIN_REPEAT_SEC):
     return out
 
 
+def merge_sniffs(markers):
+    """Sniff commands in quick succession are one marker, like a stroking
+    phase: a sniff that starts before the previous window ends extends it.
+    Returns new marker dicts, by start."""
+    out, last = [], None
+    for m in sorted(markers, key=lambda m: m["seconds"]):
+        m = dict(m)
+        if m["type"] == "action" and (m.get("tag_fields") or {}).get("st.action") == "sniff":
+            if last is not None and m["seconds"] <= last["end_seconds"]:
+                last["end_seconds"] = max(last["end_seconds"], m["end_seconds"])
+                continue
+            last = m
+        out.append(m)
+    return out
+
+
 def postprocess(markers):
-    return sequence_repeats(dedupe(markers))
+    return sequence_repeats(dedupe(merge_sniffs(markers)))
 
 
 # --- commands --------------------------------------------------------------------
@@ -716,7 +759,7 @@ def cmd_extract(args):
     out = open(args.output, "a", encoding="utf-8")
     stats = {"scenes": 0, "kept": 0, "rejected": {}}
     try:
-        for scene in iter_scenes(stash, args.scene, args.limit):
+        for scene in iter_scenes(stash, args.scene, args.limit, getattr(args, "tag", "")):
             cf = scene.get("custom_fields") or {}
             if cf.get("st.markers_extracted_at") and not args.force:
                 skip(args, "skip %s (already extracted, --force to redo)" % scene["id"])
@@ -751,11 +794,13 @@ def cmd_extract(args):
             markers = postprocess(markers)
             stats["scenes"] += 1
             stats["kept"] += len(markers)
+            only = getattr(args, "actions", None)
             out.write(json.dumps({
                 "scene_id": scene["id"],
                 "title": scene.get("title") or "",
                 "caption": "%s/%s" % (cap["language_code"], cap["caption_type"]),
                 "model": args.model,
+                **({"actions": only} if only else {}),
                 "markers": markers,
             }, ensure_ascii=False) + "\n")
             out.flush()
@@ -815,7 +860,8 @@ def cmd_apply(args):
                         }},
                     )
                 total += 1
-            if not args.dry_run:
+            # a scan for some actions only doesn't make the scene fully extracted
+            if not args.dry_run and not entry.get("actions"):
                 stash.gql(
                     "mutation($i: SceneUpdateInput!) { sceneUpdate(input: $i) { id } }",
                     {"i": {"id": sid, "custom_fields": {"partial": {
@@ -888,10 +934,15 @@ def main():
     e.add_argument("--llm", default=os.environ.get("LLM_URL", "http://localhost:1234/v1"),
                    help="OpenAI-compatible base URL (LM Studio default)")
     e.add_argument("--model", required=True, help="model id as shown by LM Studio")
-    e.add_argument("--scene", action="append", help="scene id (repeatable); default: all scenes with captions")
+    which = e.add_mutually_exclusive_group()
+    which.add_argument("--scene", action="append", help="scene id (repeatable); default: all scenes with captions")
+    which.add_argument("--tag", default="", help="only scenes with this tag or one of its sub-tags")
     e.add_argument("--limit", type=int, default=0, help="max scenes to process")
     e.add_argument("--lang", default="", help="preferred caption language code")
     e.add_argument("--types", default=",".join(TYPES), help="comma list of types to keep")
+    e.add_argument("--actions", default="",
+                   help="comma list of actions: keep only these and no other type, e.g. to scan "
+                        "extracted scenes (--force) for a new action without repeating their markers")
     e.add_argument("--chunk", type=int, default=40, help="cues per LLM request")
     e.add_argument("--overlap", type=int, default=6, help="cues shared between chunks")
     e.add_argument("--phrase-match", type=float, default=0.85, help="fuzzy match threshold for repeat phrases")
@@ -913,6 +964,12 @@ def main():
         SSL_CONTEXT = ssl._create_unverified_context()
     if args.cmd == "extract":
         args.types = [t.strip() for t in args.types.split(",") if t.strip()]
+        args.actions = [a.strip() for a in args.actions.split(",") if a.strip()]
+        unknown = [a for a in args.actions if a not in ACTIONS]
+        if unknown:
+            raise SystemExit("unknown --actions: %s" % ", ".join(unknown))
+        if args.actions:
+            args.types = ["action"]
         args.window_overrides = {p.split("=")[0].strip() for p in filter(None, args.window.split(","))}
         args.window = parse_windows(args.window)
         cmd_extract(args)

@@ -89,6 +89,8 @@ export const PROMPT_ACTIONS = [
   "turn_around",
   // a hand at the mouth with the head tilted back
   "drink",
+  // a hand held at the nose; only the gesture is judged
+  "sniff",
   // Toy Sync's pressure sensor (toyCheck.ts): the edge then hands off, no orgasm, an orgasm
   "edge",
   "no_orgasm",
@@ -236,6 +238,8 @@ export interface ViewerFrame {
   jawOpen?: number;
   /** a hand at the mouth (pose); undefined when the pose can't tell */
   handToMouth?: boolean;
+  /** a hand at the nose, down to just below the mouth (pose); undefined when the pose can't tell */
+  handToNose?: boolean;
   /** 0..1 from face blendshapes (mean of mouthSmileLeft/Right) */
   mouthSmile?: number;
   /** width of the face (landmark box) in frame widths: grows as the viewer comes closer */

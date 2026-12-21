@@ -10,7 +10,7 @@
 // (actionCheck.ts) judge it with their usual hold / share / hysteresis logic:
 // - nod / shake_head: pitch and yaw of the head (yaw unwrapped across ±180°,
 //   so turning around never makes a swing);
-// - hand_raised, hand_to_mouth: the booleans the webcam frames carry, here
+// - hand_raised, hand_to_mouth, sniff: the booleans the webcam frames carry, here
 //   from distances between hand joints and the head;
 // - arms_up, hands_on_head, hands_together: per-pose verdicts in
 //   ViewerFrame.xr.poses (with hints), read instead of the webcam pose;
@@ -86,6 +86,13 @@ export const XR_BODY = {
   mouthFingerM: 0.07,
   /** ... or the palm this close */
   mouthPalmM: 0.11,
+  /** the nose tip in head-local coordinates */
+  noseLocal: { x: 0, y: -0.045, z: -0.02 } as Vec3,
+  /**
+   * sniff: a fingertip this close to the nose tip. Includes the lips (about
+   * 4 cm away), not the cheeks (about 6 cm) or the chin (about 7 cm)
+   */
+  noseFingerM: 0.055,
 } as const;
 
 /** What the viewer should change, in a headset. */
@@ -106,6 +113,7 @@ export const XR_ACTIONS: readonly PromptAction[] = [
   "shake_head",
   "hand_raised",
   "hand_to_mouth",
+  "sniff",
   "stroking",
   "hands_off",
   "arms_up",
@@ -206,6 +214,25 @@ export function xrHandToMouth(s: XRBodySnapshot): boolean | undefined {
   return seen ? false : undefined;
 }
 
+/**
+ * Is a fingertip at the nose? The palm doesn't count: with the fingers at the
+ * nose it is about where it is with a hand at the chin. undefined without head
+ * or fingertips.
+ */
+export function xrHandToNose(s: XRBodySnapshot): boolean | undefined {
+  if (!s.head) return undefined;
+  const nose = headPoint(s.head, XR_BODY.noseLocal);
+  let seen = false;
+  for (const h of [s.left, s.right]) {
+    for (const tip of [h?.thumbTip, h?.indexTip, h?.middleTip]) {
+      if (!tip) continue;
+      seen = true;
+      if (dist(tip, nose) <= XR_BODY.noseFingerM) return true;
+    }
+  }
+  return seen ? false : undefined;
+}
+
 export interface XRPoseVerdict {
   state: "in" | "out" | "unknown";
   hint?: string;
@@ -300,6 +327,8 @@ export function createXRFrameBuilder(): XRFrameBuilder {
       if (raised !== undefined) frame.handRaised = raised;
       const mouth = xrHandToMouth(s);
       if (mouth !== undefined) frame.handToMouth = mouth;
+      const nose = xrHandToNose(s);
+      if (nose !== undefined) frame.handToNose = nose;
 
       const hands: { left?: { x: number; y: number }; right?: { x: number; y: number } } = {};
       if (forward) {
