@@ -5,7 +5,7 @@
 
 import { applyCalibration } from "./mapping.ts";
 import { IDENTITY_CALIBRATION } from "./types.ts";
-import type { Calibration, ViewportPoint } from "./types.ts";
+import type { Calibration, ScreenRect, ViewportPoint } from "./types.ts";
 
 export interface CalibrationPair {
   /** where the mapped gaze was while the user looked at the target */
@@ -135,8 +135,16 @@ export function collectFixation(
 }
 
 export function serializeCalibration(c: Calibration): string {
-  const { a, b, c: cc, d, e, f, createdAt, errorPx, points } = c;
-  return JSON.stringify({ v: 1, a, b, c: cc, d, e, f, createdAt, errorPx, points });
+  const { a, b, c: cc, d, e, f, createdAt, errorPx, points, display } = c;
+  return JSON.stringify({ v: 1, a, b, c: cc, d, e, f, createdAt, errorPx, points, display });
+}
+
+function parseDisplay(v: unknown): ScreenRect | undefined {
+  if (typeof v !== "object" || v === null) return undefined;
+  const { x, y, width, height } = v as Record<string, unknown>;
+  const ok = [x, y, width, height].every((n) => typeof n === "number" && Number.isFinite(n));
+  if (!ok || (width as number) <= 0 || (height as number) <= 0) return undefined;
+  return { x: x as number, y: y as number, width: width as number, height: height as number };
 }
 
 /** Parses what serializeCalibration wrote; undefined on anything else. */
@@ -159,6 +167,8 @@ export function parseCalibration(raw: string | null | undefined): Calibration | 
   const points = r.points as number;
   const errorPx = r.errorPx as number;
   if (points < 0 || !Number.isInteger(points) || errorPx < 0) return undefined;
+  const display = parseDisplay(r.display);
+  if (r.display !== undefined && display === undefined) return undefined;
   return {
     a: r.a as number,
     b: r.b as number,
@@ -169,5 +179,6 @@ export function parseCalibration(raw: string | null | undefined): Calibration | 
     createdAt: r.createdAt,
     errorPx,
     points,
+    ...(display ? { display } : {}),
   };
 }

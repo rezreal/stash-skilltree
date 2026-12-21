@@ -36,7 +36,7 @@ export interface GazeStatus {
   present?: boolean;
   /** the tracker currently produces gaze */
   tracking?: boolean;
-  /** the screen the tracker is mounted on, in the tracker's pixels */
+  /** the display the tracker is taken to be on: device px, x/y = its origin on the virtual desktop */
   screen?: ScreenRect;
   /** samples per second over the last second */
   rate?: number;
@@ -119,6 +119,8 @@ export interface Calibration {
   /** mean residual error after fitting, CSS px */
   errorPx: number;
   points: number;
+  /** the display it was measured on (display.ts), CSS px; absent in older saves */
+  display?: ScreenRect;
 }
 
 export interface GazeAttentionParams {

@@ -387,6 +387,14 @@ parameter properties) so Node can run tests directly; imports use explicit
 3. **Eye tracker** — Tobii 4C / ET5 / IS5 over WebUSB through the vendored
    tobiifree SDK (vendor/tobiifree), device calibration plus an affine
    correction, attention from gaze; a mouse stand-in for development.
+   The tracker's gaze is relative to the display it is set up for, and it
+   can't say which that is. `src/gaze/display.ts` takes the display the window
+   is on (its origin on the virtual desktop is negative left of or above the
+   main one) until a calibration is saved; the calibration then keeps its
+   display, so a window moved to another display reads as looked away from.
+   Corrections saved without a display keep the old origin 0,0. The tracker's
+   own display area (size and position in mm) is only read, never written;
+   the calibration screen shows it under "Display details".
    The source (off, Tobii, VR headset, mouse) is picked from a list on
    /skilltree/calibrate and in the sensors panel, saved as the gazeSource
    setting through stash's configurePlugin (like the sensor menu, re-reading

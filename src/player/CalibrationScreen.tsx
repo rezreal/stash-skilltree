@@ -4,9 +4,9 @@
 // every connect); then the page records the mapped gaze per point, fits the
 // affine correction on top, shows the error and offers a check on random
 // points before saving. Works with the mouse source too (point at the dots).
-import type { Calibration, ViewportPoint } from "../gaze/types.ts";
+import type { Calibration, ScreenRect, ViewportPoint } from "../gaze/types.ts";
 import { IDENTITY_CALIBRATION } from "../gaze/types.ts";
-import { applyCalibration, calibrationPoints, readWindowGeometry } from "../gaze/index.ts";
+import { applyCalibration, calibrationPoints, readWindowGeometry, sameDisplay, windowDisplay } from "../gaze/index.ts";
 import { router } from "./api.ts";
 import {
   DISCARD_MS,
@@ -25,11 +25,12 @@ import {
   type TimedPoint,
 } from "./calibrationFlow.ts";
 import { PLAY_ROUTE, errorText as messageOf } from "./common.tsx";
+import { displayDetails, displayWarning } from "./displayDetails.ts";
 import { dateLabel } from "./format.ts";
 import { deviceTarget, distancePx, monitorSize } from "./gazeGeometry.ts";
 import { gazeChipView, sourceTitle } from "./gazeView.ts";
 import { GazeSourcePicker } from "./GazeSourcePicker.tsx";
-import { useGaze } from "./useGaze.ts";
+import { setCalibrating, useGaze } from "./useGaze.ts";
 
 const TICK_MS = 50;
 
@@ -55,6 +56,8 @@ export function CalibrationScreen() {
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const buffer = React.useRef<TimedPoint[]>([]);
   const ownFullscreen = React.useRef(false);
+  /** the display the running measurement is made on */
+  const display = React.useRef<ScreenRect | undefined>(undefined);
   const recording = isRecording(state);
   const recordingRef = React.useRef(recording);
   recordingRef.current = recording;
@@ -62,6 +65,12 @@ export function CalibrationScreen() {
   const status = gaze.status;
   const connected = status?.connection === "connected";
   const deviceCal = status?.kind === "tobii" ? gaze.source?.deviceCalibration : undefined;
+
+  // measure on the display this window is on, not the saved calibration's
+  React.useEffect(() => {
+    setCalibrating(true);
+    return () => setCalibrating(false);
+  }, []);
 
   // uncalibrated viewport samples while a dot is shown; the reducer keeps those of the current point
   React.useEffect(() => {
@@ -102,8 +111,10 @@ export function CalibrationScreen() {
       // give the eyes the same head start as the page's own recording
       const timer = window.setTimeout(() => {
         const geo = readWindowGeometry();
-        const monitor = monitorSize(status?.screen, window.screen, geo.devicePixelRatio);
-        const norm = deviceTarget(target, geo, monitor, status?.screen);
+        // read now: the last rendered status may be from before fullscreen
+        const screen = gaze.source?.status().screen;
+        const monitor = monitorSize(screen, window.screen, geo.devicePixelRatio);
+        const norm = deviceTarget(target, geo, monitor, screen);
         deviceCal.addPoint(norm.x, norm.y).then(() => {
           if (!cancelled) dispatch({ type: "deviceAdded", index });
         }, fail);
@@ -173,6 +184,7 @@ export function CalibrationScreen() {
       }
     }
     await nextFrames(2); // let the fullscreen geometry settle
+    display.current = windowDisplay();
     dispatch({
       type: "start",
       targets: calibrationPoints(window.innerWidth, window.innerHeight),
@@ -184,7 +196,8 @@ export function CalibrationScreen() {
   const verify = () =>
     dispatch({ type: "verify", targets: verifyTargets(window.innerWidth, window.innerHeight), nowMs: performance.now() });
 
-  const save = (c: Calibration) => {
+  const save = (fitted: Calibration) => {
+    const c: Calibration = { ...fitted, display: display.current };
     const stored = gaze.setCalibration(c);
     setSaveNote(stored ? undefined : "The browser blocked storage: the calibration applies until the page is reloaded.");
     dispatch({ type: "saved", calibration: c });
@@ -311,6 +324,7 @@ export function CalibrationScreen() {
                   </label>
                 )}
                 <CurrentCalibration calibration={gaze.calibration} />
+                {status?.kind === "tobii" && connected && <DisplayDetails />}
                 <div className="stp-overlay-actions stp-calib-actions">
                   <button type="button" className="stp-btn stp-btn-orange" disabled={!connected} onClick={() => void begin()}>
                     Start
@@ -407,11 +421,58 @@ function SourceLine() {
 function CurrentCalibration(props: { calibration: Calibration }) {
   const c = props.calibration;
   if (c.points === 0) return <p className="stp-small stp-muted">No correction saved yet.</p>;
+  const elsewhere = c.display !== undefined && !sameDisplay(c.display, windowDisplay());
   return (
     <p className="stp-small stp-muted">
       Saved correction: {c.points} points, {errorText(c.errorPx)} mean error
       {c.createdAt ? `, measured ${dateLabel(c.createdAt.slice(0, 10))}` : ""}.
+      {elsewhere ? " It was measured on another display: calibrate again if the tracker is on this one now." : ""}
     </p>
+  );
+}
+
+/** the display and the tracker's setup, as text to check or copy */
+function DisplayDetails() {
+  const gaze = useGaze();
+  const [open, setOpen] = React.useState(false);
+  const [point, setPoint] = React.useState<ViewportPoint | undefined>(undefined);
+  const source = gaze.source;
+  React.useEffect(() => {
+    if (!open || !source) return;
+    let last: ViewportPoint | undefined;
+    const off = source.onSample((s) => {
+      const screen = source.status().screen;
+      last = s.valid && screen ? { x: s.x / screen.width, y: s.y / screen.height } : undefined;
+    });
+    const id = window.setInterval(() => setPoint(last), 250);
+    return () => {
+      off();
+      window.clearInterval(id);
+    };
+  }, [open, source]);
+  const display = windowDisplay();
+  const warning = displayWarning(gaze.status, display);
+  return (
+    <>
+      {warning && <p className="stp-small stp-orange stp-lh">{warning}</p>}
+      <details className="stp-small stp-muted" onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary>Display details</summary>
+        <p className="stp-lh">
+          Look at the middle of this display: the gaze on the tracker's area should read about 0.5, 0.5. If it doesn't, the
+          tracker is set up for another display.
+        </p>
+        <pre className="stp-small stp-calib-details">
+          {displayDetails({
+            geo: readWindowGeometry(),
+            screen: window.screen,
+            display,
+            calibrated: gaze.calibration.display,
+            status: gaze.status,
+            gaze: point,
+          })}
+        </pre>
+      </details>
+    </>
   );
 }
 

@@ -4,9 +4,9 @@
 // Geometry model and its assumptions:
 // - A tracker sample is in DEVICE pixels of the tracked monitor, origin at
 //   that monitor's top-left. `screen` (when given) is that monitor's origin
-//   in device pixels of the virtual desktop and is added first; for the
-//   primary monitor (or when the tracker already reports desktop pixels)
-//   leave it out / at 0,0.
+//   in device pixels of the virtual desktop and is added first (display.ts
+//   finds it: negative left of or above the main display); for the primary
+//   monitor leave it out / at 0,0.
 // - Desktop device px / devicePixelRatio = the CSS px that window.screenX/Y
 //   are measured in. This holds for a single monitor and for monitors that
 //   share one scale factor; mixed-DPI setups need the affine calibration on

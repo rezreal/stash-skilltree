@@ -119,7 +119,7 @@ function setup(opts: { fromUsbError?: Error; storage?: StorageLike | null } = {}
   const src = createTobiiSource({
     usb: usb as unknown as UsbLike,
     now: clock.now,
-    screenSize: () => ({ width: 2560, height: 1440 }),
+    display: () => ({ x: 0, y: 0, width: 2560, height: 1440 }),
     sdk,
     storage,
   });

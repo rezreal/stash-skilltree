@@ -5,7 +5,7 @@
 // (window geometry read at sample time, then the stored calibration) and
 // handed to subscribers, e.g. the attention classifier. Rendering reads the
 // latest point at most once per animation frame (useGazePoint).
-import type { Calibration, GazeSettings, GazeSource, GazeStatus } from "../gaze/types.ts";
+import type { Calibration, GazeSettings, GazeSource, GazeStatus, ScreenRect } from "../gaze/types.ts";
 import { IDENTITY_CALIBRATION } from "../gaze/types.ts";
 import {
   createMouseSource,
@@ -15,6 +15,8 @@ import {
   readWindowGeometry,
   serializeCalibration,
   tobiiDevicePermitted,
+  trackedDisplay,
+  windowDisplay,
 } from "../gaze/index.ts";
 import { usePluginSettings } from "../ui/pluginApi.ts";
 import { mapGazeSample, type MappedSample } from "./gazeGeometry.ts";
@@ -32,6 +34,8 @@ interface Runtime {
 
 let runtime: Runtime | undefined;
 let calibration: Calibration | undefined;
+/** the calibration screen is open: the tracker is taken to be on the window's display */
+let calibrating = false;
 let latest: MappedSample | undefined;
 /** sample times of the last second, for a measured rate */
 let recent: number[] = [];
@@ -64,7 +68,7 @@ function start(kind: GazeSettings["source"]): Runtime | undefined {
   if (kind === "off") return undefined;
   let gaze: GazeSource;
   try {
-    gaze = kind === "tobii" ? createTobiiSource() : kind === "webxr" ? createWebXRSource() : createMouseSource({});
+    gaze = kind === "tobii" ? createTobiiSource({ display: trackedDisplayNow }) : kind === "webxr" ? createWebXRSource() : createMouseSource({});
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { source: kind, status: { kind, connection: "error", message }, stop: () => undefined };
@@ -103,6 +107,17 @@ function start(kind: GazeSettings["source"]): Runtime | undefined {
     });
   }
   return rt;
+}
+
+/** the display gaze is mapped on, CSS px on the virtual desktop */
+export function trackedDisplayNow(): ScreenRect {
+  const current = windowDisplay();
+  return calibrating ? current : trackedDisplay(currentCalibration(), current);
+}
+
+/** while on, gaze is mapped on the window's display whatever the saved calibration says */
+export function setCalibrating(on: boolean): void {
+  calibrating = on;
 }
 
 /** (re)creates the source when the setting changed; a no-op otherwise */

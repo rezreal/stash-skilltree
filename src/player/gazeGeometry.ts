@@ -46,7 +46,9 @@ export function monitorSize(
 
 /**
  * A viewport target in the tracker's [0,1]² screen coordinates (inverse of
- * the sample mapping), clamped to the screen.
+ * the sample mapping), clamped to the screen. `screen` must carry the
+ * display's origin: without it every dot on a display left of the main one
+ * clamps to x = 0.
  */
 export function deviceTarget(
   p: ViewportPoint,

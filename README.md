@@ -33,6 +33,17 @@ then Settings > Plugins > Reload Plugins. Every push to `main` tests, builds
 and publishes the package source to GitHub Pages
 (`.github/workflows/release.yml`).
 
+## Eye tracker on a second display
+
+The tracker can be on any display. Set it up for that display in Tobii's own
+software first, because the plugin doesn't change the tracker's display setup.
+Then move the browser window there and calibrate at `/skilltree/calibrate`.
+The calibration remembers its display, so calibrate again after moving the
+tracker or rearranging the displays. If the gaze is still off, open **Display
+details** on that page and look at the middle of the display: the gaze on the
+tracker's area should read about `0.5, 0.5`. If it doesn't, the tracker is set
+up for another display.
+
 ## WebXR integration (head gaze in a VR headset)
 
 Choose **VR headset (head gaze)** as the **Gaze source** to run the gaze

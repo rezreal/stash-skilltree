@@ -3,16 +3,15 @@
 // connect and can be injected (tests use a fake; no real USB).
 //
 // Samples: the SDK's gaze_point_2d_norm is in [0,1]² of the display the
-// tracker is mounted on. We scale it to device px of that display with
-// screenSize() (default window.screen * devicePixelRatio, which assumes the
-// browser window is on the tracked display) and report the display at
-// origin 0,0, so screenToViewport() treats it as the primary monitor. A
-// tracker on a secondary monitor needs the page calibration to absorb the
-// offset (or a screenSize/screen origin supplied by the caller).
+// tracker is set up for. We scale it to device px of that display and report
+// its place on the virtual desktop as status().screen, which
+// screenToViewport() adds. The tracker can't say which display that is:
+// display() does (default: the one the browser window is on).
 
 import type { Source as SdkSource, GazeSample as SdkGazeSample, DisplayArea } from "../../vendor/tobiifree/sdk/src/index.ts";
+import { windowDisplay } from "./display.ts";
 import { createListeners, createRateCounter, defaultNow } from "./rate.ts";
-import type { DeviceCalibration, GazeSample, GazeSource, GazeStatus } from "./types.ts";
+import type { DeviceCalibration, GazeSample, GazeSource, GazeStatus, ScreenRect } from "./types.ts";
 
 /** What we use of the SDK module (vendor/tobiifree/sdk/src/index.ts). */
 export interface TobiiSdk {
@@ -32,8 +31,8 @@ export interface TobiiSourceOptions {
   /** default navigator.usb */
   usb?: UsbLike;
   now?: () => number;
-  /** device px of the tracked display, default window.screen * devicePixelRatio */
-  screenSize?: () => { width: number; height: number };
+  /** the tracked display in CSS px on the virtual desktop, default windowDisplay() */
+  display?: () => ScreenRect;
   /** the SDK module or a loader for it, default a lazy import of the vendored SDK */
   sdk?: TobiiSdk | (() => Promise<TobiiSdk>);
   /** where the device calibration blob is kept; null = don't store or apply. Default localStorage */
@@ -161,10 +160,12 @@ export function openErrorMessage(e: unknown): string {
 
 // --- source ------------------------------------------------------------------------------
 
-function defaultScreenSize(): { width: number; height: number } {
-  const s = globalThis.screen;
-  const dpr = globalThis.devicePixelRatio || 1;
-  return s === undefined ? { width: 1920, height: 1080 } : { width: s.width * dpr, height: s.height * dpr };
+function defaultDisplay(): ScreenRect {
+  return globalThis.window === undefined ? { x: 0, y: 0, width: 1920, height: 1080 } : windowDisplay();
+}
+
+function sameRect(a: ScreenRect | undefined, b: ScreenRect): boolean {
+  return a !== undefined && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
 function displayMm(area: DisplayArea | null): { width: number; height: number } | undefined {
@@ -184,7 +185,7 @@ export const PRESENCE_HOLD_MS = 4000;
 
 export function createTobiiSource(opts: TobiiSourceOptions = {}): GazeSource {
   const now = opts.now ?? defaultNow;
-  const screenSize = opts.screenSize ?? defaultScreenSize;
+  const display = opts.display ?? defaultDisplay;
   const storage = opts.storage === null ? undefined : (opts.storage ?? defaultStorage());
 
   const samples = createListeners<GazeSample>();
@@ -208,9 +209,19 @@ export function createTobiiSource(opts: TobiiSourceOptions = {}): GazeSource {
     statuses.emit(status());
   }
 
+  /** the tracked display in device px */
+  function screenRect(): ScreenRect {
+    const dpr = globalThis.devicePixelRatio || 1;
+    const d = display();
+    return { x: d.x * dpr, y: d.y * dpr, width: d.width * dpr, height: d.height * dpr };
+  }
+
   function status(): GazeStatus {
     const out: GazeStatus = { ...st };
-    if (st.connection === "connected") out.rate = rate.rate(now());
+    if (st.connection === "connected") {
+      out.rate = rate.rate(now());
+      out.screen = screenRect();
+    }
     return out;
   }
 
@@ -239,10 +250,12 @@ export function createTobiiSource(opts: TobiiSourceOptions = {}): GazeSource {
     const eyeL = g.validity_L === 0;
     const eyeR = g.validity_R === 0;
     const hasNorm = norm !== undefined && Number.isFinite(norm.x) && Number.isFinite(norm.y);
-    const size = screenSize();
+    const screen = screenRect();
+    // the window moved, went fullscreen or was zoomed: samples are mapped with the reported screen
+    if (st.connection === "connected" && !sameRect(st.screen, screen)) setStatus({ ...st, screen });
     const valid = (eyeL || eyeR) && hasNorm;
-    const x = hasNorm ? norm.x * size.width : Number.NaN;
-    const y = hasNorm ? norm.y * size.height : Number.NaN;
+    const x = hasNorm ? norm.x * screen.width : Number.NaN;
+    const y = hasNorm ? norm.y * screen.height : Number.NaN;
     rate.add(t);
     samples.emit({ t, x, y, valid });
 
@@ -253,7 +266,7 @@ export function createTobiiSource(opts: TobiiSourceOptions = {}): GazeSource {
     if (eyeL || eyeR) lastEyeSeen = t;
     const present = eyeL || eyeR || t - lastEyeSeen <= PRESENCE_HOLD_MS;
     if (st.present !== present || st.tracking !== valid || t - lastStatusEmit >= 1000) {
-      setStatus({ ...st, present, tracking: valid, screen: { x: 0, y: 0, width: size.width, height: size.height } });
+      setStatus({ ...st, present, tracking: valid, screen });
     }
   }
 
@@ -294,11 +307,10 @@ export function createTobiiSource(opts: TobiiSourceOptions = {}): GazeSource {
     usb.addEventListener("disconnect", onUsbDisconnect);
     unsubscribe = s.subscribeToGaze(onGaze);
 
-    const size = screenSize();
     const next: GazeStatus = {
       kind: "tobii",
       connection: "connected",
-      screen: { x: 0, y: 0, width: size.width, height: size.height },
+      screen: screenRect(),
     };
     const mm = displayMm(s.displayArea);
     if (mm !== undefined) next.displayMm = mm;
