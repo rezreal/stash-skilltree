@@ -26,7 +26,7 @@ import {
   type DiscoveryResult,
 } from "../sensors/discover.ts";
 import { VALUE_FORMATS, isValueFormat } from "../sensors/value.ts";
-import { PLUGIN_ID, pluginApi, usePluginSettings } from "../ui/pluginApi.ts";
+import { PLUGIN_ID, useConfigurePlugin, usePluginSettings } from "../ui/pluginApi.ts";
 import { router } from "./api.ts";
 import { PLAY_ROUTE, errorText } from "./common.tsx";
 import {
@@ -57,17 +57,6 @@ import {
 } from "./trackView.ts";
 import { SENSOR_ROUTE, useTicker, useTrackSensor, type TrackSensorHandle } from "./useTrack.ts";
 import type { DistanceSample } from "../track/types.ts";
-
-type ConfigurePlugin = (opts: { variables: { plugin_id: string; input: Record<string, unknown> } }) => Promise<unknown>;
-
-/** stash's useConfigurePlugin (StashService), when this stash exposes it */
-function useConfigurePlugin(): ConfigurePlugin | undefined {
-  const svc = pluginApi().utils?.StashService as unknown as { useConfigurePlugin?: () => [ConfigurePlugin, ...unknown[]] } | undefined;
-  // present or absent for the page's lifetime, so the hook order is stable
-  const hook = svc?.useConfigurePlugin;
-  const result = hook ? hook() : undefined;
-  return result?.[0];
-}
 
 const fmt = (n: number | undefined, digits = 1) => (n === undefined || !Number.isFinite(n) ? "—" : n.toFixed(digits));
 

@@ -35,11 +35,16 @@ and publishes the package source to GitHub Pages
 
 ## WebXR integration (head gaze in a VR headset)
 
-Set **Eye tracker** (`gazeSource`) to `webxr` to run the gaze checks and
-attention in a VR headset (target: Pico Neo 3 / Pico 4 in the Pico
-browser). WebXR has no standard eye-tracking API and most Pico headsets have
-no eye cameras, so this is **head gaze**: it follows where your head points,
-not your eyes, and is coarser than a Tobii (the UI says "Head gaze").
+Choose **VR headset (head gaze)** as the **Gaze source** to run the gaze
+checks and attention in a VR headset (target: Pico Neo 3 / Pico 4 in the Pico
+browser). The list is on `/skilltree/calibrate` and in the player's sensors
+panel; it saves the plugin setting **Eye tracker** (`gazeSource`: `off`,
+`tobii`, `webxr` or `mouse`), which can also be typed under Settings >
+Plugins, and applies without a reload.
+
+WebXR has no standard eye-tracking API and most Pico headsets have no eye
+cameras, so this is **head gaze**: it follows where your head points, not your
+eyes, and is coarser than a Tobii (the UI says "Head gaze").
 
 The immersive session comes from the sibling plugin stash-webxr. Every XR
 frame, the source (`src/gaze/webxr.ts`) intersects the viewer pose's forward

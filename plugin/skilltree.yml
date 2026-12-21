@@ -39,8 +39,8 @@ settings:
       WebUSB in Chrome or Edge; on Windows stop the Tobii services first),
       webxr (head gaze in a VR headset such as a Pico: where your head
       points, not your eyes; needs a VR session from the stash-webxr plugin)
-      or mouse (the pointer stands in for gaze, for testing). Calibrate at
-      /skilltree/calibrate.
+      or mouse (the pointer stands in for gaze, for testing). Pick it from a
+      list and calibrate at /skilltree/calibrate.
     type: STRING
   eyesClosedDim:
     displayName: Dim while eyes are closed (%)

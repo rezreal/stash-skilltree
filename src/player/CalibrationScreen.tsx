@@ -28,6 +28,7 @@ import { PLAY_ROUTE, errorText as messageOf } from "./common.tsx";
 import { dateLabel } from "./format.ts";
 import { deviceTarget, distancePx, monitorSize } from "./gazeGeometry.ts";
 import { gazeChipView, sourceTitle } from "./gazeView.ts";
+import { GazeSourcePicker } from "./GazeSourcePicker.tsx";
 import { useGaze } from "./useGaze.ts";
 
 const TICK_MS = 50;
@@ -378,10 +379,17 @@ function SourceLine() {
   const gaze = useGaze();
   const status = gaze.status;
   const chip = gazeChipView(gaze.settings, status, gaze.calibrated);
-  if (!status) return <p className="stp-small stp-orange stp-lh">{chip.hint}</p>;
+  if (!status)
+    return (
+      <div className="stp-col stp-gap-sm">
+        <GazeSourcePicker />
+        <p className="stp-small stp-orange stp-lh">{chip.hint}</p>
+      </div>
+    );
   const connected = status.connection === "connected";
   return (
     <div className="stp-col stp-gap-sm">
+      <GazeSourcePicker />
       <div className="stp-row">
         <span>{sourceTitle(status.kind, status.signal)}</span>
         <span className={`stp-tone-${chip.tone}`}>{connected ? "connected" : status.connection}</span>

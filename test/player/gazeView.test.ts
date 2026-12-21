@@ -185,3 +185,22 @@ test("gazeChipView names webxr head gaze and explains it while waiting for a VR 
   const on = gazeChipView(settings, { kind: "webxr", connection: "connected", signal: "head" }, true);
   assert.equal(on.label, "Head gaze connected");
 });
+
+test("gaze source picker: offers every source gazeSettings accepts, round-tripping through withGazeSource", async () => {
+  const { GAZE_SOURCE_OPTIONS, gazeSettings, isGazeSource, withGazeSource } = await import("../../src/player/gazeView.ts");
+  assert.deepEqual(
+    GAZE_SOURCE_OPTIONS.map((o) => o.value),
+    ["off", "tobii", "webxr", "mouse"],
+  );
+  for (const o of GAZE_SOURCE_OPTIONS) {
+    assert.equal(isGazeSource(o.value), true);
+    assert.equal(gazeSettings(withGazeSource({ other: 1, gazeSource: "tobii" }, o.value)).source, o.value);
+  }
+  assert.equal(isGazeSource("kinect"), false);
+});
+
+test("gaze source picker: keeps the other settings and removes the key for off", async () => {
+  const { withGazeSource } = await import("../../src/player/gazeView.ts");
+  assert.deepEqual(withGazeSource({ webcamRequired: false }, "webxr"), { webcamRequired: false, gazeSource: "webxr" });
+  assert.deepEqual(withGazeSource({ webcamRequired: false, gazeSource: "webxr" }, "off"), { webcamRequired: false });
+});

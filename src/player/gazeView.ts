@@ -21,6 +21,26 @@ export function gazeSettings(raw: Record<string, unknown>): GazeSettings {
   return { source };
 }
 
+/** the choices of the gaze source picker, in the order shown */
+export const GAZE_SOURCE_OPTIONS: readonly { value: GazeSettings["source"]; label: string }[] = [
+  { value: "off", label: "Off (window focus and activity)" },
+  { value: "tobii", label: "Tobii eye tracker (USB)" },
+  { value: "webxr", label: "VR headset (head gaze)" },
+  { value: "mouse", label: "Mouse (testing)" },
+];
+
+export function isGazeSource(v: string): v is GazeSettings["source"] {
+  return (SOURCES as string[]).includes(v);
+}
+
+/** The whole plugin config with gazeSource set (configurePlugin replaces the map); off removes the key. */
+export function withGazeSource(current: Record<string, unknown>, source: GazeSettings["source"]): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...current };
+  if (source === "off") delete out.gazeSource;
+  else out.gazeSource = source;
+  return out;
+}
+
 const KIND_LABEL: Record<GazeSourceKind, string> = {
   tobii: "Tobii",
   webxr: "VR headset",
@@ -163,7 +183,7 @@ export const TOBII_HINT =
   "Then press Connect and pick the tracker; later visits reconnect by themselves.";
 
 export const OFF_HINT =
-  "No eye tracker is set up. Choose one under Settings → Plugins → Skilltree (Eye tracker). " +
+  "No eye tracker is set up. Choose a gaze source (Tobii, VR headset or mouse) to use one. " +
   "Without one, attention is judged from window focus and activity.";
 
 function notConnectedHint(kind: GazeSourceKind, message: string | undefined): string {

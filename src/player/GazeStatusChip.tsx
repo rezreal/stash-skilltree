@@ -1,6 +1,7 @@
 // The eye tracker chip in the choice screen header. Connected: opens the
 // calibration. Otherwise: a small popover with what to do, and a Connect
-// button (its click is the user gesture the first WebUSB pairing needs).
+// button (its click is the user gesture the first WebUSB pairing needs) or,
+// while the source is off, a link to the calibrate page's source picker.
 import { router } from "./api.ts";
 import { CALIBRATE_ROUTE } from "./common.tsx";
 import { gazeChipView } from "./gazeView.ts";
@@ -55,6 +56,11 @@ export function GazeStatusChip() {
           <p className="stp-small stp-lh">{view.hint}</p>
           {gaze.status?.message && gaze.status.connection !== "connected" && !view.hint?.includes(gaze.status.message) && (
             <p className="stp-small stp-muted">{gaze.status.message}</p>
+          )}
+          {gaze.settings.source === "off" && (
+            <Link to={CALIBRATE_ROUTE} className="stp-small stp-orange">
+              Choose a gaze source
+            </Link>
           )}
           {view.canConnect && (
             <button type="button" className="stp-btn stp-btn-orange stp-btn-sm" onClick={gaze.connect}>

@@ -7,6 +7,7 @@
 import { router } from "./api.ts";
 import { CALIBRATE_ROUTE, STROKE_CAMERA_ROUTE } from "./common.tsx";
 import { attentionSourceLabel, gazeChipView, gazeSensorView, type AttentionReading } from "./gazeView.ts";
+import { GazeSourcePicker } from "./GazeSourcePicker.tsx";
 import { loadStrokeCalibration } from "./storage.ts";
 import { measuredRate, useGaze, useShowGaze } from "./useGaze.ts";
 import { TrackScoreLine } from "./TrackGuide.tsx";
@@ -62,6 +63,8 @@ export function SensorsPanel(props: {
           <span className="stp-mono">{props.snapFlashes} in this clip</span>
         </div>
       )}
+      <GazeSourcePicker className="stp-sensor-block" />
+      {!status && chip.hint && <p className="stp-small stp-muted stp-lh stp-sensor-hint">{chip.hint}</p>}
       {status && view && (
         <div className="stp-col stp-gap-sm stp-sensor-block">
           <div className="stp-row">

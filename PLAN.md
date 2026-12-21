@@ -383,6 +383,10 @@ parameter properties) so Node can run tests directly; imports use explicit
 3. **Eye tracker** — Tobii 4C / ET5 / IS5 over WebUSB through the vendored
    tobiifree SDK (vendor/tobiifree), device calibration plus an affine
    correction, attention from gaze; a mouse stand-in for development.
+   The source (off, Tobii, VR headset, mouse) is picked from a list on
+   /skilltree/calibrate and in the sensors panel, saved as the gazeSource
+   setting through stash's configurePlugin (re-reading the settings first:
+   it replaces the whole map).
    WebXR (video in a headset, head gaze, eye gaze where exposed) is
    deferred.
    Then move playback onto stash's own ScenePlayer (patched, overlays inside

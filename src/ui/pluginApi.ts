@@ -72,3 +72,14 @@ export function usePluginSettings(): Record<string, unknown> {
   const result = useConfiguration ? useConfiguration() : undefined;
   return result?.data?.configuration?.plugins?.[PLUGIN_ID] ?? {};
 }
+
+export type ConfigurePlugin = (opts: { variables: { plugin_id: string; input: Record<string, unknown> } }) => Promise<unknown>;
+
+/** stash's useConfigurePlugin (StashService), when this stash exposes it */
+export function useConfigurePlugin(): ConfigurePlugin | undefined {
+  const svc = pluginApi().utils?.StashService as unknown as { useConfigurePlugin?: () => [ConfigurePlugin, ...unknown[]] } | undefined;
+  // present or absent for the page's lifetime, so the hook order is stable
+  const hook = svc?.useConfigurePlugin;
+  const result = hook ? hook() : undefined;
+  return result?.[0];
+}
