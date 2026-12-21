@@ -348,9 +348,9 @@ the `st.kind=prompt` tags; title contains), 25 per page, newest first.
 loops: permitLoop is decided from the URL before the policy is loaded). A
 scene outside the library is loaded on demand with the library's fields and
 mapping, so its policy comes from its tags as usual. The session runs every
-check (camera gate, presence, prompts, track, flashes, pause/speed locks)
-but gets `persist: false`: it has no SessionWriter (`src/session/writes.ts`),
-so nothing is committed or stored and nothing is paid; the summary previews
+check (camera gate, presence, prompts, track, flashes, pause/speed locks,
+hidden next/previous video buttons; seeking stays possible) but gets
+`persist: false`: it has no SessionWriter (`src/session/writes.ts`), so nothing is committed or stored and nothing is paid; the summary previews
 the would-be commit and the rule results ("Test mode – not saved"), the top
 bar shows TEST. Stash's own player still records its play count / resume
 time as for any play.

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SEEK_LOCK_CLASS, SEEK_LOCK_STYLE_ID, isSeekKey, lockSeeking, seekByPlugin, type SeekLockEnv } from "../../src/stashplayer/seekLock.ts";
+import { SEEK_LOCK_CLASS, SEEK_LOCK_CSS, SEEK_LOCK_STYLE_ID, isSeekKey, lockSeeking, seekByPlugin, type SeekLockEnv } from "../../src/stashplayer/seekLock.ts";
 import type { VideoHandle } from "../../src/stashplayer/videoHandle.ts";
 
 function fakeEnv() {
@@ -163,4 +163,10 @@ test("seek keys count only inside the player area and outside text fields", () =
   assert.ok(!isSeekKey({ key: "ArrowLeft", target: field }, area));
   assert.ok(!isSeekKey({ key: "ArrowLeft", target: {} }, area));
   assert.ok(!isSeekKey({ key: "ArrowLeft", target: inside, ctrlKey: true }, area));
+});
+
+test("the 10 s buttons of both video.js 7 and 8 are hidden", () => {
+  for (const button of [".vjs-seek-button", '[class*="vjs-skip-backward-"]', '[class*="vjs-skip-forward-"]']) {
+    assert.ok(SEEK_LOCK_CSS.includes(`.video-js.${SEEK_LOCK_CLASS} ${button}`), button);
+  }
 });

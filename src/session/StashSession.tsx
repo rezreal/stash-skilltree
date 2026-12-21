@@ -80,6 +80,7 @@ import { lockUserPause } from "../stashplayer/pauseLock.ts";
 import { enterFullscreen, wantsAutoFullscreen } from "../stashplayer/autoFullscreen.ts";
 import { lockPlaybackRate } from "../stashplayer/rateLock.ts";
 import { lockSeeking } from "../stashplayer/seekLock.ts";
+import { lockSkipButtons } from "../stashplayer/skipLock.ts";
 import type { VideoHandle } from "../stashplayer/videoHandle.ts";
 import { usePluginSettings } from "../ui/pluginApi.ts";
 import { loadSceneById } from "../stash/testSearch.ts";
@@ -405,6 +406,10 @@ function SessionOverlay(props: {
   // ranked play can't seek while it runs; test mode can, to try checks out of order
   const seekLocked = !test && !finished;
   React.useEffect(() => (seekLocked ? lockSeeking(handle) : undefined), [handle, seekLocked]);
+  // no next/previous video buttons in any session, test mode and loops included;
+  // a loop stopped short of its target saves without a terminal phase
+  const skipLocked = !finished && s.save.status === "idle";
+  React.useEffect(() => (skipLocked ? lockSkipButtons(handle) : undefined), [handle, skipLocked]);
 
   const getContainer = React.useCallback(() => handle.container(), [handle]);
   const getVideoTime = React.useCallback(() => (handle.video() ? handle.currentTime() : undefined), [handle]);

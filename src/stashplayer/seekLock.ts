@@ -4,7 +4,9 @@
 // - stash's progress bar takes no pointer input, its scrubber (the
 //   thumbnail strip under the player) is hidden, and so are its 10 s skip
 //   buttons (control bar and the big centre group; visibility, so neither
-//   reflows)
+//   reflows): .vjs-seek-button up to stash 0.32 (video.js 7 with
+//   videojs-seek-buttons), .vjs-skip-backward-10 / -forward-10 after it
+//   (video.js 8's own)
 // - seek keys inside the player area (arrows, digits, Home/End, j/l) are
 //   stopped before stash's and video.js's hotkeys see them
 // - anything that still moves the playhead - the markers panel, OS media
@@ -22,7 +24,9 @@ export const SEEK_LOCK_CSS = `
 .video-js.${SEEK_LOCK_CLASS} .vjs-progress-control {
   pointer-events: none !important;
 }
-.video-js.${SEEK_LOCK_CLASS} .vjs-seek-button {
+.video-js.${SEEK_LOCK_CLASS} .vjs-seek-button,
+.video-js.${SEEK_LOCK_CLASS} [class*="vjs-skip-backward-"],
+.video-js.${SEEK_LOCK_CLASS} [class*="vjs-skip-forward-"] {
   visibility: hidden !important;
   pointer-events: none !important;
 }
