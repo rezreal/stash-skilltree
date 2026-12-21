@@ -49,12 +49,15 @@ ACTIONS = ["nod", "shake_head", "eyes_closed", "eyes_open", "hand_raised", "stil
            "hastasana", "warrior", "tree", "cobra",
            "butterfly", "shoulder_stand",
            "blink", "no_blink", "smile", "head_down", "lean_in", "sit", "all_fours",
-           "bow", "salute", "fist", "palms", "turn_around", "drink"]
+           "bow", "salute", "fist", "palms", "turn_around", "drink",
+           "edge", "no_orgasm", "orgasm"]
 TYPES = ["repeat", "gaze", "action", "spend", "mail", "say", "answer"]
 
 # Seconds after the instruction ends during which the plugin checks compliance.
 DEFAULT_WINDOWS = {"repeat": 6.0, "gaze": 5.0, "action": 5.0, "spend": 10.0,
                    "mail": 20.0, "say": 8.0, "answer": 6.0}
+# actions that take longer than a gesture (src/prompts/specs.ts: DEFAULT_ACTION_WINDOWS)
+ACTION_WINDOWS = {"edge": 60.0, "no_orgasm": 60.0, "orgasm": 30.0}
 
 # repeat titles: " ×N" = say it N times; {performer} = the scene's performer name
 # (the plugin fills it in)
@@ -109,6 +112,10 @@ types. "phrase" carries the text for repeat, say, answer and mail.
   straddle (seated, legs wide), straddle_up (seated, legs lifted wide), child,
   forward_fold, happy_baby, savasana, hastasana (standing, arms overhead),
   warrior, tree, cobra, butterfly (seated, soles together), shoulder_stand.
+  Measured by a pressure sensor: edge (bring yourself to the edge, then stop:
+  "edge for me", "get right to the edge ... and let go"; until_cue = the
+  stop), no_orgasm ("don't you dare cum", "hold it back"; until_cue = where
+  it ends), orgasm ("cum now", "cum for me on zero"; cue = the command).
 - spend: the viewer is told to send / pay / tribute money, coins or tokens.
   "amount" = the number from the transcript as digits ("75"); with no number:
   "small" -> "10", "big" / "generous" -> "50", otherwise "?" (the viewer picks).
@@ -580,6 +587,8 @@ def validate(item, chunk, args, audio_only=False, performers=()):
     text_plus = text + (" " + after["text"] if after else "")
     start, end = cues[0]["start"], cues[-1]["end"]
     window = args.window.get(kind, 5.0)
+    if kind == "action" and item.get("action") in ACTION_WINDOWS and "action" not in getattr(args, "window_overrides", ()):
+        window = ACTION_WINDOWS[item.get("action")]
     end_seconds = end + window
     try:
         until = by_i.get(int(item.get("until_cue") or 0))
@@ -904,6 +913,7 @@ def main():
         SSL_CONTEXT = ssl._create_unverified_context()
     if args.cmd == "extract":
         args.types = [t.strip() for t in args.types.split(",") if t.strip()]
+        args.window_overrides = {p.split("=")[0].strip() for p in filter(None, args.window.split(","))}
         args.window = parse_windows(args.window)
         cmd_extract(args)
     else:

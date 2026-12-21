@@ -40,7 +40,9 @@ When unsure, leave it out. Zero markers is a fine result.
   head), lean_in (come closer to the screen), sit (on a chair or the floor), all_fours (on all
   fours / hands and knees / crawl), bow (bow the upper body), salute, fist (make a fist /
   clench), palms (show me your hands / palms), turn_around (show me your back), drink (drink /
-  take a shot / sip).
+  take a shot / sip), and from a pressure sensor: edge ("edge for me", get to the edge, then
+  stop; until the stop), no_orgasm ("don't you dare cum", until it ends), orgasm ("cum now",
+  "cum on zero").
   "Close your eyes" is ONE instruction (action eyes_closed unless amid gaze instructions).
   An "open your eyes" at a counted wake-up IS a valid eyes_open when it is a direct instruction.
   Arm-levitation suggestions ("your arm feels light and floats up") are NOT instructions: skip.

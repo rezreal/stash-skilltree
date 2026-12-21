@@ -18,6 +18,10 @@
 // - WebXR hand tracking (input.xr, useXRViewer): while an XR session tracks
 //   hands its frames replace the webcam's (webcam frames are dropped then),
 //   and actions XR can't judge are not checkable (schedule.ts).
+// - Toy Sync's pressure sensor (edge, no_orgasm, orgasm prompts): its window
+//   events are watched while the clip has such prompts (createToySyncWatch)
+//   and fed to the runner; while such a window is active, release in Toy
+//   Sync is allowed or denied (schedule.ts releaseFor), and withdrawn after.
 // A prompt whose sensor is unavailable (see schedule.ts) is not reported.
 //
 // The spec list is frozen when the runner is created (first time enabled for
@@ -29,11 +33,13 @@ import { VIEWER_RATE } from "../perception/viewer.ts";
 import { createSpeech, type Speech } from "../perception/speech.ts";
 import { createVision, type PersonAnalyzer, type Vision } from "../perception/vision.ts";
 import type { PerceptionError } from "../perception/errors.ts";
+import { createToySyncWatch, sendRelease, type ToySyncWatch } from "../integrations/toysync.ts";
 import { loadStrokeCalibration, loadXRStrokeCalibration } from "../player/storage.ts";
 import { gazeStatusNow, subscribeGaze } from "../player/useGaze.ts";
 import { createPromptRunner, type GazeFeedSample, type PromptRunner } from "../prompts/runner.ts";
 import { promptSpecs } from "../prompts/specs.ts";
 import { grammarFor } from "../prompts/speechCheck.ts";
+import { isToyAction } from "../prompts/types.ts";
 import type {
   PersonFrame,
   PromptEvents,
@@ -53,6 +59,7 @@ import {
   personPartsFor,
   scheduleChecks,
   isSpeechCheck,
+  sensorOnly,
   selectSpecs,
   uncheckableReason,
   usesWebcam,
@@ -181,6 +188,8 @@ interface Runtime {
   byId: Map<Id, PromptSpec>;
   hasRepeat: boolean;
   hasAction: boolean;
+  /** specs judged from Toy Sync's sensor (edge, no_orgasm, orgasm) */
+  hasToy: boolean;
   /** specs use the webcam frames (actions, gaze eyes_closed) */
   wantsViewer: boolean;
   /** gaze specs that want video analysis */
@@ -214,7 +223,8 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
       skipped: sel.skipped,
       byId: new Map(sel.specs.map((s) => [s.markerId, s])),
       hasRepeat: sel.specs.some((s) => isSpeechCheck(s.check)),
-      hasAction: sel.specs.some((s) => s.check === "action"),
+      hasAction: sel.specs.some((s) => s.check === "action" && !sensorOnly(s)),
+      hasToy: sel.specs.some((s) => s.check === "action" && isToyAction(s.action)),
       wantsViewer: sel.specs.some(usesWebcam),
       analysisTargets: settings.videoAnalysis
         ? sel.specs.filter((s) => s.check === "gaze" && personPartsFor([s.target]).pose)
@@ -246,6 +256,7 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
   const viewer = input.viewer;
   const viewerRef = React.useRef(viewer);
   viewerRef.current = viewer;
+  const toyRef = React.useRef<ToySyncWatch | undefined>(undefined);
   const xr = input.xr;
   const xrRef = React.useRef(xr);
   xrRef.current = xr;
@@ -265,6 +276,7 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
       camera: viewerRef.current?.state === "on",
       tracker: tracker(),
       xrHands: xrRef.current?.live() ?? false,
+      toy: toyRef.current?.live(performance.now()) ?? false,
     };
     return uncheckableReason(spec, a);
   }, []);
@@ -361,6 +373,19 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
     });
   }, [live, rt, viewerSubscribe]);
 
+  // --- Toy Sync's sensor -> runner ------------------------------------------------
+  React.useEffect(() => {
+    if (!live || !rt.hasToy) return;
+    const watch = createToySyncWatch();
+    toyRef.current = watch;
+    const off = watch.subscribe((e) => rt.runner.feedToy(e));
+    return () => {
+      off();
+      watch.dispose();
+      if (toyRef.current === watch) toyRef.current = undefined;
+    };
+  }, [live, rt]);
+
   const xrSubscribe = xr?.subscribe;
   React.useEffect(() => {
     if (!live || !rt.hasAction || !xrSubscribe) return;
@@ -394,6 +419,7 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
     let micFailedThisWindow = false;
     let actionRate = false;
     let viewerHands = false;
+    let release: boolean | undefined;
     let binding = false;
     let failures = 0;
     const rate = clampRate(CHECKS_TICK_HZ, CHECKS_TICK_HZ);
@@ -510,6 +536,12 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
           viewerRef.current?.setHands(viewerHands);
         }
 
+        // release in Toy Sync around sensor windows
+        if (rt.hasToy && sched.release !== release) {
+          release = sched.release;
+          sendRelease(release ?? null);
+        }
+
         if (!sameSpecs(sched.active, activeRef.current)) {
           activeRef.current = sched.active;
           setActive(sched.active);
@@ -527,6 +559,7 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
       micOpen = false;
       if (actionRate) viewerRef.current?.setRate(VIEWER_RATE.idle);
       if (viewerHands) viewerRef.current?.setHands(false);
+      if (release !== undefined) sendRelease(null);
     };
   }, [live, rt, forward, patchStatus]);
 
@@ -537,6 +570,7 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
     const nowMs = performance.now();
     forward(runtime, runtime.runner.finish({ nowMs }), undefined, nowMs);
     speechRef.current?.stop();
+    if (runtime.hasToy) sendRelease(null);
     if (statusRef.current.speech.state === "listening") patchStatus({ speech: { state: "idle" } });
     if (runtime.wantsViewer) {
       viewerRef.current?.setRate(VIEWER_RATE.idle);

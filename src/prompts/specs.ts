@@ -14,6 +14,13 @@ export const DEFAULT_PROMPT_WINDOWS: Readonly<Record<PromptCheck, number>> = {
   answer: 6,
 };
 
+/** Default windows of actions that take longer than a gesture (seconds; else the action window). */
+export const DEFAULT_ACTION_WINDOWS: Readonly<Partial<Record<PromptAction, number>>> = {
+  edge: 60,
+  no_orgasm: 60,
+  orgasm: 30,
+};
+
 /** "{performer}" in a repeat or say title: the scene's (first) performer's name ("say my name") */
 export const PERFORMER_PLACEHOLDER = "{performer}";
 
@@ -84,7 +91,8 @@ export function promptSpecs(markers: MarkerInput[], opts?: PromptSpecOptions): P
     const start = Math.max(0, m.seconds);
     const explicitEnd = m.endSeconds !== undefined && Number.isFinite(m.endSeconds) && m.endSeconds > start;
     const spoken = check === "repeat" || check === "say" || check === "answer";
-    const end = explicitEnd ? m.endSeconds! + (spoken ? repeatTail : 0) : start + windows[check];
+    const actionWindow = check === "action" && isPromptAction(m.action) && opts?.windows?.action === undefined ? DEFAULT_ACTION_WINDOWS[m.action] : undefined;
+    const end = explicitEnd ? m.endSeconds! + (spoken ? repeatTail : 0) : start + (actionWindow ?? windows[check]);
     const spec: PromptSpec = {
       markerId: m.id,
       check,

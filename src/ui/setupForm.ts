@@ -82,6 +82,9 @@ export const PROMPT_ACTIONS = [
   "palms",
   "turn_around",
   "drink",
+  "edge",
+  "no_orgasm",
+  "orgasm",
 ] as const;
 
 /** Written by the plugin while playing; shown read-only, never written here. */
@@ -204,6 +207,9 @@ export const PROMPT_ACTION_HELP: Readonly<Record<string, string>> = {
   fist: "a clenched fist (the hand model starts for this window)",
   turn_around: "the back turned to the camera: shoulders seen, face not",
   drink: "drinking: a hand at the mouth with the head tilted back (a shot, a sip)",
+  edge: "reach the edge, then hands off: Toy Sync's pressure sensor (DG-Lab Civet) measures the edge, the camera the hands (default window 60 s)",
+  no_orgasm: "don't cum for the whole window: needs Toy Sync's pressure sensor reading most of it; release is denied in Toy Sync meanwhile (default 60 s)",
+  orgasm: "cum within the window, measured by Toy Sync's pressure sensor; release is allowed in Toy Sync meanwhile (default 30 s)",
 };
 
 export const REPLAY_HELP: Readonly<Record<string, string>> = {

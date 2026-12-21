@@ -198,6 +198,27 @@ window.stashXR = {
 };
 ```
 
+## Toy Sync's pressure sensor: edge and orgasm prompts
+
+With the [Toy Sync](https://github.com/rezreal/stash-toy-sync) plugin and its
+pressure sensor (DG-Lab Civet) connected, three action prompts are judged
+from the sensor (`src/prompts/toyCheck.ts`, `src/integrations/toysync.ts`):
+
+| Action | Passes when | Default window |
+|---|---|---|
+| `edge` | the edge is reached (Toy Sync takes an edge, or its contraction density reaches its threshold), and the hands come off after it: still stroking more than 2 s after the edge fails (allowing for the stroke tracker's lag of up to 2.5 s). Without a camera, or with the lap out of view, the edge alone passes | 60 s |
+| `no_orgasm` | no orgasm is detected and the sensor reads for at least 60 % of the window | 60 s |
+| `orgasm` | an orgasm is detected | 30 s |
+
+An orgasm during `edge` fails it too. Without a sensor reading, these
+prompts are not checkable: neither passed nor failed, like a webcam prompt
+without a camera. While such a window is active, Skilltree tells Toy Sync
+whether release is allowed (`toysync:edging`, source `skilltree`): allowed
+during `orgasm`, denied during `edge` and `no_orgasm`, withdrawn after. This
+only matters in Toy Sync's edging scenes, where a denied release holds the
+toys back at the edge. Set the edge threshold in Toy Sync (*Finding your
+threshold* in its README) before relying on `edge`.
+
 ## Deriving prompt markers from captions
 
 `tools/extract_markers.py` reads each scene's captions from stash, asks a

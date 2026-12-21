@@ -73,6 +73,9 @@ const ACTION_WORDS: Readonly<Record<PromptAction, string>> = {
   fist: "Make a fist",
   turn_around: "Turn around",
   drink: "Drink",
+  edge: "Edge, then hands off",
+  no_orgasm: "Don't cum",
+  orgasm: "Cum now",
 };
 
 /** "their eyes", "the floor in front of their feet", ... */

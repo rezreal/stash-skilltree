@@ -90,8 +90,10 @@ except SystemExit:
     pass
 # --- taxonomy extensions ------------------------------------------------------
 assert em.TYPES == ["repeat", "gaze", "action", "spend", "mail", "say", "answer"]
-assert em.ACTIONS[-13:] == ["blink", "no_blink", "smile", "head_down", "lean_in", "sit", "all_fours",
+assert em.ACTIONS[-16:-3] == ["blink", "no_blink", "smile", "head_down", "lean_in", "sit", "all_fours",
                             "bow", "salute", "fist", "palms", "turn_around", "drink"]
+assert em.ACTIONS[-3:] == ["edge", "no_orgasm", "orgasm"]
+assert em.ACTION_WINDOWS == {"edge": 60, "no_orgasm": 60, "orgasm": 30}
 assert len(set(em.ACTIONS)) == len(em.ACTIONS)
 assert em.DEFAULT_WINDOWS == {"repeat": 6, "gaze": 5, "action": 5, "spend": 10, "mail": 20, "say": 8, "answer": 6}
 item_schema = em.RESPONSE_SCHEMA["properties"]["instructions"]["items"]
@@ -179,6 +181,9 @@ assert ok(item("mail", 3, phrase="To: x | body", until=4))["end_seconds"] == 34.
 # held actions run to until_cue's end + window
 assert ok(item("action", 1, action="kneel", until=2))["end_seconds"] == 8 + 5
 assert ok(item("action", 1, action="drink"))["tag"] == "Prompt: action · drink"
+# sensor actions get their own windows (src/prompts/specs.ts DEFAULT_ACTION_WINDOWS)
+assert ok(item("action", 1, action="edge"))["end_seconds"] == 4 + 60
+assert ok(item("action", 1, action="orgasm"))["end_seconds"] == 4 + 30
 # spend: transcript number, estimate for small/big without a number, "?" = viewer picks
 assert ok(item("spend", 4, amount="10"))["title"] == "10"
 assert ok(item("spend", 5, amount="?"))["title"] == "?"

@@ -89,8 +89,32 @@ export const PROMPT_ACTIONS = [
   "turn_around",
   // a hand at the mouth with the head tilted back
   "drink",
+  // Toy Sync's pressure sensor (toyCheck.ts): the edge then hands off, no orgasm, an orgasm
+  "edge",
+  "no_orgasm",
+  "orgasm",
 ] as const;
 export type PromptAction = (typeof PROMPT_ACTIONS)[number];
+
+/** Actions judged from Toy Sync's pressure sensor (toyCheck.ts). */
+export const TOY_ACTIONS = ["edge", "no_orgasm", "orgasm"] as const satisfies readonly PromptAction[];
+export type ToyAction = (typeof TOY_ACTIONS)[number];
+
+export const isToyAction = (a: PromptAction | undefined): a is ToyAction => a !== undefined && (TOY_ACTIONS as readonly string[]).includes(a);
+
+/**
+ * What Toy Sync reports (src/integrations/toysync.ts), t in ms on the
+ * performance.now() clock like ViewerFrame.t:
+ * - sensor: a pressure reading arrived (the sensor is live)
+ * - density: contractions per minute and the edge threshold (toysync:status)
+ * - edge: Toy Sync took an edge (toysync:edge; only while its edging is armed)
+ * - orgasm: Toy Sync detected one (toysync:orgasm); allowed = release was allowed then
+ */
+export type ToyEvent =
+  | { type: "sensor"; t: number }
+  | { type: "density"; t: number; density: number; threshold: number }
+  | { type: "edge"; t: number }
+  | { type: "orgasm"; t: number; allowed: boolean };
 
 /** A prompt marker resolved for checking. */
 export interface PromptSpec {

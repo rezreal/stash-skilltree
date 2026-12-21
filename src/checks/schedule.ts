@@ -16,10 +16,16 @@
 //   action prompts are judged from the XR frames instead of the webcam;
 //   actions XR can't judge (eyes, mouth, still, kneel, stand, lie_down, the
 //   yoga poses; see xrBody.ts) are then not checkable, whatever the camera.
+// - Toy Sync's sensor actions (edge, no_orgasm, orgasm; toyCheck.ts) need a
+//   live sensor reading (availability toy), not the camera; edge uses the
+//   webcam (or XR) for hands off when there is one. While such a window is
+//   active the session tells Toy Sync whether release is allowed
+//   (releaseFor): orgasm allows it, edge and no_orgasm deny it.
 
 import type { Id } from "../core/types.ts";
 import type { PersonParts } from "../perception/vision.ts";
 import { xrCanJudge } from "../prompts/xrBody.ts";
+import { isToyAction } from "../prompts/types.ts";
 import type { GazeTarget, PromptEvents, PromptPhase, PromptSpec } from "../prompts/types.ts";
 
 export const DEFAULT_LEAD_SEC = 1;
@@ -39,9 +45,14 @@ export function wantsAnalysis(target: GazeTarget | undefined): boolean {
   return target !== undefined && (needsPerson(target) || PERSON_HELPS.includes(target));
 }
 
-/** The spec uses the webcam frames: actions, and the gaze target eyes_closed. */
-export function usesWebcam(spec: Pick<PromptSpec, "check" | "target">): boolean {
-  return spec.check === "action" || (spec.check === "gaze" && spec.target === "eyes_closed");
+/** The action is judged from Toy Sync's sensor alone (no_orgasm, orgasm; edge also uses the webcam). */
+export function sensorOnly(spec: Pick<PromptSpec, "check" | "action">): boolean {
+  return spec.check === "action" && (spec.action === "no_orgasm" || spec.action === "orgasm");
+}
+
+/** The spec uses the webcam frames: actions (not the sensor-only ones), and the gaze target eyes_closed. */
+export function usesWebcam(spec: Pick<PromptSpec, "check" | "target"> & { action?: PromptSpec["action"] }): boolean {
+  return (spec.check === "action" && !sensorOnly(spec)) || (spec.check === "gaze" && spec.target === "eyes_closed");
 }
 
 /** The MediaPipe models a set of targets needs (pose always: it finds the person). */
@@ -105,6 +116,8 @@ export interface SensorAvailability {
   tracker: boolean;
   /** a WebXR session tracks hands (xrViewer.ts): action prompts use it instead of the webcam */
   xrHands?: boolean;
+  /** Toy Sync's pressure sensor reads (edge, no_orgasm, orgasm) */
+  toy?: boolean;
 }
 
 export const NOT_IN_VR = "not checkable with VR hand tracking";
@@ -124,6 +137,8 @@ export function uncheckableReason(spec: PromptSpec, a: SensorAvailability): stri
       if (needsPerson(spec.target) && !a.vision) return "video analysis unavailable";
       return undefined;
     case "action":
+      // edge's hands-off part is judged when the camera or XR can, and skipped when not
+      if (isToyAction(spec.action)) return a.toy ? undefined : "no Toy Sync sensor";
       if (a.xrHands) return xrCanJudge(spec.action) ? undefined : NOT_IN_VR;
       return a.camera ? undefined : "camera off";
     default:
@@ -181,6 +196,11 @@ export interface CheckSchedule {
   actionRate: boolean;
   /** the webcam analysis should track the viewer's hands (fist windows) */
   viewerHands: boolean;
+  /**
+   * what to tell Toy Sync about release while sensor windows are active:
+   * true (an orgasm window), false (edge / no_orgasm), undefined (none: withdraw)
+   */
+  release: boolean | undefined;
   /** a gaze window is active (its prompt replaces the attention target meanwhile) */
   gazeActive: boolean;
   /** specs in phase "active" */
@@ -206,6 +226,7 @@ export function scheduleChecks(
     parts: { pose: false, face: false, hands: false },
     actionRate: false,
     viewerHands: false,
+    release: undefined,
     gazeActive: false,
     active: [],
   };
@@ -226,16 +247,32 @@ export function scheduleChecks(
         if (usesWebcam(e.spec)) out.actionRate = true;
         break;
       case "action":
-        out.actionRate = true;
+        if (usesWebcam(e.spec)) out.actionRate = true;
         if (e.spec.action === "fist") out.viewerHands = true;
         break;
       default:
         break;
     }
   }
+  out.release = releaseFor(out.active);
   if (targets.length > 0) {
     out.analysis = true;
     out.parts = personPartsFor(targets);
   }
   return out;
+}
+
+/**
+ * Release in Toy Sync for the active specs: an orgasm window allows it (it
+ * wins: the clip asks for it now), edge and no_orgasm deny it, none says
+ * nothing (undefined: withdraw what was said).
+ */
+export function releaseFor(active: readonly Pick<PromptSpec, "check" | "action">[]): boolean | undefined {
+  let release: boolean | undefined;
+  for (const s of active) {
+    if (s.check !== "action") continue;
+    if (s.action === "orgasm") return true;
+    if (s.action === "edge" || s.action === "no_orgasm") release = false;
+  }
+  return release;
 }

@@ -32,17 +32,22 @@
 // each gaze sample (GazeFeedSample.present, from the gaze source status) and
 // the webcam frames (feedViewer goes to action checks and to active
 // eyes_closed gaze checks).
+//
+// Actions judged from Toy Sync's sensor (edge, no_orgasm, orgasm; toyCheck.ts)
+// get feedToy's events, and edge also the webcam frames (hands off after it).
 
 import { createActionCheck } from "./actionCheck.ts";
 import { createGazeTargetCheck } from "./gazeCheck.ts";
 import { isSustained } from "./hold.ts";
 import { targetRegion } from "./regions.ts";
 import { createSpeechCheck } from "./speechCheck.ts";
+import { createToyCheck, type ToyCheck } from "./toyCheck.ts";
 import type { ActionCheck, ActionCheckOptions } from "./actionCheck.ts";
 import type { GazeCheckOptions, GazeMoment, GazeTargetCheck } from "./gazeCheck.ts";
 import type { RegionOptions } from "./regions.ts";
 import type { RepeatCheck } from "./speechCheck.ts";
 import type { GazeAttentionSample } from "../gaze/types.ts";
+import { isToyAction } from "./types.ts";
 import type {
   CheckResult,
   PersonFrame,
@@ -52,6 +57,7 @@ import type {
   PromptSpec,
   Region,
   SpeechResult,
+  ToyEvent,
   VideoBox,
   ViewerFrame,
 } from "./types.ts";
@@ -88,6 +94,8 @@ export interface PromptRunner {
   feedSpeech(result: SpeechResult): void;
   /** webcam frames: action checks and eyes_closed gaze checks */
   feedViewer(frame: ViewerFrame): void;
+  /** Toy Sync's sensor: edge, no_orgasm and orgasm checks */
+  feedToy(event: ToyEvent): void;
   /** the analysed video frame; box = where the video is on the page */
   feedPerson(frame: PersonFrame, box?: VideoBox): void;
   setVideoBox(box: VideoBox): void;
@@ -104,7 +112,8 @@ export interface PromptRunner {
 type Check =
   | { kind: "gaze"; c: GazeTargetCheck }
   | { kind: "repeat"; c: RepeatCheck }
-  | { kind: "action"; c: ActionCheck };
+  | { kind: "action"; c: ActionCheck }
+  | { kind: "toy"; c: ToyCheck };
 
 interface Entry {
   spec: PromptSpec;
@@ -146,6 +155,10 @@ export function createPromptRunner(specs: PromptSpec[], opts?: PromptRunnerOptio
         return { kind: "repeat", c };
       }
       case "action":
+        if (isToyAction(spec.action)) {
+          const o = opts?.action;
+          return { kind: "toy", c: createToyCheck(spec, spec.action, { ...(o?.stroke ? { stroke: o.stroke } : {}), ...(o?.xrStroke ? { xrStroke: o.xrStroke } : {}) }) };
+        }
         return { kind: "action", c: createActionCheck(spec, opts?.action) };
       default:
         return undefined;
@@ -280,12 +293,16 @@ export function createPromptRunner(specs: PromptSpec[], opts?: PromptRunnerOptio
       const lead = leadGaze();
       for (const e of entries) {
         if (e.phase !== "active") continue;
-        if (e.check?.kind === "action") e.check.c.push(frame);
+        if (e.check?.kind === "action" || e.check?.kind === "toy") e.check.c.push(frame);
         else if (e.check?.kind === "gaze" && e.spec.target === "eyes_closed") {
           if (e === lead) e.check.c.pushViewer(frame);
           else e.check.c.idle(frame.t);
         }
       }
+    },
+
+    feedToy(event) {
+      for (const e of entries) if (e.phase === "active" && e.check?.kind === "toy") e.check.c.pushToy(event);
     },
 
     feedPerson(frame, b) {

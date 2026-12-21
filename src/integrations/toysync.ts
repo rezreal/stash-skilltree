@@ -9,11 +9,30 @@
 //   "toysync:nudge"  { source: "skilltree", reason: "track" | "gaze" }
 //       one short sharp cue (e-stim only, at the viewer's calibrated nudge
 //       level). Toy Sync rate-limits nudges itself, whatever we send.
+//   "toysync:edging" { source: "skilltree", allow: true | false | null }
+//       release allowed (orgasm prompts) or denied (edge, no_orgasm
+//       prompts) while such a window runs; null withdraws it. It only
+//       matters in Toy Sync's edging scenes.
+//
+// And listens (createToySyncWatch) for its pressure sensor, as ToyEvents
+// for the sensor prompts (prompts/toyCheck.ts):
+//   "toysync:sensor"  { kind, pressure, at }    every reading -> sensor
+//   "toysync:status"  { edging: { density, threshold } } -> density
+//   "toysync:edge"    { at }                    an edge Toy Sync held -> edge
+//   "toysync:orgasm"  { at, allowed }           -> orgasm
+// window.stashToySync.status() gives the state before the first event.
 //
 // Pure helpers plus the dispatches, tested under node --test.
 
+import type { ToyEvent } from "../prompts/types.ts";
+
 export const GAIN_EVENT = "toysync:gain";
 export const NUDGE_EVENT = "toysync:nudge";
+export const EDGING_EVENT = "toysync:edging";
+export const SENSOR_EVENT = "toysync:sensor";
+export const STATUS_EVENT = "toysync:status";
+export const EDGE_EVENT = "toysync:edge";
+export const ORGASM_EVENT = "toysync:orgasm";
 export const SOURCE = "skilltree";
 
 export type NudgeReason = "track" | "gaze";
@@ -115,4 +134,118 @@ export function gazeNotFollowed(input: GazeNudgeInput): boolean {
   if (input.reading.background) return false;
   if (input.prompt) return input.prompt.state === "off";
   return input.reading.source === "gaze" && !input.reading.trackerDown && !input.reading.attending;
+}
+
+/** allows (true) or denies (false) release in Toy Sync's edging; null withdraws ours */
+export function sendRelease(allow: boolean | null, target: EventTargetLike | undefined = globalThis as unknown as EventTargetLike): void {
+  dispatch(EDGING_EVENT, { source: SOURCE, allow }, target);
+}
+
+// --- listening to the sensor ---------------------------------------------------------
+
+/** a sensor reading older than this: the sensor counts as gone (the Civet reads every 100 ms) */
+export const SENSOR_STALE_MS = 1500;
+
+type Rec = Record<string, unknown>;
+const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null;
+const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+
+/** A Toy Sync window event as a ToyEvent; undefined when it carries nothing for us. `now` stands in for a missing `at`. */
+export function toyEventFrom(type: string, detail: unknown, now: number): ToyEvent | undefined {
+  if (!isRec(detail)) return undefined;
+  const t = num(detail.at) ?? now;
+  switch (type) {
+    case SENSOR_EVENT:
+      return num(detail.pressure) !== undefined ? { type: "sensor", t } : undefined;
+    case STATUS_EVENT: {
+      const e = detail.edging;
+      if (!isRec(e)) return undefined;
+      const density = num(e.density);
+      const threshold = num(e.threshold);
+      return density !== undefined && threshold !== undefined && threshold > 0 ? { type: "density", t: now, density, threshold } : undefined;
+    }
+    case EDGE_EVENT:
+      return { type: "edge", t };
+    case ORGASM_EVENT:
+      return { type: "orgasm", t, allowed: detail.allowed === true };
+    default:
+      return undefined;
+  }
+}
+
+/** A Toy Sync status has a connected input device with a reading (toysync:status, stashToySync.status()). */
+export function statusHasSensor(status: unknown): boolean {
+  if (!isRec(status) || !Array.isArray(status.devices)) return false;
+  return status.devices.some((d) => {
+    if (!isRec(d) || !isRec(d.status)) return false;
+    const st = d.status;
+    return st.connection === "connected" && isRec(st.sensor) && num(st.sensor.pressure) !== undefined;
+  });
+}
+
+export interface EventSourceLike {
+  addEventListener(type: string, cb: (e: Event) => void): void;
+  removeEventListener(type: string, cb: (e: Event) => void): void;
+}
+
+export interface ToySyncWatch {
+  /** every sensor event, as it arrives; returns the unsubscribe */
+  subscribe(cb: (e: ToyEvent) => void): () => void;
+  /** a reading arrived within SENSOR_STALE_MS of `now` (or Toy Sync's status says one is there) */
+  live(now: number): boolean;
+  dispose(): void;
+}
+
+/**
+ * Listens for Toy Sync's sensor on `target` (default window). `api` is
+ * window.stashToySync when present: its status() tells whether a sensor
+ * reads before the first event arrives.
+ */
+export function createToySyncWatch(opts?: {
+  target?: EventSourceLike;
+  api?: { status?: () => unknown };
+  now?: () => number;
+}): ToySyncWatch {
+  const g = globalThis as unknown as { stashToySync?: { status?: () => unknown }; performance?: { now(): number } };
+  const target = opts?.target ?? (globalThis as unknown as EventSourceLike);
+  const now = opts?.now ?? (() => g.performance?.now() ?? Date.now());
+  const api = opts?.api ?? g.stashToySync;
+  const subs = new Set<(e: ToyEvent) => void>();
+  let lastReading: number | undefined;
+  let statusSays = false;
+  try {
+    statusSays = statusHasSensor(api?.status?.());
+  } catch {
+    statusSays = false;
+  }
+  const types = [SENSOR_EVENT, STATUS_EVENT, EDGE_EVENT, ORGASM_EVENT];
+  const on = (ev: Event): void => {
+    const detail = (ev as CustomEvent).detail;
+    if (ev.type === STATUS_EVENT) statusSays = statusHasSensor(detail);
+    const e = toyEventFrom(ev.type, detail, now());
+    if (!e) return;
+    if (e.type === "sensor") lastReading = Math.max(lastReading ?? -Infinity, now());
+    for (const cb of subs) {
+      try {
+        cb(e);
+      } catch (err) {
+        console.error("[skilltree] Toy Sync event handler failed", err);
+      }
+    }
+  };
+  if (typeof target?.addEventListener === "function") for (const t of types) target.addEventListener(t, on);
+  return {
+    subscribe(cb) {
+      subs.add(cb);
+      return () => subs.delete(cb);
+    },
+    live(t) {
+      if (lastReading !== undefined) return t - lastReading <= SENSOR_STALE_MS;
+      return statusSays;
+    },
+    dispose() {
+      subs.clear();
+      if (typeof target?.removeEventListener === "function") for (const t of types) target.removeEventListener(t, on);
+    },
+  };
 }
