@@ -86,6 +86,7 @@ import { loadSceneById } from "../stash/testSearch.ts";
 import type { StashClient } from "../stash/client.ts";
 import {
   attentionTexts,
+  calloutText,
   clipNeedsMic,
   needsCameraGate,
   presenceWanted,
@@ -544,7 +545,7 @@ function SessionOverlay(props: {
 
   const showInattention = session.phase === "paused" && session.pausedBy === "inattention" && !openSpend;
   const graceWarning = session.phase === "grace" && !openSpend;
-  // during a gaze prompt the callout points at the target region (hidden for eyes_closed / off_screen)
+  // during a gaze prompt the callout points at the target region (off_screen: no arrow; hidden for eyes_closed)
   const aim = prompt ? calloutAim(prompt.spec.target, checks.regionFor(prompt.spec)) : "video";
   const callout = useGazeCallout(
     (showInattention || graceWarning) && aim !== "hide",
@@ -732,17 +733,9 @@ function SessionOverlay(props: {
       {!finished && promptBanner && <div className="stp-sp-prompt">{promptBanner}</div>}
       {!finished && showCamera && cameraOn && <CameraPip viewer={viewer} onHide={() => setShowCamera(false)} />}
 
-      {showInattention && <InattentionOverlay text={pauseText} abortInSec={abortIn} compact={!!callout} />}
+      {showInattention && <InattentionOverlay text={pauseText} abortInSec={abortIn} compact={!!callout} countdown={!callout?.away} />}
       {callout && (
-        <GazeCallout
-          state={callout}
-          title={showInattention ? pauseText.title : texts.grace}
-          detail={
-            showInattention
-              ? `${texts.back} · aborts in ${formatCountdown(abortIn)}`
-              : "The clip pauses if you stay away."
-          }
-        />
+        <GazeCallout state={callout} {...calloutText(texts, showInattention ? formatCountdown(abortIn) : undefined)} />
       )}
 
       {openMail && !finished && (

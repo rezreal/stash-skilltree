@@ -127,6 +127,8 @@ export interface AttentionTexts {
   back: string;
   /** presence (not gaze) is why attention fails */
   byPresence: boolean;
+  /** attention fails because an off_screen prompt isn't followed: the viewer should look away, not back */
+  lookAway: boolean;
 }
 
 const capitalize = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
@@ -148,16 +150,33 @@ export function attentionTexts(
   const p = presencePauseText(presence, required);
   if (p) {
     const grace = presence ? capitalize(presenceReasonText(presence.reason)) : "Camera off";
-    return { pause: p, grace, back: BACK, byPresence: true };
+    return { pause: p, grace, back: BACK, byPresence: true, lookAway: false };
   }
   if (reading.background && prompt?.spec.target !== "eyes_closed") {
-    return { pause: pauseReasonText(reading), grace: graceText(reading), back: "Bring the window to the front", byPresence: false };
+    return { pause: pauseReasonText(reading), grace: graceText(reading), back: "Bring the window to the front", byPresence: false, lookAway: false };
   }
   if (prompt) {
     const t = promptAttentionText(prompt.spec);
-    return { pause: t.pause, grace: t.grace, back: t.back, byPresence: false };
+    return { pause: t.pause, grace: t.grace, back: t.back, byPresence: false, lookAway: prompt.spec.target === "off_screen" };
   }
-  return { pause: pauseReasonText(reading), grace: graceText(reading), back: BACK, byPresence: false };
+  return { pause: pauseReasonText(reading), grace: graceText(reading), back: BACK, byPresence: false, lookAway: false };
+}
+
+/**
+ * The gaze callout's two lines, while paused (abortIn: the formatted
+ * countdown) or in grace (abortIn undefined). "Look away" uses the short
+ * instruction as its title: the pause title doesn't fit the box, and without
+ * an arrow the words are the only cue.
+ */
+export function calloutText(texts: AttentionTexts, abortIn?: string): { title: string; detail: string } {
+  if (abortIn === undefined) {
+    return {
+      title: texts.grace,
+      detail: texts.lookAway ? "The clip pauses if you keep looking." : "The clip pauses if you stay away.",
+    };
+  }
+  if (texts.lookAway) return { title: texts.back, detail: `Paused · aborts in ${abortIn}` };
+  return { title: texts.pause.title, detail: `${texts.back} · aborts in ${abortIn}` };
 }
 
 /** What the score feed needs of useTrackSession's TrackHandle. */

@@ -1,7 +1,8 @@
 // Where the "look back at the video" callout goes: at the viewer's gaze when
 // it is known and inside the viewport, with an arrow pointing towards the
 // video's centre - or, during a gaze prompt, towards the prompt's target
-// region (calloutAim). Pure geometry, tested under node --test.
+// region. An off_screen prompt has nothing to point at: its callout has no
+// arrow and shows while the gaze is on the video (calloutAim). Pure geometry, tested under node --test.
 
 import type { GazeTarget, Region } from "../prompts/types.ts";
 
@@ -49,12 +50,16 @@ export function calloutMode(input: {
   target: Rect | null;
   /** the player (or an ancestor of it) is the fullscreen element */
   fullscreen: boolean;
+  /** "look away" (off_screen): target is what to look away from, so the callout shows only while the gaze is on it */
+  away?: boolean;
 }): CalloutMode | undefined {
   const { point, target } = input;
   if (!input.valid || !finite(point) || !target) return undefined;
   const view: Rect = { left: 0, top: 0, right: input.viewport.width, bottom: input.viewport.height };
   if (!insideRect(point, view)) return undefined;
+  if (input.away && !insideRect(point, target)) return undefined;
   if (input.fullscreen) return "overlay";
+  if (input.away) return "fixed";
   // looking at the target already: the centred message is right there
   if (insideRect(point, target)) return undefined;
   return "fixed";
@@ -138,18 +143,25 @@ export function regionBounds(region: Region): Rect | undefined {
   }
 }
 
+/** off_screen: no arrow, the viewer should look away from this rect (viewport coordinates) */
+export interface AwayAim {
+  awayFrom: Rect;
+}
+
 /**
  * What the callout points at while a gaze prompt leads (target = its gaze
  * target, region = where that target is now):
  * - "video": no gaze prompt, or its target can't be located right now
  * - "hide": eyes_closed (nothing to look at; the centred overlay says
- *   "close your eyes") and off_screen (TODO: a callout without an arrow
- *   for "look away"; the centred overlay says it for now)
+ *   "close your eyes"), or off_screen before the video's place is known
+ * - awayFrom: off_screen, a callout without an arrow while the gaze is on
+ *   this rect (the video with the check's margin)
  * - a rect: the target region's bounding box
  */
-export function calloutAim(target: GazeTarget | undefined, region: Region | undefined): "video" | "hide" | Rect {
+export function calloutAim(target: GazeTarget | undefined, region: Region | undefined): "video" | "hide" | Rect | AwayAim {
   if (target === undefined) return "video";
-  if (target === "eyes_closed" || target === "off_screen") return "hide";
+  if (target === "eyes_closed") return "hide";
+  if (target === "off_screen") return region?.kind === "outside" ? { awayFrom: region.of } : "hide";
   if (region === undefined) return "video";
   return regionBounds(region) ?? "hide";
 }

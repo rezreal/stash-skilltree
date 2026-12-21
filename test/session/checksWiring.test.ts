@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   attentionTexts,
+  calloutText,
   clipNeedsMic,
   needsCameraGate,
   presenceWanted,
@@ -11,6 +12,7 @@ import {
   webcamRequiredHere,
   type ScoredTrack,
 } from "../../src/session/checksWiring.ts";
+import { calloutAim, calloutMode } from "../../src/session/gazeCallout.ts";
 import type { AttentionReading } from "../../src/player/gazeView.ts";
 import { promptAttentionFrom } from "../../src/checks/attention.ts";
 import type { GazeMoment } from "../../src/prompts/gazeCheck.ts";
@@ -172,6 +174,18 @@ describe("attentionTexts during a gaze prompt", () => {
     assert.equal(off.pause.title, "Look away from the screen to continue");
   });
 
+  it("callout text: look back, or look away for off_screen", () => {
+    const eyes = attentionTexts(away, present, true, promptAt(EYES_SPEC, "off"));
+    assert.deepEqual(calloutText(eyes), { title: "Look at their eyes", detail: "The clip pauses if you stay away." });
+    assert.deepEqual(calloutText(eyes, "0:30"), { title: "Look at their eyes to continue", detail: "Look at their eyes · aborts in 0:30" });
+    const offPrompt = promptAt({ ...EYES_SPEC, target: "off_screen" }, "off");
+    const look = attentionTexts(watching, present, true, offPrompt);
+    assert.deepEqual(calloutText(look), { title: "Look away from the screen", detail: "The clip pauses if you keep looking." });
+    assert.deepEqual(calloutText(look, "0:30"), { title: "Look away from the screen", detail: "Paused · aborts in 0:30" });
+    // another reason than the prompt keeps its own words
+    assert.equal(calloutText(attentionTexts(watching, absent, true, offPrompt), "0:30").title, "Paused: not in front of the camera");
+  });
+
   it("presence still wins as the reason", () => {
     assert.equal(attentionTexts(away, absent, true, promptAt(EC_SPEC, "off")).pause.title, "Paused: not in front of the camera");
   });
@@ -243,6 +257,60 @@ describe("eyes_closed prompt drives the session (runner + wiring + session step)
     // the window starts at 10 s: from vt 0 the 'away' reading pauses before the prompt starts
     const { log } = simulate(() => "closed", 4000, 0);
     assert.ok(log.some((l) => l.phase === "paused"));
+  });
+});
+
+describe("off_screen prompt: when the look-away callout shows (runner + wiring + session step)", () => {
+  const SPEC: PromptSpec = { ...EYES_SPEC, target: "off_screen", start: 10, end: 60 };
+  const BOX = { left: 100, top: 100, width: 640, height: 360, videoWidth: 1280, videoHeight: 720 };
+  const viewport = { width: 1000, height: 800 };
+  const ON_VIDEO = { x: 400, y: 300 };
+  const BESIDE = { x: 900, y: 700 };
+
+  function simulate(gazeAt: (nowMs: number) => { x: number; y: number }, untilMs: number) {
+    const runner = createPromptRunner([SPEC]);
+    runner.setVideoBox(BOX);
+    let session: SessionState = createSession({ scene: scene("s", [], { durationSec: 1800 }), policy: DEFAULT_POLICY, nowMs: 0 });
+    session = step(session, { type: "play" });
+    let vt = 20;
+    const log: { nowMs: number; phase: SessionState["phase"]; shown: boolean }[] = [];
+    for (let now = 0; now <= untilMs; now += 50) {
+      const point = gazeAt(now);
+      if (now % 100 === 0) runner.update({ videoTime: vt, nowMs: now });
+      runner.feedGaze({ t: now, point, valid: true, present: true });
+      const prompt = promptAttentionFrom(runner.currentGaze(now));
+      if (now % 250 === 0) {
+        const attending = sessionAttending(away, present, { required: true, prompt });
+        session = step(session, { type: "tick", nowMs: now, videoTime: vt, attending, playing: session.phase !== "paused" });
+      }
+      // as StashSession does it: enabled in grace and while paused, aimed by the leading prompt
+      const aim = calloutAim(prompt?.spec.target, runner.regionFor(SPEC));
+      const enabled = session.phase === "grace" || session.phase === "paused";
+      const shown =
+        enabled &&
+        typeof aim === "object" &&
+        "awayFrom" in aim &&
+        calloutMode({ point, valid: true, viewport, target: aim.awayFrom, fullscreen: false, away: true }) !== undefined;
+      log.push({ nowMs: now, phase: session.phase, shown });
+      if (session.phase !== "paused" && session.phase !== "aborted") vt += 0.05;
+    }
+    return log;
+  }
+
+  it("shows once from the start of grace through the pause, and goes when the viewer looks away", () => {
+    const log = simulate((t) => (t >= 3000 && t < 8000 ? ON_VIDEO : BESIDE), 12_000);
+    const shown = log.filter((l) => l.shown);
+    assert.equal(shown[0]!.nowMs, log.find((l) => l.phase === "grace")!.nowMs);
+    assert.ok(shown.some((l) => l.phase === "paused"));
+    assert.equal(shown[shown.length - 1]!.nowMs, 7950);
+    // one unbroken stretch
+    assert.equal(shown.length, (7950 - shown[0]!.nowMs) / 50 + 1);
+    assert.equal(log[log.length - 1]!.phase, "playing");
+  });
+
+  it("never shows while the viewer keeps looking beside the video", () => {
+    const log = simulate(() => BESIDE, 10_000);
+    assert.ok(log.every((l) => l.phase === "playing" && !l.shown));
   });
 });
 

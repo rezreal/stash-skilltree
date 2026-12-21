@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { calloutAim, calloutMode, edgePoint, insideRect, placeCallout, regionBounds, relativeTo } from "../../src/session/gazeCallout.ts";
+import { pointInRegion, targetRegion } from "../../src/prompts/regions.ts";
 
 const viewport = { width: 1000, height: 800 };
 const player = { left: 100, top: 100, right: 740, bottom: 460 };
@@ -22,6 +23,22 @@ describe("calloutMode", () => {
   it("overlay in fullscreen", () => {
     const full = { left: 0, top: 0, right: 1000, bottom: 800 };
     assert.equal(calloutMode({ point: { x: 20, y: 20 }, valid: true, viewport, target: full, fullscreen: true }), "overlay");
+  });
+});
+
+describe("calloutMode (look away)", () => {
+  const base = { valid: true, viewport, target: player, away: true };
+  it("shows while the gaze is on the video, windowed and fullscreen", () => {
+    assert.equal(calloutMode({ ...base, point: { x: 300, y: 300 }, fullscreen: false }), "fixed");
+    assert.equal(calloutMode({ ...base, point: { x: 300, y: 300 }, fullscreen: true }), "overlay");
+  });
+  it("never shows once the gaze is off the video, beside it or off the page", () => {
+    for (const fullscreen of [false, true]) {
+      assert.equal(calloutMode({ ...base, point: { x: 900, y: 700 }, fullscreen }), undefined);
+      assert.equal(calloutMode({ ...base, point: { x: -5, y: 300 }, fullscreen }), undefined);
+      assert.equal(calloutMode({ ...base, point: undefined, fullscreen }), undefined);
+      assert.equal(calloutMode({ ...base, point: { x: 300, y: 300 }, valid: false, fullscreen }), undefined);
+    }
   });
 });
 
@@ -87,9 +104,27 @@ describe("calloutAim (gaze prompts)", () => {
     assert.equal(calloutAim("eyes", undefined), "video");
   });
 
-  it("hides during eyes_closed and off_screen prompts", () => {
+  it("hides during eyes_closed prompts", () => {
     assert.equal(calloutAim("eyes_closed", undefined), "hide");
-    assert.equal(calloutAim("off_screen", { kind: "outside", of: { left: 0, top: 0, right: 10, bottom: 10 } }), "hide");
+  });
+
+  it("off_screen: away from the video, hidden while its place is unknown", () => {
+    const of = { left: 0, top: 0, right: 10, bottom: 10 };
+    assert.deepEqual(calloutAim("off_screen", { kind: "outside", of }), { awayFrom: of });
+    assert.equal(calloutAim("off_screen", undefined), "hide");
+  });
+
+  it("the off_screen callout shows exactly where the prompt check says off", () => {
+    const box = { left: 100, top: 100, width: 640, height: 360, videoWidth: 1280, videoHeight: 720 };
+    const region = targetRegion("off_screen", { videoTime: 0, poses: [], faces: [], hands: [] }, box)!;
+    const aim = calloutAim("off_screen", region);
+    assert.ok(typeof aim === "object" && "awayFrom" in aim);
+    for (let x = 0; x <= 1000; x += 7) {
+      for (let y = 0; y <= 800; y += 7) {
+        const shown = calloutMode({ point: { x, y }, valid: true, viewport, target: aim.awayFrom, fullscreen: false, away: true });
+        assert.equal(shown !== undefined, !pointInRegion({ x, y }, region), `${x},${y}`);
+      }
+    }
   });
 
   it("points at the target region's bounding box", () => {

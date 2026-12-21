@@ -65,9 +65,11 @@ function PauseIcon() {
 /**
  * Paused for inattention. `compact`: the gaze callout carries the message
  * where the viewer is looking, so the video only shows that it is paused.
+ * `countdown: false`: the callout is over the video itself ("look away") and
+ * already counts down.
  * Lets clicks through, so stash's controls stay usable.
  */
-export function InattentionOverlay(props: { text: PauseText; abortInSec: number; compact?: boolean }) {
+export function InattentionOverlay(props: { text: PauseText; abortInSec: number; compact?: boolean; countdown?: boolean }) {
   return (
     <div className={`stp-overlay stp-sp-passive${props.compact ? " is-compact" : ""}`} role="alertdialog" aria-label="Paused">
       <PauseIcon />
@@ -77,7 +79,9 @@ export function InattentionOverlay(props: { text: PauseText; abortInSec: number;
           <div className="stp-soft">{props.text.hint}</div>
         </>
       )}
-      <div className="stp-small stp-mono stp-orange">aborts in {formatCountdown(props.abortInSec)} · this attempt won’t count</div>
+      {props.countdown !== false && (
+        <div className="stp-small stp-mono stp-orange">aborts in {formatCountdown(props.abortInSec)} · this attempt won’t count</div>
+      )}
     </div>
   );
 }

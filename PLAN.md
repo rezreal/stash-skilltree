@@ -164,7 +164,10 @@ Watch policy = rules composed per scene from its tags:
   closed — tracker present without gaze or webcam blink scores; an explicit
   "open" wins), so the usual grace → pause → resume → abort applies to the
   prompt ("Your eyes are open – close them to continue"; resumes as soon as
-  the eyes close). No evidence (target not located, nothing tracked) counts
+  the eyes close). The callout at the gaze point points at the target
+  region; for off_screen it has no arrow, says "Look away from the screen"
+  and shows only while the gaze is on the video, and the centred pause
+  overlay then drops its text and countdown. No evidence (target not located, nothing tracked) counts
   as attending; presence still ANDs in. Overlapping gaze prompts: the one
   that started last leads; earlier ones count the overlap as no evidence.
   Scoring: windows ≤ 10 s (`LONG_WINDOW_SEC`) need a continuous hold of

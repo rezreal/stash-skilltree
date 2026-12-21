@@ -1,7 +1,8 @@
 // "Look back at the video" where the viewer is looking: while the session
 // warns (grace) or has paused for inattention, a small callout follows the
 // smoothed gaze point with an arrow towards the video's centre (or, during
-// a gaze prompt, towards the target region: `aim`). Only while
+// a gaze prompt, towards the target region: `aim`; an off_screen prompt's
+// "look away" has no arrow and shows while the gaze is on the video). Only while
 // an eye tracker is connected and the point is valid and inside the
 // viewport; otherwise the caller shows its centred message on the video.
 //
@@ -14,7 +15,7 @@ import type { ViewportPoint } from "../gaze/types.ts";
 import { smoothPoint } from "../gaze/index.ts";
 import { useGaze, useGazePoint } from "../player/useGaze.ts";
 import { stashPlayerApi } from "../stashplayer/api.ts";
-import { calloutMode, placeCallout, type CalloutMode, type Rect, type Size } from "./gazeCallout.ts";
+import { calloutMode, placeCallout, type AwayAim, type CalloutMode, type Rect, type Size } from "./gazeCallout.ts";
 
 export interface GazeCalloutState {
   mode: CalloutMode;
@@ -24,6 +25,8 @@ export interface GazeCalloutState {
   target: Rect;
   /** what the arrow points at (the player, or a gaze prompt's target region), viewport coordinates */
   aim: Rect;
+  /** "look away": aim is what to look away from, no arrow */
+  away: boolean;
 }
 
 /** the callout box; CSS (.stp-gaze-callout) uses the same size */
@@ -47,12 +50,13 @@ function isFullscreenFor(el: Element): boolean {
  * Where the callout goes right now, or undefined for the centred fallback.
  * Re-evaluated on every gaze frame and on every render of the caller.
  * aim: what to point at instead of the player (viewport coordinates); the
- * callout also hides while the gaze is on it.
+ * callout also hides while the gaze is on it. awayFrom: what to look away
+ * from; the callout then hides while the gaze is off it.
  */
 export function useGazeCallout(
   enabled: boolean,
   getTarget: () => HTMLElement | null,
-  aim?: Rect,
+  aim?: Rect | AwayAim,
 ): GazeCalloutState | undefined {
   const gaze = useGaze();
   const connected = gaze.status?.connection === "connected";
@@ -73,16 +77,18 @@ export function useGazeCallout(
     const p = smoothPoint(prev?.p, sample.point, prev ? sample.t - prev.t : 0);
     smoothed.current = { p, t: sample.t };
     const target = toRect(el.getBoundingClientRect());
-    const aimAt = aim ?? target;
+    const away = aim !== undefined && "awayFrom" in aim;
+    const aimAt = away ? aim.awayFrom : (aim ?? target);
     const mode = calloutMode({
       point: p,
       valid: true,
       viewport: { width: window.innerWidth, height: window.innerHeight },
       target: aimAt,
       fullscreen: isFullscreenFor(el),
+      away,
     });
     if (mode) {
-      const state = { mode, point: p, target, aim: aimAt };
+      const state = { mode, point: p, target, aim: aimAt, away };
       lastGood.current = { state, at: now };
       return state;
     }
@@ -114,16 +120,18 @@ export function GazeCallout(props: { state: GazeCalloutState; title: string; det
     >
       <span className="stp-gaze-callout-title">{props.title}</span>
       {props.detail && <span className="stp-gaze-callout-detail">{props.detail}</span>}
-      <svg
-        className="stp-gaze-callout-arrow"
-        width="30"
-        height="30"
-        viewBox="0 0 30 30"
-        style={{ left: `${place.arrowX}px`, top: `${place.arrowY}px`, transform: `rotate(${place.angleDeg}deg)` }}
-        aria-hidden="true"
-      >
-        <path d="M4 15h18M15 7l8 8-8 8" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
+      {!state.away && (
+        <svg
+          className="stp-gaze-callout-arrow"
+          width="30"
+          height="30"
+          viewBox="0 0 30 30"
+          style={{ left: `${place.arrowX}px`, top: `${place.arrowY}px`, transform: `rotate(${place.angleDeg}deg)` }}
+          aria-hidden="true"
+        >
+          <path d="M4 15h18M15 7l8 8-8 8" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      )}
     </div>
   );
   if (overlay) return box;
