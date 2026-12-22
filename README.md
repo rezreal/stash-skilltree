@@ -50,7 +50,8 @@ connect when the tracker has lost its setup; a setup it still has is never
 overwritten. If the tracker doesn't take the values, the page says so and lists
 what was written and what the tracker holds.
 
-Then calibrate. The dots start once the window fills the display, and a window
+Then calibrate. The line above **Start** shows live how steadily the tracker
+sees each eye and how far away you are; get both to **ready** first. The dots start once the window fills the display, and a window
 that changes while they run stops the calibration. When too few points work,
 the page lists the reason for each: no eyes detected, eyes seen only briefly,
 or a gaze too scattered. When the tracker refuses its own calibration, the page

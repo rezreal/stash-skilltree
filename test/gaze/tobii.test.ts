@@ -199,7 +199,7 @@ describe("createTobiiSource", () => {
     await src.connect();
     clock.t = 100;
     fake.emit(gaze(0.5, 0.25));
-    assert.deepEqual(samples.at(-1), { t: 100, x: 1280, y: 360, valid: true });
+    assert.deepEqual(samples.at(-1), { t: 100, x: 1280, y: 360, valid: true, eyes: { left: true, right: true } });
     assert.equal(statuses.at(-1)!.present, true);
     assert.equal(statuses.at(-1)!.tracking, true);
     fake.emit(gaze(0.1, 0.1, 4, 0)); // one eye is enough

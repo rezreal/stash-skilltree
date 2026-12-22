@@ -198,7 +198,7 @@ function rejectionAdvice(seen: number, samples: number): string {
   if (samples === 0) return "It sent no gaze data meanwhile. Unplug it, connect it again and retry.";
   const share = Math.round((seen / samples) * 100);
   return share < 50
-    ? `It saw your eyes only ${share} % of the time: sit 50 to 80 cm in front of it, check that nothing covers it, and try again.`
+    ? `It saw your eyes only ${share} % of the time. Move until it sees both eyes steadily (shown live below), then try again.`
     : `It saw your eyes ${share} % of the time, so they aren't the reason: the tracker refuses this step. You can calibrate without it.`;
 }
 

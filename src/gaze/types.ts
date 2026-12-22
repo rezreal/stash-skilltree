@@ -18,6 +18,8 @@ export interface GazeSample {
   y: number;
   /** false when the tracker has no gaze (eyes closed, looking away, lost) */
   valid: boolean;
+  /** tobii: which eyes the tracker found, and their distance from it when it says */
+  eyes?: { left: boolean; right: boolean; distanceMm?: number };
 }
 
 export type GazeConnection = "disconnected" | "connecting" | "connected" | "error";

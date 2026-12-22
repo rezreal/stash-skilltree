@@ -4,7 +4,7 @@
 // and goes back to the previous calibration otherwise); then the page records the mapped gaze per point, fits the
 // affine correction on top, shows the error and offers a check on random
 // points before saving. Works with the mouse source too (point at the dots).
-import type { Calibration, DeviceCalibration, ViewportPoint } from "../gaze/types.ts";
+import type { Calibration, DeviceCalibration, GazeSample, ViewportPoint } from "../gaze/types.ts";
 import { IDENTITY_CALIBRATION } from "../gaze/types.ts";
 import { applyCalibration, calibrationPoints, maxSpreadFor, readWindowGeometry, sameDisplay, windowDisplay } from "../gaze/index.ts";
 import { router } from "./api.ts";
@@ -29,6 +29,7 @@ import {
 import { PLAY_ROUTE, errorText as messageOf } from "./common.tsx";
 import { displayDetails, displayWarning } from "./displayDetails.ts";
 import { dateLabel } from "./format.ts";
+import { EYE_CHECK_MS, eyeCheck, type EyeCheckView } from "./eyeCheck.ts";
 import { deviceTarget, distancePx, monitorSize } from "./gazeGeometry.ts";
 import { gazeChipView, sourceTitle } from "./gazeView.ts";
 import { GazeSourcePicker } from "./GazeSourcePicker.tsx";
@@ -422,6 +423,7 @@ export function CalibrationScreen() {
                   </p>
                 )}
                 {status?.kind === "tobii" && connected && <DisplayDetails />}
+                {status?.kind === "tobii" && connected && <EyeCheck />}
                 {connected && status?.displayUnset && (
                   <p className="stp-small stp-orange stp-lh">
                     Start is locked until the display's size has been written to the tracker (the "Write this to the tracker" button).
@@ -447,6 +449,7 @@ export function CalibrationScreen() {
                 </p>
                 <MissList misses={state.misses ?? []} />
                 {deviceNote && <p className="stp-small stp-muted stp-lh">{deviceNote}</p>}
+                {state.device && deviceCal && connected && <EyeCheck />}
                 {state.device && deviceCal && deviceCal.answers().length > 0 && (
                   <details className="stp-small stp-muted">
                     <summary>The tracker's answers (for a report)</summary>
@@ -513,6 +516,36 @@ function ErrorLine(props: { id: string; px: number | undefined; label: string })
 }
 
 /** the source and its state, with a connect button when it isn't connected */
+/** Live: how well the tracker sees each eye, to get into position before Start. */
+function EyeCheck() {
+  const source = useGaze().source;
+  const [view, setView] = React.useState<EyeCheckView | undefined>(undefined);
+  React.useEffect(() => {
+    if (!source) return;
+    let recent: GazeSample[] = [];
+    const off = source.onSample((s) => recent.push(s));
+    const id = window.setInterval(() => {
+      const from = performance.now() - EYE_CHECK_MS;
+      recent = recent.filter((s) => s.t >= from);
+      setView(eyeCheck(recent));
+    }, 250);
+    return () => {
+      off();
+      window.clearInterval(id);
+    };
+  }, [source]);
+  if (!view) return null;
+  return (
+    <div className="stp-col stp-gap-sm stp-small">
+      <div className="stp-row">
+        <span>{view.text}</span>
+        <span className={view.good ? "stp-tone-blue" : "stp-tone-orange"}>{view.good ? "ready" : "not steady"}</span>
+      </div>
+      {view.advice && <p className="stp-orange stp-lh">{view.advice}</p>}
+    </div>
+  );
+}
+
 function SourceLine() {
   const gaze = useGaze();
   const status = gaze.status;

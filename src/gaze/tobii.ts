@@ -288,7 +288,9 @@ export function createTobiiSource(opts: TobiiSourceOptions = {}): GazeSource {
     const x = hasNorm ? norm.x * screen.width : Number.NaN;
     const y = hasNorm ? norm.y * screen.height : Number.NaN;
     rate.add(t);
-    samples.emit({ t, x, y, valid });
+    const at = eyeL ? g.eye_origin_L_mm : eyeR ? g.eye_origin_R_mm : undefined;
+    const distanceMm = at ? Math.hypot(at.x, at.y, at.z) : Number.NaN;
+    samples.emit({ t, x, y, valid, eyes: { left: eyeL, right: eyeR, ...(distanceMm > 0 ? { distanceMm } : {}) } });
 
     // The tracker loses both eyes when they close, so "no eyes" alone would
     // read as the viewer leaving. Presence holds for a few seconds after the
