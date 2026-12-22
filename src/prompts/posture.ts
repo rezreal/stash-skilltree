@@ -35,8 +35,12 @@ export const POSTURE = {
   headHandsBelowEyesSw: 0.15,
   /** hands_on_head: wrists within this horizontal distance (sw) of the head centre */
   headHandsNearSw: 0.6,
-  /** hands_together: wrists within this distance (sw) of each other */
+  /** hands_together: wrists within this distance (sw) of each other ... */
   handsTogetherSw: 0.25,
+  /** ... or the palms within this: folded or interlocked hands keep the wrists apart */
+  palmsTogetherSw: 0.35,
+  /** hands_together: visibility a hand needs; one hand often half hides the other */
+  handsTogetherVisibility: 0.3,
   /** hands_together: may be this far (sw) above the shoulder line */
   handsTogetherAboveShouldersSw: 0.1,
   /** hips missing (desk webcam): hips assumed this far (sw) below the shoulders */
@@ -389,10 +393,10 @@ export function assessPosture(action: PoseAction, pose: NormPoint[] | undefined,
   const out = (hint: string): PostureVerdict => ({ state: "out", hint });
   if (pose === undefined || pose.length === 0) return unknown;
   const ax = aspect !== undefined && aspect > 0 && Number.isFinite(aspect) ? aspect : POSTURE.defaultAspect;
-  const at = (i: number): Q | undefined => {
+  const at = (i: number, minVisibility: number = POSTURE.minVisibility): Q | undefined => {
     const p = pose[i];
     if (p === undefined || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return undefined;
-    if (p.visibility !== undefined && p.visibility < POSTURE.minVisibility) return undefined;
+    if (p.visibility !== undefined && p.visibility < minVisibility) return undefined;
     return { x: p.x * ax, y: p.y };
   };
   const ls = at(POSE.leftShoulder);
@@ -437,11 +441,24 @@ export function assessPosture(action: PoseAction, pose: NormPoint[] | undefined,
     }
 
     case "hands_together": {
-      if (!lw || !rw || !ls || !rs || sw <= 0) return unknown;
+      const v = POSTURE.handsTogetherVisibility;
+      const l = at(POSE.leftWrist, v);
+      const r = at(POSE.rightWrist, v);
+      if (!l || !r || !ls || !rs || sw <= 0) return unknown;
+      // the middle of wrist and knuckles, or the wrist alone
+      const palm = (w: Q, index: number, pinky: number): Q => {
+        const i = at(index, v);
+        const p = at(pinky, v);
+        return i && p ? { x: (w.x + i.x + p.x) / 3, y: (w.y + i.y + p.y) / 3 } : w;
+      };
+      const lp = palm(l, POSE.leftIndex, POSE.leftPinky);
+      const rp = palm(r, POSE.rightIndex, POSE.rightPinky);
+      const fingers = lp !== l && rp !== r;
+      const together = dist(l, r) <= POSTURE.handsTogetherSw * sw || (fingers && dist(lp, rp) <= POSTURE.palmsTogetherSw * sw);
       const sy = mid(ls, rs).y;
       const hy = lh && rh ? mid(lh, rh).y : sy + POSTURE.assumedTorsoSw * sw;
-      const wm = mid(lw, rw);
-      if (dist(lw, rw) > POSTURE.handsTogetherSw * sw) return out(H.handsTogether);
+      const wm = mid(l, r);
+      if (!together) return out(H.handsTogether);
       return wm.y >= sy - POSTURE.handsTogetherAboveShouldersSw * sw && wm.y <= hy ? IN : out(H.handsChest);
     }
 

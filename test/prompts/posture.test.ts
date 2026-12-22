@@ -47,6 +47,25 @@ describe("classifyPosture", () => {
     assert.equal(classifyPosture("hands_together", pose({ ...STANDING, leftWrist: [0.49, 0.6], rightWrist: [0.51, 0.6] })), "out"); // below the hips
   });
 
+  // DESK's shoulders are 0.2 apart; 0.1 is half a shoulder width
+  const hands = (wrists: number, knuckles: number, vis = 0.9) =>
+    pose({
+      ...DESK,
+      leftWrist: [0.5 + wrists / 2, 0.65, vis],
+      rightWrist: [0.5 - wrists / 2, 0.65, vis],
+      leftIndex: [0.5 + knuckles / 2, 0.62, vis],
+      rightIndex: [0.5 - knuckles / 2, 0.62, vis],
+      leftPinky: [0.5 + knuckles / 2, 0.65, vis],
+      rightPinky: [0.5 - knuckles / 2, 0.65, vis],
+    });
+
+  it("hands_together: folded hands keep the wrists apart and half hide each other", () => {
+    assert.equal(classifyPosture("hands_together", hands(0.09, 0.03)), "in", "folded or interlocked");
+    assert.equal(classifyPosture("hands_together", hands(0.09, 0.03, 0.35)), "in", "half hidden");
+    assert.equal(classifyPosture("hands_together", hands(0.13, 0.08)), "out", "typing");
+    assert.equal(classifyPosture("hands_together", hands(0.03, 0.03, 0.1)), "unknown", "hidden");
+  });
+
   it("stand: straight knees and hips, upright torso", () => {
     assert.equal(classifyPosture("stand", pose(STANDING)), "in");
     const bent = { ...STANDING, leftKnee: [0.55, 0.62], rightKnee: [0.6, 0.62] } as const;
