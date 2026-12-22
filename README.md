@@ -55,8 +55,9 @@ If a clip doesn't recognise something you do, open **Test the webcam**
 and in a clip's sensors panel. Press **Turn on the camera** and try the actions:
 
 - **The picture** is mirrored and shows the points the camera found. Below it
-  you see whether your face, body and hands are found, and how many pictures
-  per second are analysed. A clip asks for 15 during a prompt.
+  you see whether your face, body, hands, legs and feet are found, and how many
+  pictures per second are analysed. A clip asks for 15 during a prompt. Most
+  yoga poses need your legs and feet: if they are "not found", move back.
 - **Each check** shows whether it is detected right now, and what is missing or
   the measured value with the limit it needs, for example "Hand to nose 1.8× ·
   needs 1.0× or less" (1× is as far away as still counts). Held actions show how

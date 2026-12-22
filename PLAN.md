@@ -416,7 +416,7 @@ time as for any play.
 `/skilltree/webcam-test` (`WebcamTestScreen.tsx`, linked from the test panel
 and the sensors panel) shows live what the webcam checks detect, outside a
 clip: the mirrored picture with the body and hand points, whether a face, body
-and hands are found, the analysis rate, and every webcam action with its
+(a shoulder), hands, legs (hip to knee) and feet (ankles) are found, the analysis rate, and every webcam action with its
 result, measured value and limit.
 
 - It runs the session's own checkers (`src/checks/webcamTest.ts`): the spec

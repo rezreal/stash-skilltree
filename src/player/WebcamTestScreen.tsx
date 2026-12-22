@@ -1,6 +1,6 @@
 // /skilltree/webcam-test: what the webcam checks detect right now, outside a
 // clip. The mirrored picture with the detected body and hand points, what the
-// camera sees at all (face, body, hands, analysis rate), and every check the
+// camera sees at all (face, body, hands, legs, feet, analysis rate), and every check the
 // webcam supports with its live result, measured values and count
 // (src/checks/webcamTest.ts, which runs the session's own checkers).
 //
@@ -424,13 +424,16 @@ function Basis(props: { basis: WebcamBasis; two: boolean }) {
       <span className={ok ? "stp-blue" : "stp-orange"}>{text}</span>
     </div>
   );
+  const pair = (label: string, n: number) => found(label, n > 0, n > 0 ? `${n} found` : "not found");
   const present = b.presence.present;
   return (
     <div className="stp-camtest-basis">
       {found("You", present, present ? "in view" : b.presence.reason === "no-frames" ? "no pictures yet" : "not in view")}
       {found("Face", b.face)}
       {found("Body", b.body)}
-      {found("Hands", b.hands > 0, b.hands > 0 ? `${b.hands} found` : "not found")}
+      {pair("Hands", b.hands)}
+      {pair("Legs", b.legs)}
+      {pair("Feet", b.feet)}
       <div className="stp-row">
         <span className="stp-muted">Analysis</span>
         <span className="stp-mono">{props.two ? b.rates.map(rateText).join(" + ") : rateText(b.rate)} / s</span>

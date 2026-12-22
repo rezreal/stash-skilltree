@@ -7,10 +7,10 @@
 // takes over - at once for movements (nod, blink), for held actions once the
 // viewer has let go for RELEASE_MS, so one long hold counts once.
 
-import { personPresent } from "../perception/viewerFrame.ts";
 import { cameraOf, type CameraId } from "../prompts/cameraPick.ts";
 import { createActionCheck, isMovementAction } from "../prompts/actionCheck.ts";
 import type { ActionCheck, ActionCheckOptions, ActionReading } from "../prompts/actionCheck.ts";
+import { POSTURE } from "../prompts/posture.ts";
 import { createPresenceMonitor } from "../prompts/presence.ts";
 import type { PresenceState } from "../prompts/presence.ts";
 import { promptSpecs } from "../prompts/specs.ts";
@@ -115,7 +115,7 @@ export const MEAN_MS = 600;
 /** the stroke speed is the median over this long (ms), to the nearest SPEED_STEP */
 export const SPEED_MS = 1500;
 export const SPEED_STEP = 5;
-/** face, body and hands count as found this long after they were last seen (ms) */
+/** face, body, hands, legs and feet count as found this long after they were last seen (ms) */
 export const FOUND_MS = 500;
 /** the analysis rate is measured over this long (ms) */
 export const RATE_MS = 2000;
@@ -153,9 +153,13 @@ export interface WebcamCheckRow {
 export interface WebcamBasis {
   presence: PresenceState;
   face: boolean;
+  /** a shoulder; the head alone is no body */
   body: boolean;
   /** hands found by the hand model, else wrists seen in the body pose */
   hands: number;
+  /** legs seen from hip to knee, and feet (ankles), as clearly as the poses need them */
+  legs: number;
+  feet: number;
   /** the hand model runs */
   handModel: boolean;
   /** a picture is too dark */
@@ -206,6 +210,13 @@ function rateOf(times: readonly number[], nowMs: number): number | undefined {
   return ((times.length - 1) * 1000) / (newest - first);
 }
 
+type Pair = "hands" | "legs" | "feet";
+
+const LEGS = [
+  [POSE.leftHip, POSE.leftKnee],
+  [POSE.rightHip, POSE.rightKnee],
+] as const;
+
 export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTester {
   const fresh = (action: ViewerAction): Entry => {
     const spec = webcamTestSpec(action);
@@ -230,8 +241,14 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
   /** frame times by camera */
   let times: [number[], number[]] = [[], []];
   let dark: [boolean, boolean] = [false, false];
-  /** when each was last seen, and how many hands then */
-  let found: { face?: number; body?: number; hands?: { t: number; n: number } } = {};
+  /** when each was last seen, and how many then */
+  let found: { face?: number; body?: number } & Partial<Record<Pair, { t: number; n: number }>> = {};
+
+  /** the most seen lately: one that flickers, or that only one camera sees, stays */
+  function count(what: Pair, t: number, n: number): void {
+    const was = found[what];
+    if (n > 0 && (!was || n >= was.n || t - was.t > FOUND_MS)) found[what] = { t, n };
+  }
 
   function step(e: Entry, f: ViewerFrame): void {
     e.check.push(f);
@@ -295,10 +312,11 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
       last = f;
       presence.push(f);
       if (f.facePresent) found.face = f.t;
-      if (personPresent(false, f.pose)) found.body = f.t;
-      const wrists = [POSE.leftWrist, POSE.rightWrist].filter((i) => (f.pose?.[i]?.visibility ?? 0) >= 0.5).length;
-      const n = f.hands?.length ?? wrists;
-      if (n > 0 && (!found.hands || n >= found.hands.n || f.t - found.hands.t > FOUND_MS)) found.hands = { t: f.t, n };
+      const seen = (i: number) => (f.pose?.[i]?.visibility ?? 0) >= POSTURE.minVisibility;
+      if (seen(POSE.leftShoulder) || seen(POSE.rightShoulder)) found.body = f.t;
+      count("hands", f.t, f.hands?.length ?? [POSE.leftWrist, POSE.rightWrist].filter(seen).length);
+      count("legs", f.t, LEGS.filter((leg) => leg.every(seen)).length);
+      count("feet", f.t, [POSE.leftAnkle, POSE.rightAnkle].filter(seen).length);
       const cam = cameraOf(f);
       times[cam].push(f.t);
       times = [times[0].filter((t) => f.t - t <= RATE_MS), times[1].filter((t) => f.t - t <= RATE_MS)];
@@ -328,11 +346,14 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
     },
     basis(nowMs) {
       const seen = (t: number | undefined) => t !== undefined && last !== undefined && last.t - t <= FOUND_MS;
+      const many = (what: Pair) => (seen(found[what]?.t) ? found[what]!.n : 0);
       const b: WebcamBasis = {
         presence: presence.present(nowMs),
         face: seen(found.face),
         body: seen(found.body),
-        hands: seen(found.hands?.t) ? found.hands!.n : 0,
+        hands: many("hands"),
+        legs: many("legs"),
+        feet: many("feet"),
         handModel: last?.hands !== undefined,
         dark: dark.some((d, i) => d && times[i]!.length > 0),
         rates: [rateOf(times[0], nowMs), rateOf(times[1], nowMs)],

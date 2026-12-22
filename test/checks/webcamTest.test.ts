@@ -377,7 +377,7 @@ describe("why something isn't recognised", () => {
 describe("what the camera sees", () => {
   it("face, body, hands, presence and the measured rate", () => {
     const t = createWebcamTester();
-    assert.deepEqual(t.basis(0), { presence: { present: false, reason: "no-frames" }, face: false, body: false, hands: 0, handModel: false, dark: false, rates: [undefined, undefined] });
+    assert.deepEqual(t.basis(0), { presence: { present: false, reason: "no-frames" }, face: false, body: false, hands: 0, legs: 0, feet: 0, handModel: false, dark: false, rates: [undefined, undefined] });
     let now = feed(t, 0, 3000, () => ({ hands: [FIST] }));
     const b = t.basis(now);
     assert.deepEqual([b.presence.present, b.face, b.body, b.hands], [true, true, true, 1]);
@@ -391,6 +391,40 @@ describe("what the camera sees", () => {
     // pictures stopped
     assert.equal(t.basis(now + 5000).rate, undefined);
     assert.equal(t.basis(now + 5000).presence.reason, "no-frames");
+  });
+
+  it("legs and feet by themselves: a yoga pose needs them, a body at a desk doesn't show them", () => {
+    const of = (over: Over) => {
+      const t = createWebcamTester();
+      const now = feed(t, 0, 1000, body(over));
+      const b = t.basis(now);
+      return [b.body, b.legs, b.feet];
+    };
+    assert.deepEqual(of(STANDING), [true, 2, 2]);
+    assert.deepEqual(of(DESK), [true, 0, 0]);
+    // guessed below the picture's edge: the poses don't trust these points either
+    assert.deepEqual(of({ ...STANDING, leftKnee: [0.47, 1.1, 0.3], rightKnee: [0.53, 1.1, 0.3], leftAnkle: [0.47, 1.4, 0.1], rightAnkle: [0.53, 1.4, 0.1] }), [true, 0, 0]);
+    // cut off below the knees
+    assert.deepEqual(of({ ...STANDING, leftAnkle: [0.47, 1.1, 0.2], rightAnkle: [0.53, 1.1, 0.2] }), [true, 2, 0]);
+    // side-on, one side hides the other
+    assert.deepEqual(of(TABLE), [true, 1, 1]);
+  });
+
+  it("a head alone is no body", () => {
+    const t = createWebcamTester();
+    const head = Array.from({ length: 33 }, (_, i) => ({ x: 0.5, y: 0.5, visibility: i <= 10 ? 0.99 : 0.1 }));
+    const now = feed(t, 0, 1000, () => ({ pose: head }));
+    assert.deepEqual([t.basis(now).presence.present, t.basis(now).body], [true, false]);
+  });
+
+  it("legs only one of two cameras sees are found", () => {
+    const t = createWebcamTester();
+    let now = 0;
+    for (; now < 1000; now += STEP) {
+      t.push({ t: now, facePresent: true, personPresent: true, pose: pose(DESK), ...NEUTRAL });
+      t.push({ t: now + 20, camera: 1, facePresent: true, personPresent: true, pose: pose(STANDING), ...NEUTRAL });
+    }
+    assert.deepEqual([t.basis(now).legs, t.basis(now).feet], [2, 2]);
   });
 });
 
