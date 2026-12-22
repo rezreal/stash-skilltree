@@ -4,6 +4,7 @@ import {
   attentionTexts,
   calloutText,
   clipNeedsMic,
+  eyesClosedLift,
   needsCameraGate,
   presenceWanted,
   sessionAdjuster,
@@ -15,6 +16,7 @@ import {
 import { calloutAim, calloutMode } from "../../src/session/gazeCallout.ts";
 import type { AttentionReading } from "../../src/player/gazeView.ts";
 import { promptAttentionFrom } from "../../src/checks/attention.ts";
+import { gazeNotFollowed } from "../../src/integrations/toysync.ts";
 import type { GazeMoment } from "../../src/prompts/gazeCheck.ts";
 import { createPromptRunner } from "../../src/prompts/runner.ts";
 import type { PromptSpec } from "../../src/prompts/types.ts";
@@ -33,6 +35,31 @@ const stalled = { present: false, reason: "no-frames" };
 const EC_SPEC: PromptSpec = { markerId: "ec", check: "gaze", target: "eyes_closed", start: 10, end: 1721, title: "", holdSec: 1.5 };
 const EYES_SPEC: PromptSpec = { markerId: "ey", check: "gaze", target: "eyes", start: 2, end: 552, title: "", holdSec: 2 };
 const promptAt = (spec: PromptSpec, state: GazeMoment) => promptAttentionFrom({ spec, state })!;
+
+describe("a \"close your eyes\" action", () => {
+  const close: PromptSpec = { markerId: "c", check: "action", action: "eyes_closed", start: 10, end: 60, title: "", holdSec: 1.5 };
+  const lost: AttentionReading = { attending: false, source: "gaze", reason: "no-gaze", trackerDown: false };
+  it("lifts the gaze check for its window only", () => {
+    const at = (t: number, r: AttentionReading, p = present) => sessionAttending(r, p, { required: true, prompt: eyesClosedLift([close], t) });
+    for (const r of [lost, away, { ...away, centre: true }, { ...lost, background: true }]) {
+      assert.deepEqual([at(9.9, r), at(10, r), at(59.9, r), at(60, r)], [false, true, true, false]);
+    }
+    assert.equal(at(20, lost, absent), false); // presence still counts
+    assert.equal(eyesClosedLift([close], undefined), undefined);
+  });
+  it("sends no gaze nudges meanwhile", () => {
+    assert.equal(gazeNotFollowed({ prompt: eyesClosedLift([close], 20), reading: lost }), false);
+    assert.equal(gazeNotFollowed({ prompt: eyesClosedLift([close], 70), reading: lost }), true);
+  });
+  it("ends when a later prompt wants the eyes open; an earlier one doesn't matter", () => {
+    const open: PromptSpec = { ...close, markerId: "o", action: "eyes_open", start: 30, end: 40 };
+    const look: PromptSpec = { ...EYES_SPEC, start: 30, end: 40 };
+    for (const s of [open, look]) {
+      assert.deepEqual([29, 35, 45].map((t) => eyesClosedLift([close, s], t)?.attending), [true, undefined, true]);
+      assert.equal(eyesClosedLift([{ ...s, start: 5, end: 40 }, close], 20)?.attending, true);
+    }
+  });
+});
 
 describe("camera gate and presence", () => {
   it("the gate stands before the session only when the webcam is required", () => {

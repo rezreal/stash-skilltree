@@ -71,6 +71,8 @@ export interface AttentionReading {
   trackerDown: boolean;
   /** with gaze: the browser window is hidden or not in front (and not fullscreen) */
   background?: boolean;
+  /** with gaze: a spiral runs, so only its centre counts (integrations/spiralviz.ts) */
+  centre?: boolean;
 }
 
 export const INITIAL_READING: AttentionReading = { attending: true, source: "fallback", trackerDown: false };
@@ -81,10 +83,21 @@ export interface AttentionChoiceInput {
   connection?: GazeConnection;
   /** classifier verdict over the target rect; undefined without a target */
   gaze?: GazeAttentionResult;
+  /** the gaze was judged against a spiral's centre, not the whole video */
+  centre?: boolean;
   /** fallbackAttending() for this tick */
   fallback: boolean;
   /** the page's state; with gaze it must be visible and focused (or fullscreen) */
   page?: { visible: boolean; focused: boolean; fullscreen: boolean };
+}
+
+/**
+ * The source can tell the spiral's centre from the rest of the video. Not a
+ * headset: its head gaze is too coarse (the eyes reach the centre without
+ * the head), and the spiral isn't drawn on the screen it shows.
+ */
+export function judgesCentre(status: Pick<GazeStatus, "kind" | "signal">): boolean {
+  return status.kind !== "webxr" && status.signal !== "head";
 }
 
 /**
@@ -106,6 +119,7 @@ export function chooseAttention(input: AttentionChoiceInput): AttentionReading {
       trackerDown: false,
     };
     if (background) r.background = true;
+    if (input.centre) r.centre = true;
     return r;
   }
   return { attending: input.fallback, source: "fallback", trackerDown: input.selected };
@@ -118,7 +132,8 @@ export function sameReading(a: AttentionReading, b: AttentionReading): boolean {
     a.source === b.source &&
     a.reason === b.reason &&
     a.trackerDown === b.trackerDown &&
-    !!a.background === !!b.background
+    !!a.background === !!b.background &&
+    !!a.centre === !!b.centre
   );
 }
 
@@ -128,6 +143,9 @@ export interface PauseText {
   title: string;
   hint: string;
 }
+
+/** what to do while a spiral runs */
+export const SPIRAL_CENTRE_TEXT = "Look at the centre of the spiral";
 
 /** The inattention overlay: why playback paused. */
 export function pauseReasonText(r: AttentionReading): PauseText {
@@ -151,6 +169,7 @@ export function pauseReasonText(r: AttentionReading): PauseText {
           hint: "No gaze data is arriving. Check the tracker's cable, or reconnect it in the sensors panel.",
         };
       default:
+        if (r.centre) return { title: "Paused: off the centre", hint: `${SPIRAL_CENTRE_TEXT} to continue.` };
         return { title: "Paused: you looked away", hint: "Look back at the video to continue." };
     }
   }
@@ -162,7 +181,7 @@ export function graceText(r: AttentionReading): string {
   if (r.background) return "Browser window in the background";
   if (r.source === "gaze" && (r.reason === "no-gaze" || r.reason === "blink")) return "Eyes not tracked";
   if (r.source === "gaze" && r.reason === "stale") return "Eye tracker stalled";
-  return "Look back at the video";
+  return r.centre ? SPIRAL_CENTRE_TEXT : "Look back at the video";
 }
 
 // --- header chip -------------------------------------------------------------------------
@@ -251,6 +270,12 @@ const REASON_TEXT: Record<GazeAttentionReason, string> = {
   stale: "stalled",
 };
 
+/** while only a spiral's centre counts */
+const CENTRE_REASON_TEXT: Partial<Record<GazeAttentionReason, string>> = {
+  inside: "on the spiral's centre",
+  outside: "off the spiral's centre",
+};
+
 export interface GazeSensorView {
   title: string;
   connection: string;
@@ -281,7 +306,7 @@ export function gazeSensorView(status: GazeStatus, reading: AttentionReading, ra
     connectionTone: connected ? "blue" : status.connection === "error" ? "red" : status.connection === "connecting" ? "muted" : "orange",
     rate: connected ? rateText(rate ?? status.rate) : "—",
     presence: connected ? presenceText(status) : "—",
-    reason: reading.source === "gaze" && reading.reason ? REASON_TEXT[reading.reason] : "—",
+    reason: reading.source === "gaze" && reading.reason ? ((reading.centre ? CENTRE_REASON_TEXT[reading.reason] : undefined) ?? REASON_TEXT[reading.reason]) : "—",
   };
 }
 

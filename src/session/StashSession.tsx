@@ -67,6 +67,8 @@ import {
   sendToyNudge,
   TRACK_NUDGE_MISMATCH,
 } from "../integrations/toysync.ts";
+import { spiralBox, spiralCentreRegion, wantsSpiralCentre } from "../integrations/spiralviz.ts";
+import { SPIRAL_CENTRE_TEXT } from "../player/gazeView.ts";
 import { SensorStatusChip } from "../player/SensorStatusChip.tsx";
 import { TrackGuide } from "../player/TrackGuide.tsx";
 import { loadShowCamera, saveShowCamera } from "../player/storage.ts";
@@ -89,6 +91,7 @@ import {
   attentionTexts,
   calloutText,
   clipNeedsMic,
+  eyesClosedLift,
   needsCameraGate,
   presenceWanted,
   webcamRequiredHere,
@@ -104,13 +107,16 @@ import { GazeRegionsSummary, usePerformerRegions } from "./GazeRegionsSummary.ts
 import { MailDraft } from "./MailDraft.tsx";
 import { calloutAim } from "./gazeCallout.ts";
 import { AbortedOverlay, CompleteSummary, InattentionOverlay, LoopSaved, SpendDialog, TEST_NOT_SAVED } from "./overlays.tsx";
-import { CountsWhen, SlimTimeline, useRecentChange } from "./panels.tsx";
+import { CountsWhen, SlimTimeline, useRecentChange, useRecentHint } from "./panels.tsx";
 import { useSkilltreeSession } from "./useSkilltreeSession.ts";
 import { bannerViews } from "../checks/wording.ts";
 import { abortReasonText } from "../player/view.ts";
 import type { HudAction } from "../xr/hud.ts";
 import { sessionHudModel } from "../xr/hudModel.ts";
 import { canWatchInXR, useStashXR, useXRFocus, XRWatchButtons } from "../xr/useXRWatch.tsx";
+
+/** how long the top bar says what a spiral asks for, once it starts */
+const SPIRAL_HINT_MS = 8000;
 
 /** the root of everything we draw inside the player (scopes the play CSS) */
 function Root(props: { children?: ReactNode }) {
@@ -354,14 +360,20 @@ function SessionOverlay(props: {
   const trackRef = React.useRef<TrackHandle | undefined>(undefined);
   const requiredRef = React.useRef(required);
   requiredRef.current = required;
+  // what replaces the gaze on the video: nothing to look at while the eyes
+  // are to be closed, else the leading gaze prompt
+  const gazeVerdict = React.useCallback(() => {
+    const c = checksRef.current;
+    return c && (eyesClosedLift(c.specs, c.videoTime()) ?? c.promptAttention());
+  }, []);
   const adjustAttention = React.useMemo(
     () =>
       sessionAdjuster(() => ({
         presence: viewerRef.current?.present(),
         required: requiredRef.current,
-        prompt: checksRef.current?.promptAttention(),
+        prompt: gazeVerdict(),
       })),
-    [],
+    [gazeVerdict],
   );
   const lastTrackRef = React.useRef<number | undefined>(undefined);
   const reportTrackRef = React.useRef<(score: number) => void>(() => undefined);
@@ -377,6 +389,17 @@ function SessionOverlay(props: {
     flushTrack();
   }, [flushTrack]);
 
+  // a spiral over the player (Spiral Visualizer): the gaze has to stay at its
+  // centre. Not in track clips, where the viewer follows the guide.
+  const centreRegion = React.useCallback(() => {
+    if (trackRef.current) return undefined;
+    const viz = window.stashSpiralViz;
+    const specs = checksRef.current?.specs ?? [];
+    if (!wantsSpiralCentre({ viz, sceneId: props.scene.id, specs, videoTime: handle.currentTime() })) return undefined;
+    const box = spiralBox(handle.container(), handle.video());
+    return box && spiralCentreRegion(box);
+  }, [handle, props.scene.id]);
+
   const s = useSkilltreeSession({
     scene: props.scene,
     handle,
@@ -384,6 +407,7 @@ function SessionOverlay(props: {
     reload: props.reload,
     adjustAttention,
     beforeEnd,
+    centreRegion,
     persist: !test,
   });
   const { session, policy, scene, openSpend, openMail, attention, exposureOnly } = s;
@@ -505,8 +529,9 @@ function SessionOverlay(props: {
   const dimOpacity = eyesClosedDimOpacity(rawSettings.eyesClosedDim);
   const dimOn = !finished && dimOpacity > 0 && prompt?.spec.target === "eyes_closed";
   const focusSpec = !finished && wantsFocusBlur(prompt?.spec) ? prompt?.spec : undefined;
-  const texts = attentionTexts(attention.reading, presence, required, prompt);
-  const attendingNow = sessionAttending(attention.reading, presence, { required, prompt });
+  const verdict = gazeVerdict();
+  const texts = attentionTexts(attention.reading, presence, required, verdict);
+  const attendingNow = sessionAttending(attention.reading, presence, { required, prompt: verdict });
 
   // nudges (Toy Sync, e-stim): the gaze isn't followed, or the track is far
   // off, for a second - then every few seconds while it lasts. Only while the
@@ -525,19 +550,21 @@ function SessionOverlay(props: {
       const st = nudgeState.current;
       const live =
         !st.answering && (st.phase === "playing" || st.phase === "grace" || (st.phase === "paused" && st.pausedBy === "inattention"));
-      const gazeOff = live && gazeNotFollowed({ prompt: checksRef.current?.promptAttention(), reading: st.reading });
+      const gazeOff = live && gazeNotFollowed({ prompt: gazeVerdict(), reading: st.reading });
       if (nudgeGaze && gazeTimer.update(gazeOff, now)) sendToyNudge("gaze");
       const trackOff = live && st.phase !== "paused" && isPlaying() && (mismatchRef.current ?? 0) >= TRACK_NUDGE_MISMATCH;
       if (nudgeTrack && trackTimer.update(trackOff, now)) sendToyNudge("track");
     }, 250);
     return () => window.clearInterval(id);
-  }, [nudgeGaze, nudgeTrack, isPlaying]);
+  }, [nudgeGaze, nudgeTrack, isPlaying, gazeVerdict]);
 
   const hold = openSpend ? "spend" : s.mailHeld ? "mail" : undefined;
   const phase = phaseView(session.phase, policy, viewPauseCause(hold, session.pausedBy));
   const pauseAttemptRecent = useRecentChange(session.pauseAttempts, 4000);
   const [mailsSent, setMailsSent] = React.useState(0);
   const mailSentRecent = useRecentChange(mailsSent, 2500);
+  const centre = !!attention.reading.centre;
+  const spiralHint = useRecentHint(centre && session.phase === "playing", SPIRAL_HINT_MS);
   const notice = bannerNotice({
     phase: session.phase,
     held: hold !== undefined,
@@ -545,13 +572,15 @@ function SessionOverlay(props: {
     graceText: texts.grace,
     exposureOnly,
     test,
+    ...(spiralHint && policy.rules.includes("attention") ? { hint: SPIRAL_CENTRE_TEXT } : {}),
   });
   const chip = scoreChipView(session, policy, attendingNow);
 
   const showInattention = session.phase === "paused" && session.pausedBy === "inattention" && !openSpend;
   const graceWarning = session.phase === "grace" && !openSpend;
-  // during a gaze prompt the callout points at the target region (off_screen: no arrow; hidden for eyes_closed)
-  const aim = prompt ? calloutAim(prompt.spec.target, checks.regionFor(prompt.spec)) : "video";
+  // during a gaze prompt the callout points at the target region (off_screen: no arrow; hidden for eyes_closed),
+  // while a spiral runs at its centre
+  const aim = prompt ? calloutAim(prompt.spec.target, checks.regionFor(prompt.spec)) : centre ? calloutAim("screen_center", centreRegion()) : "video";
   const callout = useGazeCallout(
     (showInattention || graceWarning) && aim !== "hide",
     getContainer,
@@ -738,7 +767,8 @@ function SessionOverlay(props: {
       {!finished && promptBanner && <div className="stp-sp-prompt">{promptBanner}</div>}
       {!finished && showCamera && cameraOn && <CameraPip viewer={viewer} onHide={() => setShowCamera(false)} />}
 
-      {showInattention && <InattentionOverlay text={pauseText} abortInSec={abortIn} compact={!!callout} countdown={!callout?.away} />}
+      {/* the callout has the countdown too: over a spiral it stays off the centre */}
+      {showInattention && <InattentionOverlay text={pauseText} abortInSec={abortIn} compact={!!callout} countdown={!callout || (!callout.away && !centre)} />}
       {callout && (
         <GazeCallout state={callout} {...calloutText(texts, showInattention ? formatCountdown(abortIn) : undefined)} />
       )}

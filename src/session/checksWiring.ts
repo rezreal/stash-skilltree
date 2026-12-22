@@ -22,6 +22,13 @@
 //   "close your eyes" pauses the clip while the eyes are open and resumes
 //   it when they close again (no gaze on the video needed). Presence still
 //   ANDs in. The prompt itself is scored by the prompts rule.
+// - A "close your eyes" action lifts the gaze part altogether
+//   (eyesClosedLift): closed eyes look at nothing, and the tracker can't
+//   tell them from a viewer it lost. The action itself is scored by the
+//   webcam; presence still ANDs in.
+// - While a spiral runs (Spiral Visualizer, src/integrations/spiralviz.ts)
+//   the reading itself is judged against the spiral's centre instead of the
+//   whole video (reading.centre), with the same grace and pause.
 // - Track: the latest overall score is reported to the session while the
 //   track is scored (calibrated sensor, readings arrived); without a sensor
 //   nothing is reported and the track rule stays unscored.
@@ -30,9 +37,9 @@ import { isSpeechCheck } from "../checks/schedule.ts";
 import { combineAttention, presencePauseText, presenceReasonText } from "../checks/attention.ts";
 import { promptAttentionText } from "../checks/wording.ts";
 import type { MarkerInput } from "../core/types.ts";
-import { promptSpecs } from "../prompts/specs.ts";
+import { activeAt, promptSpecs } from "../prompts/specs.ts";
 import type { PromptSpec } from "../prompts/types.ts";
-import { graceText, pauseReasonText, type AttentionReading, type PauseText } from "../player/gazeView.ts";
+import { graceText, pauseReasonText, SPIRAL_CENTRE_TEXT, type AttentionReading, type PauseText } from "../player/gazeView.ts";
 
 /** PresenceInfo or anything shaped like it */
 export type PresenceLike = { present: boolean; reason: string };
@@ -85,6 +92,22 @@ export function presenceWanted(input: {
 
 /** PromptAttention (usePromptChecks.promptAttention) or anything shaped like it */
 export type PromptAttentionLike = { attending: boolean; reason: string; spec: Pick<PromptSpec, "target"> };
+
+/**
+ * While a "close your eyes" action runs, the gaze asks for nothing: a verdict
+ * that always attends, used in place of the gaze prompt's. Undefined when no
+ * such action is active, or a gaze or eyes_open prompt that started later
+ * wants the eyes open again. Without a camera too: the clip still asks for it.
+ */
+export function eyesClosedLift(specs: readonly PromptSpec[], videoTime: number | undefined): (PromptAttentionLike & { state: "unknown" }) | undefined {
+  if (videoTime === undefined) return undefined;
+  const active = activeAt([...specs], videoTime);
+  const closed = active.filter((s) => s.check === "action" && s.action === "eyes_closed");
+  if (closed.length === 0) return undefined;
+  const start = Math.max(...closed.map((s) => s.start));
+  if (active.some((s) => s.start > start && (s.check === "gaze" || s.action === "eyes_open"))) return undefined;
+  return { attending: true, state: "unknown", reason: "eyes may be closed", spec: { target: "eyes_closed" } };
+}
 
 /**
  * The tick's attention verdict: the reading (gaze or stand-in) AND presence.
@@ -159,7 +182,7 @@ export function attentionTexts(
     const t = promptAttentionText(prompt.spec);
     return { pause: t.pause, grace: t.grace, back: t.back, byPresence: false, lookAway: prompt.spec.target === "off_screen" };
   }
-  return { pause: pauseReasonText(reading), grace: graceText(reading), back: BACK, byPresence: false, lookAway: false };
+  return { pause: pauseReasonText(reading), grace: graceText(reading), back: reading.centre ? SPIRAL_CENTRE_TEXT : BACK, byPresence: false, lookAway: false };
 }
 
 /**

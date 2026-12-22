@@ -124,6 +124,18 @@ export function SlimTimeline(props: {
   );
 }
 
+/** true for `ms` after `on` turns true (while it stays on) */
+export function useRecentHint(on: boolean, ms: number): boolean {
+  const [recent, setRecent] = React.useState(false);
+  React.useEffect(() => {
+    if (!on) return;
+    setRecent(true);
+    const id = window.setTimeout(() => setRecent(false), ms);
+    return () => window.clearTimeout(id);
+  }, [on, ms]);
+  return on && recent;
+}
+
 /** True for `ms` after `value` last increased. */
 export function useRecentChange(value: number, ms: number): boolean {
   const [until, setUntil] = React.useState(0);
