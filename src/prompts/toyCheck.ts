@@ -105,7 +105,7 @@ export function createToyCheck(spec: PromptSpec, action: ToyAction, opts?: ToyCh
     } else {
       const id = cameraOf(f);
       tracker = id === 0 ? camera : camera2;
-      state = tracker.push(f.t, f.pose, f.aspect, spaceHands(f));
+      state = tracker.push(f.t, f.pose, f.aspect, spaceHands(f), f.hands);
       picker.push(id, f.t, state === "unknown" ? 0 : strokeClear(f));
       if (picker.active !== id) return;
     }

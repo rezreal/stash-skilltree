@@ -221,7 +221,7 @@ export function WebcamTestScreen() {
                 <p className="stp-small stp-orange">
                   The analysis is slow, so quick movements may be missed.
                   {two ? " Two cameras take twice the work: switch one off if you don't need both." : ""}
-                  {hands ? " Pick a group other than Hands: finding single fingers takes the most time." : ""}
+                  {hands ? " Pick a group without stroke, fist and sniff: finding single fingers takes the most time." : ""}
                 </p>
               )}
               {WEBCAM_GROUPS.filter((g) => groups.includes(g.id)).map((g) => (

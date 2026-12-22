@@ -58,7 +58,7 @@ export function usesWebcam(spec: Pick<PromptSpec, "check" | "target"> & { action
 
 /** The action is judged from the viewer's hand landmarks (ViewerSession.setHands). */
 export function needsViewerHands(action: PromptSpec["action"]): boolean {
-  return action === "fist" || action === "sniff";
+  return action === "fist" || action === "sniff" || action === "stroking" || action === "edge";
 }
 
 /** The MediaPipe models a set of targets needs (pose always: it finds the person). */

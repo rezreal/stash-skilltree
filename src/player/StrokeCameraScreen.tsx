@@ -17,6 +17,7 @@ import { VIEWER_RATE } from "../perception/viewer.ts";
 import {
   calibrateStroke,
   createStrokeTracker,
+  GRIP_POINTS,
   strokeFraming,
   type PoseSample,
   type StrokeCalibration,
@@ -78,14 +79,15 @@ export function StrokeCameraScreen() {
     if (!on) return;
     viewer.setRate(VIEWER_RATE.action);
     viewer.setNeeds({ face: false, pose: true }); // a faster analysis follows fast strokes better
+    viewer.setHands(true); // the fingers may move more than the wrist
     const off = viewer.subscribe((f) => {
       if (f.camera === 1) return; // the calibration is the first camera's
       latest.current = f;
       const rec = recordingRef.current;
-      if (rec && rec.phase !== "ready") buffers.current[rec.phase].push({ t: f.t, ...(f.pose ? { pose: f.pose } : {}), ...(f.aspect ? { aspect: f.aspect } : {}) });
+      if (rec && rec.phase !== "ready") buffers.current[rec.phase].push({ t: f.t, ...(f.pose ? { pose: f.pose } : {}), ...(f.hands ? { hands: f.hands } : {}), ...(f.aspect ? { aspect: f.aspect } : {}) });
       const chk = checkRef.current;
       if (chk) {
-        chk.state = chk.tracker.push(f.t, f.pose, f.aspect);
+        chk.state = chk.tracker.push(f.t, f.pose, f.aspect, undefined, f.hands);
         chk.t = f.t;
       }
     });
@@ -93,6 +95,7 @@ export function StrokeCameraScreen() {
       off();
       viewer.setRate(VIEWER_RATE.idle);
       viewer.setNeeds(undefined);
+      viewer.setHands(false);
     };
   }, [on, viewer]);
 
@@ -151,7 +154,7 @@ export function StrokeCameraScreen() {
   };
 
   const frame = latest.current;
-  const framing = strokeFraming(frame?.pose, frame?.aspect);
+  const framing = strokeFraming(frame?.pose, frame?.aspect, frame?.hands);
   const aspect = frame?.aspect ?? 4 / 3;
   const left = recording ? Math.max(0, (recording.start + PHASE_MS[recording.phase] - performance.now()) / 1000) : 0;
   const chk = checkRef.current;
@@ -211,7 +214,7 @@ export function StrokeCameraScreen() {
             <div className="stp-stroke-view" style={{ aspectRatio: String(aspect) }}>
               <video ref={videoRef} muted playsInline autoPlay aria-label="Your camera" />
               <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
-                {frame?.pose && <Marks pose={frame.pose} />}
+                {frame?.pose && <Marks pose={frame.pose} hands={frame.hands} />}
               </svg>
               {recording && (
                 <span className="stp-stroke-badge stp-mono">
@@ -302,8 +305,8 @@ export function StrokeCameraScreen() {
   );
 }
 
-/** shoulders, hips and wrists as dots, shoulder and hip lines (normalized frame coordinates) */
-function Marks(props: { pose: readonly NormPoint[] }) {
+/** shoulders, hips, wrists and the index and middle fingers as dots, shoulder and hip lines (normalized frame coordinates) */
+function Marks(props: { pose: readonly NormPoint[]; hands?: readonly (readonly NormPoint[])[] }) {
   const { pose } = props;
   const seen = (k: keyof typeof POSE) => {
     const p = pose[POSE[k]];
@@ -322,6 +325,7 @@ function Marks(props: { pose: readonly NormPoint[] }) {
         const p = seen(k);
         return p ? <circle key={k} cx={p.x} cy={p.y} r={0.012} className={`stp-stroke-dot is-${kind}`} /> : null;
       })}
+      {props.hands?.map((h, i) => GRIP_POINTS.map((k) => h[k] && <circle key={`${i} ${k}`} cx={h[k].x} cy={h[k].y} r={0.006} className="stp-stroke-dot is-wrist" />))}
     </>
   );
 }

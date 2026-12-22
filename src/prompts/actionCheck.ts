@@ -687,7 +687,7 @@ function createCameraCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionC
         if (f.xr) {
           stroke = xrStroke ??= createStrokeTracker(opts?.xrStroke);
           s = stroke.pushRel(f.t, f.xr.hands, f.xr.hint ?? XR_HINTS.hands);
-        } else s = camera.push(f.t, f.pose, f.aspect, spaceHands(f));
+        } else s = camera.push(f.t, f.pose, f.aspect, spaceHands(f), f.hands);
         judged = stroke;
         combined = stroke.inSpace;
         near = undefined;

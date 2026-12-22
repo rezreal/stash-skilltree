@@ -83,12 +83,13 @@ and in a clip's sensors panel. Press **Turn on the camera** and try the actions:
   or your crotch, and judges yoga poses seen from the wrong side. A result it
   decided says **3D pose**. Switch it off to compare.
 - **The groups** at the top show only some checks. If the analysis is slow, pick
-  a group other than Hands: finding single fingers takes extra time.
+  a group without stroke, fist and sniff: finding single fingers takes extra time.
 
 **Stroke** needs at least one hand moving back and forth near the crotch, along
 your body or, when the camera sees you from the side, outward from it. From the
 front, a hand moving sideways doesn't count. Your shoulders and hips have to be
-in the picture.
+in the picture. It follows the wrist and the index and middle fingers of both
+hands, so strokes with only the fingers count too, and you can switch hands.
 
 **Hands off** needs both hands well away: about 21 cm from the crotch (where
 the legs start) and 15 cm from the breasts, for an average torso. A hand

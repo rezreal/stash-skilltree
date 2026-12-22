@@ -178,6 +178,88 @@ describe("createStrokeTracker", () => {
   });
 });
 
+describe("strokes with the fingers", () => {
+  /** a hand-model hand hanging from a wrist, its fingers `dy` further down */
+  const hand = (x: number, y: number, dy: number): NormPoint[] =>
+    Array.from({ length: 21 }, (_, i) => ({ x: x + 0.004 * (i % 4), y: y + (i === 0 ? 0 : 0.05 + ((i - 1) % 4) * 0.01 + dy) }));
+  /** the wrist rests, the fingers stroke */
+  const fingers = (t: number, hz = 2) => 0.025 * Math.sin((2 * Math.PI * hz * t) / 1000);
+  const REST: Over = { leftWrist: [0.8, 0.65], rightWrist: [0.5, 0.66] };
+
+  it("count while the wrist rests, for either hand and in any order", () => {
+    for (const side of ["leftWrist", "rightWrist"] as const) {
+      const tr = createStrokeTracker();
+      const still = createStrokeTracker();
+      let s = "";
+      let wristOnly = "";
+      for (let t = 0; t < 3000; t += STEP) {
+        const p = at({ ...AWAY, [side]: [0.5, 0.66] });
+        const other = hand(side === "leftWrist" ? 0.2 : 0.8, 0.65, 0);
+        s = tr.push(t, p, 4 / 3, undefined, (t / STEP) % 2 ? [other, hand(0.5, 0.66, fingers(t))] : [hand(0.5, 0.66, fingers(t)), other]);
+        wristOnly = still.push(t, p, 4 / 3);
+      }
+      assert.equal(s, "in", side);
+      assert.equal(wristOnly, "out", side);
+      assert.ok(Math.abs(tr.ratePerMin(3000)! - 120) < 20, `rate ${tr.ratePerMin(3000)}`);
+    }
+  });
+
+  it("resting fingers with jitter don't", () => {
+    let seed = 3;
+    const n = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 0.01;
+    const tr = createStrokeTracker();
+    for (let t = 0; t < 8000; t += STEP) assert.notEqual(tr.push(t, at(REST), 4 / 3, undefined, [hand(0.5, 0.66, 0).map((p) => ({ x: p.x + n(), y: p.y + n() }))]), "in");
+  });
+
+  it("the pose's index knuckle counts when the hand model finds nothing", () => {
+    const tr = createStrokeTracker();
+    let s = "";
+    for (let t = 0; t < 3000; t += STEP) s = tr.push(t, at({ ...REST, rightIndex: [0.5, 0.72 + fingers(t)] }), 4 / 3, undefined, []);
+    assert.equal(s, "in");
+  });
+
+  it("another person's hand far from both wrists doesn't", () => {
+    const tr = createStrokeTracker();
+    for (let t = 0; t < 3000; t += STEP) assert.notEqual(tr.push(t, at({ leftWrist: [0.9, 0.3], rightWrist: [0.1, 0.3] }), 4 / 3, undefined, [hand(0.5, 0.66, fingers(t))]), "in");
+  });
+
+  it("calibrate from the fingers, or the wrist when it takes part", () => {
+    const make = (from: number, to: number, y: (t: number) => number, dy: (t: number) => number): PoseSample[] =>
+      samples(from, to, (t) => at({ ...REST, rightWrist: [0.5, y(t)] })).map((s) => ({ ...s, hands: [hand(0.5, y(s.t), dy(s.t))] }));
+    const still = () => 0.66;
+    const r = calibrateStroke(make(0, 5000, still, fingers), make(5000, 8000, still, () => 0), "");
+    assert.ok(r.ok, r.ok ? "" : r.problem);
+    assert.equal(r.calibration.hand, "right");
+    assert.ok(Math.abs(r.calibration.rateHz - 2) < 0.2);
+    // whole hand: the zone is centred on the wrist, not the fingers
+    const whole = calibrateStroke(make(0, 5000, (t) => 0.66 + fingers(t), () => 0), make(5000, 8000, still, () => 0), "");
+    assert.ok(whole.ok);
+    assert.ok(Math.abs(whole.calibration.cy - (0.66 - 0.7) / 0.26) < 0.05, `cy ${whole.calibration.cy}`);
+  });
+});
+
+describe("after a calibration", () => {
+  const cal = (cx: number, amplitude: number) => ({ v: 1 as const, hand: "left" as const, cx, cy: 0.08, amplitude, rateHz: 2, savedAt: "" });
+  const strokes = (tr: ReturnType<typeof createStrokeTracker>, hand: "leftWrist" | "rightWrist", x: number): string => {
+    let s = "";
+    for (let t = 0; t < 3000; t += STEP) s = tr.push(t, at({ ...AWAY, [hand]: [x, 0.72 + 0.03 * Math.sin((2 * Math.PI * 2 * t) / 1000)] }));
+    return s;
+  };
+
+  it("either hand counts, also with the camera at an angle, where both stroke beside the hips", () => {
+    // x 0.68: 0.92 units beside the hip midpoint
+    for (const x of [0.5, 0.6, 0.68]) {
+      const cx = ((x - 0.5) * (4 / 3)) / 0.26;
+      for (const hand of ["leftWrist", "rightWrist"] as const) assert.equal(strokes(createStrokeTracker(cal(cx, 0.2)), hand, x), "in", `${hand} at ${x}`);
+      assert.equal(strokes(createStrokeTracker(cal(cx, 0.2)), "rightWrist", 1 - x), "in", "mirrored");
+    }
+  });
+
+  it("a calibration that came out far too big doesn't hide normal strokes", () => {
+    assert.equal(strokes(createStrokeTracker(cal(0, 1.2)), "leftWrist", 0.5), "in");
+  });
+});
+
 describe("calibrateStroke", () => {
   it("measures the stroke itself, not the hand's way to the lap, at every pace", () => {
     for (const hz of [1, 2, 3]) {

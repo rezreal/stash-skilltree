@@ -163,10 +163,11 @@ describe("the list of checks", () => {
     assert.deepEqual([s.check, s.action, s.start, s.end, s.holdSec], ["action", "kneel", 0, 5, 2]);
   });
 
-  it("the hand model is only needed where fist and sniff are shown", () => {
+  it("the hand model is only needed where fist, sniff and stroking are shown", () => {
     assert.equal(groupsNeedHands(["hands"]), true);
     assert.equal(groupsNeedHands(WEBCAM_GROUPS.map((g) => g.id)), true);
-    assert.equal(groupsNeedHands(["face", "head", "stroke", "body", "yoga"]), false);
+    assert.equal(groupsNeedHands(["stroke"]), true);
+    assert.equal(groupsNeedHands(["face", "head", "body", "yoga"]), false);
   });
 });
 
@@ -341,9 +342,9 @@ describe("why something isn't recognised", () => {
   });
 
   it("a stroke camera calibration is used", () => {
-    const stroke = { v: 1, hand: "right", cx: 0, cy: 0.1, amplitude: 2, rateHz: 2, savedAt: "" } as const;
+    const stroke = { v: 1, hand: "right", cx: 0, cy: -1.5, amplitude: 0.2, rateHz: 2, savedAt: "" } as const;
     const t = createWebcamTester({ stroke });
-    const now = feed(t, 0, 3000, ACTS.stroking.on); // much smaller strokes than calibrated
+    const now = feed(t, 0, 3000, ACTS.stroking.on); // not where the calibration has them
     assert.equal(t.row("stroking", now).count, 0);
   });
 
