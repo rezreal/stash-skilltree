@@ -98,8 +98,8 @@ export const ACTION_THRESHOLDS = {
   blinkOpenMax: 0.35,
   /** no_blink: the face must be seen at least this share of the window */
   noBlinkMinFaceShare: 0.6,
-  /** smile: mean mouthSmile at or above this */
-  smileMin: 0.45,
+  /** smile: mean mouthSmile at or above this; low, so a light smile counts */
+  smileMin: 0.25,
   smileMaxSec: 1,
   /** head_down: pitch at or below this, degrees (nose down) */
   headDownPitchDeg: -15,

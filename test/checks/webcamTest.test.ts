@@ -263,13 +263,13 @@ describe("held actions and movements", () => {
 describe("why something isn't recognised", () => {
   it("measured values stand against the check's own limit", () => {
     const t = createWebcamTester();
-    const now = feed(t, 0, 1000, () => ({ handToNoseReach: 1.84, mouthSmile: 0.449, pitch: -12 }));
+    const now = feed(t, 0, 1000, () => ({ handToNoseReach: 1.84, mouthSmile: 0.249, pitch: -12 }));
     const [nose] = t.row("sniff", now).readings;
     assert.deepEqual(readingText(nose!), { value: "Hand to nose 1.9×", need: "needs 1.0× or less" });
     const [smile] = t.row("smile", now).readings;
     assert.equal(smile!.limit, ACTION_THRESHOLDS.smileMin);
     // never rounded up to the limit it misses
-    assert.deepEqual(readingText(smile!), { value: "Smile 0.44", need: "needs 0.45 or more" });
+    assert.deepEqual(readingText(smile!), { value: "Smile 0.24", need: "needs 0.25 or more" });
     assert.deepEqual(readingText(t.row("head_down", now).readings[0]!), { value: "Head tilt -12°", need: "needs -15° or less" });
   });
 

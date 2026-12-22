@@ -344,7 +344,7 @@ const UNITS: Readonly<Record<ActionReading["unit"], { scale: number; digits: num
 };
 
 /**
- * "Smile 0.31" and "needs 0.45 or more". The value is rounded away from its
+ * "Smile 0.21" and "needs 0.25 or more". The value is rounded away from its
  * limit, so one that just misses never reads as if it reached it.
  */
 export function readingText(r: ActionReading): { value: string; need: string } {

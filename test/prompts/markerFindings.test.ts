@@ -125,7 +125,7 @@ describe("face actions", () => {
 
   it("smile, head_down", () => {
     const s = check("smile");
-    feed(s, 0, 1500, () => ({ mouthSmile: 0.7 }));
+    feed(s, 0, 1500, () => ({ mouthSmile: 0.3 })); // a light smile is enough
     assert.equal(s.result().passed, true);
     const n = check("smile");
     feed(n, 0, 3000, () => ({ mouthSmile: 0.1 }));
