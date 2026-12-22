@@ -114,8 +114,8 @@ export const ACTION_THRESHOLDS = {
   fistMinCurled: 3,
   fistMaxSec: 1,
   turnAroundMaxSec: 1,
-  /** drink: pitch at or above this, degrees (head tilted back) */
-  drinkPitchDeg: 10,
+  /** drink: pitch at or above this, degrees: a slight tilt back is enough */
+  drinkPitchDeg: 4,
   drinkMaxSec: 0.8,
   sniffMaxSec: 0.8,
 } as const;
@@ -839,7 +839,7 @@ function headTiltedBack(f: ViewerFrame): boolean | undefined {
   if (ears.length === 0) return undefined;
   const earY = ears.reduce((a, e) => a + e.y, 0) / ears.length;
   const sw = Math.hypot(ls.x - rs.x, ls.y - rs.y);
-  return sw > 0 ? earY - nose.y >= 0.05 * sw : undefined;
+  return sw > 0 ? earY - nose.y >= 0.02 * sw : undefined;
 }
 
 /**
