@@ -33,6 +33,21 @@ then Settings > Plugins > Reload Plugins. Every push to `main` tests, builds
 and publishes the package source to GitHub Pages
 (`.github/workflows/release.yml`).
 
+## Short on time
+
+The choice screen suggests what to watch next. If you have little time, set
+**Short on time** at the top to 10, 20 or 30 minutes. It then offers only clips
+that fit, are unlocked and are next in a performer's date order. Clips of the
+performer you are with come first. If none of theirs fits, you get another
+performer's clip, and the card says that it switches. If no new clip fits, you
+see the shortest one with its length, and one you have watched before that does
+fit.
+
+Lengths are those of the video files; for loops it is the listening time still
+missing. Prompts that are replayed or wait for you take extra time. Today's part
+of a daily series is always shown, with a note if it takes longer. The limit is
+off again on your next visit.
+
 ## Eye tracker on a second display
 
 The tracker can be on any display, and no Tobii software is needed, so this

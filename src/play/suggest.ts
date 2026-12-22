@@ -5,6 +5,9 @@
 // used), daily series (only the next part of a series not done today) and
 // performer chronology (a performer's clips in date order, see
 // chronology.ts). Repeats of completed clips pass chronology.
+//
+// suggestShort (the choice screen's "Short on time") applies the same filters
+// and then a time limit; suggest itself knows nothing about lengths.
 
 import type {
   Graph,
@@ -19,7 +22,7 @@ import type {
 } from "../core/types.ts";
 import type { TriggerEdge } from "../core/index.ts";
 import { groupSatisfied, parseNodeKey, topicDepth } from "../core/index.ts";
-import { effortScore, estimateEarn, repeatFactor, spendCost, promptCount } from "./economy.ts";
+import { effortScore, estimateEarn, playSeconds, repeatFactor, spendCost, promptCount } from "./economy.ts";
 import { policyForScene } from "./policy.ts";
 import { blockedSeriesScenes, seriesStatus } from "./series.ts";
 import { chronology, type Chronology } from "./chronology.ts";
@@ -29,6 +32,8 @@ import type {
   PerformerSwitch,
   PolicyTagInput,
   SeriesStatus,
+  ShortPick,
+  ShortResult,
   Streak,
   Suggestion,
   SuggestionResult,
@@ -452,6 +457,131 @@ export function suggest(input: SuggestInput): SuggestionResult {
   if (performerId !== undefined) result.performerId = performerId;
   if (blocked) result.blocked = blocked;
   if (chronologyWait) result.chronology = chronologyWait;
+  return result;
+}
+
+// --- short on time ---------------------------------------------------------------------
+
+/** open nodes first, then clips left over in complete nodes, then gates (they cost coins) */
+const STATE_RANK: Record<CandidateState, number> = { open: 0, complete: 1, gate: 2 };
+
+/**
+ * What to watch within `limitSec`. The same hard filters as suggest() come
+ * first (reachable node, triggers, daily series, chronology, affordable), so
+ * a short clip never jumps a performer's date order; the limit only picks
+ * among what is left. New clips left over in complete nodes count too: they
+ * hold the performer's later clips until they are watched.
+ *
+ * Without a performer (the start screen) every performer is an "other" one.
+ */
+export function suggestShort(input: SuggestInput & { limitSec: number }): ShortResult {
+  const { graph, progress, ledger, streak, performerId, limitSec } = input;
+  const max = Math.max(0, Math.floor(input.max ?? 2));
+  const balance = ledger.balance;
+  const available = allCandidates(input, chronology(input.library)).filter((c) => c.inLine && affordable(c, balance));
+
+  const depth = new Map(graph.topics.map((t) => [t, topicDepth(graph, progress, t)]));
+  const order = (a: Candidate, b: Candidate) =>
+    STATE_RANK[a.state] - STATE_RANK[b.state] ||
+    (depth.get(b.node.topic) ?? 0) - (depth.get(a.node.topic) ?? 0) ||
+    a.node.level - b.node.level ||
+    compareScenes(a.scene, b.scene) ||
+    (a.node.key < b.node.key ? -1 : a.node.key > b.node.key ? 1 : 0);
+  available.sort(order);
+
+  // one candidate per clip: its best node
+  const byScene = new Map<Id, Candidate>();
+  for (const c of available) if (!byScene.has(c.scene.id)) byScene.set(c.scene.id, c);
+  const clips = [...byScene.values()];
+  const policies = new Map(clips.map((c) => [c.scene.id, policyForScene(c.scene, input.policyTags)]));
+  const lengths = new Map(clips.map((c) => [c.scene.id, playSeconds(c.scene, policies.get(c.scene.id)!)]));
+  const lengthOf = (c: Candidate) => lengths.get(c.scene.id);
+  const fits = (c: Candidate) => (lengthOf(c) ?? Infinity) <= limitSec;
+  const isCurrent = (c: Candidate) => performerId !== undefined && c.scene.performerIds.includes(performerId);
+
+  const toPick = (c: Candidate, movesTo?: Id): ShortPick => {
+    const estimatedEarn = estimateEarn(c.scene, policies.get(c.scene.id)!, streak);
+    const reasons = [nodeReason(c, progress)];
+    const trig = c.completed ? undefined : triggerOf(input.edges, graph, c.scene.id);
+    if (trig) reasons.push(`uses the "${trig}" trigger installed earlier`);
+    if (c.completed) reasons.push(`repeat, reward ×${repeatFactor(c.scene.completions)}`);
+    if (c.spendCost > 0) reasons.push(`asks for ${c.spendCost} coins`);
+    const pick: ShortPick = {
+      kind: c.completed ? "earn" : "continue",
+      sceneId: c.scene.id,
+      node: c.node.key,
+      spendCost: c.spendCost,
+      price: c.price,
+      estimatedEarn,
+      reasons,
+      fits: fits(c),
+      repeat: c.completed,
+    };
+    const sec = lengthOf(c);
+    if (sec !== undefined) pick.playSec = sec;
+    const to = movesTo ?? (isCurrent(c) ? undefined : c.scene.performerIds[0]);
+    if (to !== undefined) pick.performerId = to;
+    return pick;
+  };
+  /** shortest known length; ties: the current performer, then the usual order */
+  const shortestOf = (list: Candidate[]): Candidate | undefined => {
+    let best: Candidate | undefined;
+    for (const c of list) {
+      const len = lengthOf(c);
+      if (len === undefined) continue;
+      const diff = best ? len - lengthOf(best)! : -1;
+      if (diff < 0 || (diff === 0 && isCurrent(c) && !isCurrent(best!))) best = c;
+    }
+    return best ?? list.find(isCurrent) ?? list[0];
+  };
+
+  const unseen = clips.filter((c) => !c.completed);
+  const fitting = unseen.filter(fits);
+
+  // the switch row keeps its ranking (shared topics), counting only clips that fit
+  const ranked = performerSwitches(available, graph, balance, performerId);
+  const switches: PerformerSwitch[] = [];
+  for (const s of ranked) {
+    const openScenes = fitting.filter((c) => c.state === "open" && c.scene.performerIds.includes(s.performerId)).length;
+    if (openScenes > 0) switches.push({ ...s, openScenes });
+  }
+
+  const picks = fitting.filter(isCurrent).slice(0, max).map((c) => toPick(c));
+  if (picks.length === 0) {
+    const used = new Set<Id>();
+    const take = (c: Candidate | undefined, movesTo?: Id) => {
+      if (!c || used.has(c.scene.id) || picks.length >= max) return;
+      used.add(c.scene.id);
+      picks.push(toPick(c, movesTo));
+    };
+    const offered = new Set<Id>();
+    // performers in switch order, then those whose only fitting clip sits in a gate or complete node
+    const performers = [...switches.map((s) => s.performerId), ...fitting.flatMap((c) => c.scene.performerIds)];
+    for (const p of performers) {
+      if (offered.has(p)) continue;
+      offered.add(p);
+      take(fitting.find((c) => !used.has(c.scene.id) && c.scene.performerIds.includes(p)), p);
+    }
+    for (const c of fitting) if (c.scene.performerIds.length === 0) take(c);
+  }
+
+  const result: ShortResult = { limitSec, picks, switches };
+  const own = shortestOf(unseen.filter(isCurrent));
+  if (own) {
+    result.current = { sceneId: own.scene.id };
+    const sec = lengthOf(own);
+    if (sec !== undefined) result.current.playSec = sec;
+  }
+  if (picks.length === 0) {
+    const watched = clips.filter((c) => c.completed);
+    const repeats = watched.filter(fits);
+    const again = [...repeats.filter(isCurrent), ...repeats.filter((c) => !isCurrent(c))]
+      .map((c) => toPick(c))
+      .sort((a, b) => (a.performerId === undefined ? 0 : 1) - (b.performerId === undefined ? 0 : 1) || b.estimatedEarn - a.estimatedEarn)[0];
+    if (again) result.repeat = again;
+    const shortest = shortestOf(unseen) ?? (again ? undefined : shortestOf(watched));
+    if (shortest) result.shortest = toPick(shortest);
+  }
   return result;
 }
 

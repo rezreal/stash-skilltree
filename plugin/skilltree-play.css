@@ -485,6 +485,39 @@
 
 .skilltree-play .stp-earns .stp-coin-icon { color: var(--st-gold); }
 
+/* --- short on time ------------------------------------------------------------ */
+
+.skilltree-play .stp-short { align-items: center; display: flex; gap: 10px; margin-left: auto; }
+.skilltree-play .stp-short-set { border: 1px solid var(--st-border); border-radius: 8px; display: flex; overflow: hidden; }
+
+.skilltree-play .stp-short-btn {
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--st-border);
+  color: var(--stp-soft);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  min-height: 34px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.skilltree-play .stp-short-btn:first-child { border-left: 0; }
+.skilltree-play .stp-short-btn:hover { color: var(--st-text); }
+.skilltree-play .stp-short-btn.is-on { background: var(--stp-thumb); color: var(--st-text); font-weight: 600; }
+.skilltree-play .stp-short-btn.is-on:not(:first-child) { color: var(--st-open); }
+.skilltree-play .stp-short-btn:focus-visible { outline: 2px solid var(--st-text); outline-offset: -2px; }
+
+.skilltree-play .stp-short-note { line-height: 1.5; margin: 0; }
+.skilltree-play .stp-short-switch { align-items: center; color: var(--st-open); display: flex; font-size: 14px; gap: 10px; }
+
+@media (max-width: 575px) {
+  .skilltree-play .stp-short { flex: 1 1 100%; margin-left: 0; }
+  .skilltree-play .stp-short-set { flex: 1 1 auto; }
+  .skilltree-play .stp-short-btn { flex: 1 1 auto; min-height: 44px; }
+}
+
 /* --- daily series cards ----------------------------------------------------------- */
 
 .skilltree-play .stp-series { display: flex; flex-direction: column; gap: 12px; }
@@ -512,6 +545,7 @@
   aspect-ratio: 16 / 9;
   background: var(--stp-thumb);
   position: relative;
+  width: 100%; /* else a tall card widens it over the text */
 }
 
 .skilltree-play .stp-series-thumb img {

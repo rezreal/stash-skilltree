@@ -12,6 +12,11 @@ export function formatDuration(sec: number): string {
   return `${String(m).padStart(2, "0")}:${ss}`;
 }
 
+/** a clip's length: "12:34", or "length unknown" when stash has none (never "00:00", which reads as short) */
+export function lengthLabel(sec: number | undefined): string {
+  return sec !== undefined && Number.isFinite(sec) && sec > 0 ? formatDuration(sec) : "length unknown";
+}
+
 /** countdown style without leading zero minutes: 18 -> "0:18" */
 export function formatCountdown(sec: number): string {
   const total = Number.isFinite(sec) && sec > 0 ? Math.ceil(sec) : 0;

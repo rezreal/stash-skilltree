@@ -251,6 +251,36 @@ export interface ChronologyWait {
   locked: boolean;
 }
 
+/** A clip offered while the viewer is short on time (suggestShort). */
+export interface ShortPick extends Suggestion {
+  /** seconds it takes (playSeconds); undefined when the clip's length is unknown */
+  playSec?: number;
+  /** within the limit; never true for an unknown length */
+  fits: boolean;
+  /** watched before: offered only when no new clip fits */
+  repeat: boolean;
+  /** the performer this pick moves on to; unset for the current performer's clips and clips without performers */
+  performerId?: Id;
+}
+
+export interface ShortResult {
+  limitSec: number;
+  /**
+   * new clips within the limit, next in line for each of their performers:
+   * the current performer's, or when none of those fits other performers'
+   * (one per performer)
+   */
+  picks: ShortPick[];
+  /** nothing new fits: the shortest clip there is, or one of unknown length when no length is known */
+  shortest?: ShortPick;
+  /** nothing new fits: a clip watched before that does */
+  repeat?: ShortPick;
+  /** the current performer's shortest available new clip, whether it fits or not */
+  current?: { sceneId: Id; playSec?: number };
+  /** other performers with a new clip that fits, openScenes counting only those */
+  switches: PerformerSwitch[];
+}
+
 // --- daily series ---------------------------------------------------------------
 
 export type SeriesState = "not-started" | "due" | "done-today" | "broken" | "finished";

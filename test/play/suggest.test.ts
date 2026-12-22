@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { interest, library, performer, scene, spendMarker, trigger } from "../core/fixtures.ts";
 import { buildGraph, computeProgress, computeVisibility, triggerEdges } from "../../src/core/index.ts";
 import type { LibraryInput, SceneInput } from "../../src/core/types.ts";
-import { computeLedger } from "../../src/play/economy.ts";
-import { describeNode, gatePrice, startPerformers, suggest, topicLabel } from "../../src/play/suggest.ts";
+import { computeLedger, playSeconds } from "../../src/play/economy.ts";
+import { dailySeriesCards, describeNode, gatePrice, startPerformers, suggest, suggestShort, topicLabel } from "../../src/play/suggest.ts";
 import type { SuggestInput } from "../../src/play/suggest.ts";
+import { DEFAULT_POLICY } from "../../src/play/types.ts";
 
 const done = { completedAt: "2024-02-01T00:00:00Z", completions: 1 };
 
@@ -313,5 +314,146 @@ describe("performer chronology", () => {
     assert.deepEqual(r.switches, []);
     const { max: _m, performerId: _p, ...rest } = input(lib);
     assert.deepEqual(startPerformers(rest).map((p) => p.performerId), ["P"]);
+  });
+});
+
+describe("suggestShort", () => {
+  const short = (lib: LibraryInput, minutes: number, extra: Partial<SuggestInput> = {}) =>
+    suggestShort({ ...input(lib, extra), limitSec: minutes * 60 });
+  const ids = (list: { sceneId: string }[]) => list.map((p) => p.sceneId);
+  /** every clip gets the length given for it, else 40 min */
+  const lengths = (lib: LibraryInput, min: Record<string, number>): LibraryInput => ({
+    ...lib,
+    scenes: lib.scenes.map((s) => ({ ...s, durationSec: (min[s.id] ?? 40) * 60 })),
+  });
+
+  it("offers the current performer's clips within the limit, the limit itself included", () => {
+    const lib = lengths(base(), { r5: 25, f1: 10, f2: 5 });
+    const r = short(lib, 10, { performerId: "P" });
+    assert.deepEqual(ids(r.picks), ["f1"]);
+    assert.equal(r.picks[0].playSec, 600);
+    assert.equal(r.picks[0].fits, true);
+    assert.equal(r.picks[0].performerId, undefined);
+    assert.deepEqual(r.current, { sceneId: "f1", playSec: 600 });
+    assert.equal(r.shortest, undefined);
+    assert.equal(r.repeat, undefined);
+    // the switch row counts only what fits
+    assert.deepEqual(r.switches.map((s) => [s.performerId, s.openScenes]), [["Q", 1]]);
+    assert.deepEqual(ids(short(lib, 30, { performerId: "P" }).picks), ["r5", "f1"]);
+    assert.deepEqual(ids(short(replace(lib, "f1", { durationSec: 601 }), 10, { performerId: "P" }).picks), ["f2"]);
+  });
+
+  it("never skips ahead in the date order to find something short", () => {
+    // r4 (2024-01-05) is short but comes after r5 and f1
+    const r = short(lengths(base(), { r4: 3 }), 10, { performerId: "P" });
+    assert.deepEqual(r.picks, []);
+    assert.notEqual(r.shortest?.sceneId, "r4");
+  });
+
+  it("the current performer's clip is too long: other performers' clips, one each, naming the switch", () => {
+    const lib = lengths(base([scene("z1", ["tf0"], { performerIds: ["Z"] })]), { f2: 8, b1: 6, z1: 9 });
+    lib.performers.push(performer("Z"));
+    const r = short(lib, 10, { performerId: "P" });
+    assert.deepEqual(r.picks.map((p) => [p.sceneId, p.performerId]), [["b1", "Q"], ["z1", "Z"]]);
+    assert.deepEqual(r.current, { sceneId: "r5", playSec: 2400 });
+    assert.deepEqual(r.switches.map((s) => [s.performerId, s.openScenes]), [["Q", 2], ["Z", 1]]);
+  });
+
+  it("a clip with several performers has to be next in line for all of them", () => {
+    const lib = lengths(base([scene("pq", ["tr1"], { performerIds: ["P", "Q"], date: "2024-01-02" })]), { pq: 4 });
+    assert.deepEqual(short(lib, 10, { performerId: "P" }).picks, []);
+    let caught = lib;
+    for (const id of ["b1", "b2", "d1", "f2", "r3", "r6"]) caught = replace(caught, id, done);
+    const r = short(caught, 10, { performerId: "P" });
+    // it is P's own next clip, so nothing switches
+    assert.deepEqual(r.picks.map((p) => [p.sceneId, p.performerId]), [["pq", undefined]]);
+  });
+
+  it("offers a new clip left over in a complete node: it is next in line", () => {
+    const r = short(lengths(base(), { r3: 5 }), 10, { performerId: "Q" });
+    assert.deepEqual(ids(r.picks), ["r3"]);
+  });
+
+  it("nothing fits: the shortest available clip with its length, and a repeat that fits", () => {
+    const lib = lengths(base(), { r5: 25, b2: 22, r1: 8, r2: 30 });
+    const r = short(lib, 10, { performerId: "P" });
+    assert.deepEqual(r.picks, []);
+    assert.deepEqual([r.shortest?.sceneId, r.shortest?.playSec, r.shortest?.fits, r.shortest?.performerId], ["b2", 1320, false, "Q"]);
+    assert.deepEqual([r.repeat?.sceneId, r.repeat?.repeat, r.repeat?.kind], ["r1", true, "earn"]);
+    assert.ok(r.repeat?.reasons.includes("repeat, reward ×0.5"));
+    // a new clip that fits keeps repeats out
+    assert.equal(short(lib, 30, { performerId: "P" }).repeat, undefined);
+  });
+
+  it("only watched clips left, none short: the shortest of them", () => {
+    let lib = lengths(base(), { r2: 20 });
+    lib = { ...lib, scenes: lib.scenes.map((s) => ({ ...s, ...done })) };
+    const r = short(lib, 10, { performerId: "P" });
+    assert.deepEqual([r.shortest?.sceneId, r.shortest?.repeat, r.repeat], ["r2", true, undefined]);
+  });
+
+  it("an unknown length never counts as short", () => {
+    const lib = lengths(base(), { f1: 0, r6: 50 });
+    const r = short(lib, 30, { performerId: "P" });
+    assert.deepEqual(r.picks, []);
+    // known lengths win over the unknown one
+    assert.notEqual(r.shortest?.sceneId, "f1");
+    // no length known at all: still a clip, marked as unknown
+    const none = { ...lib, scenes: lib.scenes.map((s) => ({ ...s, durationSec: 0 })) };
+    const u = short(none, 30, { performerId: "P" });
+    assert.deepEqual([u.picks.length, u.shortest?.sceneId, u.shortest?.playSec, u.shortest?.fits], [0, "r5", undefined, false]);
+  });
+
+  it("unaffordable clips stay out, however short", () => {
+    const lib = replace(lengths(base(), { f1: 5 }), "f1", { markers: [spendMarker("m", "500")] });
+    assert.ok(!ids(short(lib, 10, { performerId: "P" }).picks).includes("f1"));
+  });
+
+  it("the start screen: clips of any performer, naming them", () => {
+    const r = short(lengths(base(), { f1: 5, f2: 5 }), 10);
+    assert.deepEqual(r.picks.map((p) => [p.sceneId, p.performerId]).sort(), [["f1", "P"], ["f2", "Q"]]);
+    assert.equal(r.current, undefined);
+  });
+
+  it("a due series part that is too long is no pick, but keeps its card", () => {
+    const now = new Date(2024, 1, 2, 12);
+    const lib = lengths(
+      base([
+        scene("s1", ["tf0"], { completedAt: new Date(2024, 1, 1, 12).toISOString(), completions: 1 }),
+        scene("s2", ["tf0"]),
+        scene("s3", ["tf0"]),
+      ]),
+      { s2: 45, s3: 5 },
+    );
+    lib.series = [{ groupId: "g", name: "G", mode: "daily", reset: "start", parts: ["s1", "s2", "s3"].map((sceneId) => ({ sceneId })) }];
+    const r = short(lib, 10, { now });
+    // s3 is short but not today's part
+    assert.deepEqual(r.picks, []);
+    const cards = dailySeriesCards({ library: lib, ledger: computeLedger(lib), now });
+    assert.deepEqual(cards.map((c) => [c.status.state, c.status.nextPart?.sceneId]), [["due", "s2"]]);
+    // today's part is a pick like any clip once it fits
+    assert.deepEqual(ids(short(replace(lib, "s2", { durationSec: 300 }), 10, { now }).picks), ["s2"]);
+  });
+
+  it("a loop counts the listening it still needs", () => {
+    const loop = { ...DEFAULT_POLICY, rules: ["exposure" as const], minMinutes: 30 };
+    const s = scene("l", [], { durationSec: 300 });
+    assert.equal(playSeconds(s, loop), 1800);
+    assert.equal(playSeconds({ ...s, exposureSec: 1500 }, loop), 300);
+    assert.equal(playSeconds({ ...s, exposureSec: 1800 }, loop), 300);
+    assert.equal(playSeconds(s, DEFAULT_POLICY), 300);
+    assert.equal(playSeconds({ ...s, durationSec: 0 }, loop), undefined);
+    const lib = lengths(base(), { f1: 5 });
+    lib.scenes = lib.scenes.map((x) => (x.id === "f1" ? { ...x, tagIds: [...x.tagIds, "pol"] } : x));
+    const policyTags = [{ id: "pol", name: "loop", rules: ["exposure" as const], minMinutes: 30 }];
+    assert.deepEqual(short(lib, 10, { performerId: "P", policyTags }).picks, []);
+    assert.equal(short(lib, 30, { performerId: "P", policyTags }).picks[0].playSec, 1800);
+  });
+
+  it("the normal suggestions don't look at a limit", () => {
+    const lib = lengths(base(), { f1: 5 });
+    const inp = input(lib, { performerId: "P" });
+    assert.deepEqual(suggest({ ...inp, limitSec: 600 } as SuggestInput), suggest(inp));
+    assert.deepEqual(ids(suggest(inp).options), ["r5", "f1"]);
   });
 });

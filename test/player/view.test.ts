@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MarkerInput, NodeKey, NodeProgress, Progress, SceneInput, Visibility } from "../../src/core/types.ts";
-import { DEFAULT_POLICY, type WatchPolicy } from "../../src/play/types.ts";
+import { DEFAULT_POLICY, type ShortPick, type ShortResult, type WatchPolicy } from "../../src/play/types.ts";
 import {
   abortReasonText,
   blockedText,
@@ -12,6 +12,7 @@ import {
   isExposureOnly,
   ledgerAmount,
   ledgerLabel,
+  loopTimeText,
   newlyCompleted,
   newlyVisible,
   phaseView,
@@ -24,6 +25,8 @@ import {
   seriesPartLabel,
   seriesStateView,
   seriesSummaryLine,
+  shortNoticeText,
+  shortPickLabel,
   timeLeft,
   watchButtonLabel,
 } from "../../src/player/view.ts";
@@ -210,4 +213,31 @@ test("chronologyText names the waiting clip only when it is open", () => {
   const locked = chronologyText({ performerId: "p", nextSceneIds: ["a"], locked: true }, "Ann", t);
   assert.ok(!locked.includes("First clip"));
   assert.match(locked, /behind a level that isn't open yet/);
+});
+
+test("short on time: badges and the line above the picks", () => {
+  const pick = (extra: Partial<ShortPick> = {}): ShortPick => ({
+    kind: "continue", sceneId: "1", node: "a:0", spendCost: 0, price: 0, estimatedEarn: 1, reasons: [], fits: true, repeat: false, ...extra,
+  });
+  const res = (extra: Partial<ShortResult> = {}): ShortResult => ({ limitSec: 600, picks: [], switches: [], ...extra });
+  const name = () => "Mona";
+  assert.equal(shortPickLabel(pick(), name), "Continue");
+  assert.equal(shortPickLabel(pick({ performerId: "2" }), name), "Next with Mona");
+  assert.equal(shortPickLabel(pick({ repeat: true }), name), "Repeat");
+
+  assert.equal(shortNoticeText(res({ picks: [pick()], current: { sceneId: "9", playSec: 500 } }), "Ann", false), undefined);
+  assert.equal(shortNoticeText(res({ picks: [pick({ performerId: "2" })] }), undefined, false), undefined);
+  assert.equal(
+    shortNoticeText(res({ picks: [pick({ performerId: "2" })], current: { sceneId: "9", playSec: 2530 } }), "Ann", false),
+    "Ann's next clip takes 42:10. This one fits into 10 min with another performer.",
+  );
+  assert.match(shortNoticeText(res({ picks: [pick({ performerId: "2" })], current: { sceneId: "9" } }), "Ann", false)!, /length .* is unknown/);
+  assert.equal(
+    shortNoticeText(res({ shortest: pick({ fits: false, playSec: 860 }), repeat: pick({ repeat: true }) }), "Ann", false),
+    "No new clip fits into 10 min, but one you have watched before does. The shortest new one takes 14:20.",
+  );
+  assert.match(shortNoticeText(res(), "Ann", true)!, /^Apart from the daily series above/);
+
+  assert.equal(loopTimeText(300, 300), undefined);
+  assert.equal(loopTimeText(1800, 300), "Loop: needs 30:00 of listening");
 });

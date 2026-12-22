@@ -117,6 +117,25 @@ export function baseReward(scene: SceneInput): number {
   return Math.max(1, Math.round(scene.durationSec / 60));
 }
 
+/**
+ * Seconds of playing it takes to finish the clip, undefined when its length
+ * is unknown. That is the file's duration (sessions lock the speed at 1x),
+ * except under the exposure rule, which asks for st.min_minutes of listening
+ * minus what is stored already (a target reached before: one play).
+ * Replayed prompts, spend and mail holds and attention pauses depend on the
+ * viewer and are not in it.
+ */
+export function playSeconds(scene: SceneInput, policy: WatchPolicy): number | undefined {
+  const one = scene.durationSec;
+  if (!Number.isFinite(one) || one <= 0) return undefined;
+  if (!policy.rules.includes("exposure")) return one;
+  const target = policy.minMinutes !== undefined && policy.minMinutes > 0 ? policy.minMinutes * 60 : one;
+  const left = target - Math.max(0, scene.exposureSec ?? 0);
+  if (left <= 0) return one;
+  // a pure loop can be stopped any time; with other rules the clip has to end
+  return policy.rules.length === 1 ? left : Math.max(one, left);
+}
+
 /** ×0.5 per earlier completion, never below 0.1. */
 export function repeatFactor(completions: number): number {
   return Math.max(0.1, Math.pow(0.5, Math.max(0, completions)));

@@ -6,11 +6,13 @@ import type {
   LedgerEntry,
   SeriesStatus,
   SessionPhase,
+  ShortPick,
+  ShortResult,
   Suggestion,
   SuggestionKind,
   WatchPolicy,
 } from "../play/types.ts";
-import { formatDuration, formatMinutes, nodeLabel } from "./format.ts";
+import { formatDuration, formatMinutes, lengthLabel, nodeLabel } from "./format.ts";
 
 // --- suggestion cards ------------------------------------------------------------
 
@@ -113,6 +115,53 @@ export function chronologyText(
   const next =
     titles.length === 1 ? `“${titles[0]}” comes` : titles.length > 1 ? `${titles.length} earlier clips come` : "an earlier clip comes";
   return `${performerName}'s clips are watched in date order: ${next} first.`;
+}
+
+// --- short on time -------------------------------------------------------------------
+
+/** the badge of a pick: "Continue", "Next with Mona", "Repeat", "Repeat with Mona" */
+export function shortPickLabel(pick: Pick<ShortPick, "repeat" | "performerId">, nameOf: (id: Id) => string): string {
+  const base = pick.repeat ? "Repeat" : pick.performerId !== undefined ? "Next" : KIND_LABEL.continue;
+  return pick.performerId !== undefined ? `${base} with ${nameOf(pick.performerId)}` : base;
+}
+
+/** a loop asks for more (or less) listening than its file is long: say how much; undefined for any other clip */
+export function loopTimeText(playSec: number | undefined, durationSec: number): string | undefined {
+  if (playSec === undefined || Math.abs(playSec - durationSec) < 1) return undefined;
+  return `Loop: needs ${formatDuration(playSec)} of listening`;
+}
+
+/**
+ * The line above the short picks: why they are another performer's, or that
+ * nothing fits. Undefined when the picks speak for themselves.
+ * `seriesFits`: a daily series part shown above is within the limit.
+ */
+export function shortNoticeText(r: ShortResult, performerName: string | undefined, seriesFits: boolean): string | undefined {
+  const limit = formatMinutes(r.limitSec);
+  if (r.picks.length > 0) {
+    // the current performer's shortest clip fits: the picks are theirs
+    const ownFits = r.current?.playSec !== undefined && r.current.playSec <= r.limitSec;
+    if (performerName === undefined || ownFits) return undefined;
+    const why =
+      r.current === undefined
+        ? `${performerName} has no new clip to watch right now.`
+        : r.current.playSec === undefined
+          ? `The length of ${performerName}'s next clip is unknown.`
+          : `${performerName}'s next clip takes ${formatDuration(r.current.playSec)}.`;
+    return `${why} ${r.picks.length === 1 ? "This one fits" : "These fit"} into ${limit}${r.picks.some((p) => p.performerId !== undefined) ? " with another performer" : ""}.`;
+  }
+  const parts = [
+    (seriesFits ? `Apart from the daily series above, no new clip fits into ${limit}` : `No new clip fits into ${limit}`) +
+      (r.repeat ? ", but one you have watched before does." : "."),
+  ];
+  if (r.shortest) {
+    parts.push(
+      r.shortest.playSec === undefined
+        ? "The lengths of the clips you can watch now are unknown."
+        : `The shortest ${r.shortest.repeat ? "one, a repeat," : "new one"} takes ${lengthLabel(r.shortest.playSec)}.`,
+    );
+  }
+  return parts.join(" ");
 }
 
 // --- daily series cards -------------------------------------------------------------

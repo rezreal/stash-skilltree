@@ -30,3 +30,12 @@ test("test=0 is named but off, so it overrides a stored test mode", () => {
 test("test mode leaves the performer out of the link", () => {
   assert.equal(playLinkSearch({ performer: "3", test: { tags: [], funscript: false, prompts: true, title: "", page: 1 } }), "?test=1&prompts=1");
 });
+
+test("the time limit goes with a performer or the start view, not with test mode", () => {
+  assert.equal(parsePlayLink("?performer=12&short=20").link.short, 20);
+  assert.equal(playLinkSearch({ performer: "12", short: 20 }), "?performer=12&short=20");
+  assert.equal(playLinkSearch({ short: 10 }), "?short=10");
+  assert.equal(parsePlayLink("?short=7").link.short, undefined);
+  assert.equal(parsePlayLink("?performer=12").link.short, undefined);
+  assert.equal(playLinkSearch({ short: 10, test: { tags: [], funscript: false, prompts: false, title: "", page: 1 } }), "?test=1");
+});

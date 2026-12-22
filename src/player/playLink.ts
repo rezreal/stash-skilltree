@@ -3,6 +3,7 @@
 // be bookmarked, shared or reloaded.
 //
 //   /skilltree/play?performer=12
+//   /skilltree/play?performer=12&short=20
 //   /skilltree/play?test=1&funscript=1&tags=4,9&q=intro&page=2
 //
 // Pure, tested under node --test.
@@ -16,9 +17,17 @@ export interface TestLink {
   page: number;
 }
 
+/** the limits "Short on time" offers, in minutes */
+export const SHORT_LIMITS: readonly number[] = [10, 20, 30];
+
 export interface PlayLink {
   /** the performer whose suggestions are shown; none = the start view */
   performer?: Id;
+  /**
+   * "Short on time": minutes the viewer has, one of SHORT_LIMITS. Only in the
+   * URL, never stored: it is about today, so a new visit starts without it.
+   */
+  short?: number;
   /** test mode with its search; undefined = normal play */
   test?: TestLink;
 }
@@ -31,6 +40,8 @@ export function parsePlayLink(search: string): { link: PlayLink; has: { performe
   const link: PlayLink = {};
   const performer = params.get("performer")?.trim();
   if (performer) link.performer = performer;
+  const short = Number(params.get("short"));
+  if (SHORT_LIMITS.includes(short)) link.short = short;
   const testRaw = params.get("test");
   if (testRaw === "1") {
     const page = Number(params.get("page"));
@@ -59,8 +70,9 @@ export function playLinkSearch(link: PlayLink): string {
     if (t.tags.length > 0) params.set("tags", t.tags.join(","));
     if (t.title.trim()) params.set("q", t.title.trim());
     if (t.page > 1) params.set("page", String(t.page));
-  } else if (link.performer) {
-    params.set("performer", link.performer);
+  } else {
+    if (link.performer) params.set("performer", link.performer);
+    if (link.short !== undefined) params.set("short", String(link.short));
   }
   const s = params.toString();
   return s ? `?${s.replace(/%2C/g, ",")}` : "";

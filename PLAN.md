@@ -317,6 +317,34 @@ Start: pick a performer → each step suggests 1–2 scenes (continue / explore 
 earn) from open nodes, plus a switch-performer row ranked by topic overlap →
 player with live checks → completion summary (coins, nodes out of the fog).
 
+**Short on time** (`suggestShort`, `src/play/suggest.ts`): a control in the
+heading row, off by default, limits the clips offered to 10, 20 or 30 minutes.
+
+- The hard filters stay as they are (reachable node, triggers, daily series,
+  chronology, affordable); the limit only picks among what they leave, so it
+  never skips ahead in a performer's date order. With it off, `suggest()`
+  runs unchanged.
+- The current performer's new clips that fit come first. If none fits, other
+  performers' do, one each, in the order of the switch row; the card says
+  that it switches performer, and watching it makes them the current one. The
+  switch row then lists only performers with a clip that fits. On the start
+  screen the picks sit above the performers.
+- New clips left over in complete levels count too: they are next in line and
+  hold the performer's later clips.
+- Nothing new fits: the page says so and shows the shortest available clip
+  with its length, plus one repeat that fits. Repeats never come up while a
+  new clip fits.
+- The time is `playSeconds` (`src/play/economy.ts`): the file's duration, or
+  for loops the listening still missing from `st.min_minutes`. Replayed
+  prompts, spend and mail holds and attention pauses depend on the viewer and
+  are not counted. An unknown length never fits and reads "length unknown".
+- Daily series cards stay whatever the limit, since a missed day can break
+  the run; a part over the limit says how long it takes.
+- The limit lives in the URL only (`short=20`): reload and back keep it, but it
+  isn't remembered. The "next clip" links after a clip open the choice screen
+  without it. Nothing plays on by itself, and in a headset the clip is picked
+  on this same screen, so the limit needs nothing in `src/xr/`.
+
 ## Deep links
 
 The URL is each page's state: every click that changes the view pushes a
@@ -331,6 +359,7 @@ the entry instead of adding one per keystroke):
 - `/skilltree?view=setup&tab=series` — daily series setup
 - `/skilltree/sensor?tab=status|calibrate|range|device` — sensor menu
 - `/skilltree/play?performer=12` — play: that performer's suggestions
+- `/skilltree/play?performer=12&short=20` — the same, only clips within 20 minutes
 - `/skilltree/play?test=1&funscript=1&prompts=1&tags=4,9&q=intro&page=2` — test mode with its search
 
 On the play page a link wins over the remembered performer / test mode and
