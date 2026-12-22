@@ -6,7 +6,7 @@
 import type { DisplayCorners } from "../gaze/types.ts";
 import { loadArea, sameArea, saveArea, windowDisplay } from "../gaze/index.ts";
 import { errorText as messageOf } from "./common.tsx";
-import { cornersText, initialFields, readSetup, sizeText, withDiagonal, withLinedUp, writeFailure, type SetupFields } from "./displaySetup.ts";
+import { cornersText, initialFields, readSetup, sizeText, withLinedUp, writeFailure, type SetupFields } from "./displaySetup.ts";
 import { MarkAlign } from "./MarkAlign.tsx";
 import { browserStorage } from "./storage.ts";
 import { useGaze } from "./useGaze.ts";
@@ -60,7 +60,7 @@ export function TrackerSetup() {
         value={fields[key]}
         onChange={(e) => {
           const v = e.currentTarget.value;
-          setFields((f) => (key === "diagonalIn" ? withDiagonal(f, v, display) : { ...f, [key]: v }));
+          setFields((f) => ({ ...f, [key]: v }));
         }}
       />
     </label>
@@ -78,28 +78,26 @@ export function TrackerSetup() {
           </button>
         </>
       )}
-      <details className="stp-small" open={status?.displayUnset && !saved ? true : undefined}>
-        <summary>Set the tracker up for this display</summary>
+      <button
+        type="button"
+        className="stp-btn stp-btn-orange stp-btn-sm stp-self-start"
+        disabled={busy}
+        onClick={() => {
+          setNote(undefined);
+          setAligning(true);
+        }}
+      >
+        Set the tracker up for this display
+      </button>
+      <details className="stp-small">
+        <summary>Or enter the display's size by hand</summary>
         <div className="stp-col stp-gap-sm">
-          <button
-            type="button"
-            className="stp-btn stp-btn-orange stp-btn-sm stp-self-start"
-            disabled={busy}
-            onClick={() => {
-              setNote(undefined);
-              setAligning(true);
-            }}
-          >
-            Line up with the marks on the tracker
-          </button>
           <p className="stp-muted stp-lh">
-            This fills in the size and the position below; nothing is written yet. Or enter them yourself: measure the lit picture with a ruler, without the frame, to the nearest mm. Or enter the diagonal the display is
-            sold with and both are filled in.
+            Measure the lit picture with a ruler, without the frame, to the nearest mm, then press the button below.
           </p>
           <div className="stp-form-grid">
             {field("widthMm", "Picture width, mm")}
             {field("heightMm", "Picture height, mm")}
-            {field("diagonalIn", "or diagonal, inches")}
           </div>
           <p className="stp-muted stp-lh">
             The tracker is taken to sit centred at the picture's lower edge, facing you. If yours sits elsewhere, adjust this. A
@@ -137,10 +135,14 @@ export function TrackerSetup() {
       </details>
       {aligning && (
         <MarkAlign
-          widthMm={fields.widthMm}
-          onUse={(l) => {
-            setFields((f) => withLinedUp(f, l));
+          now={now}
+          onWrite={(l) => {
+            const next = withLinedUp(fields, l);
+            const setup = readSetup(next, display);
+            setFields(next);
             setAligning(false);
+            if ("corners" in setup) void write(setup.corners);
+            else setNote({ ok: false, text: setup.error });
           }}
           onClose={(text) => {
             setAligning(false);

@@ -400,8 +400,8 @@ parameter properties) so Node can run tests directly; imports use explicit
    up (`displayUnset`), and the calibration doesn't start. The area is written
    on a click on the calibration screen, then read back and compared, and kept
    per display in localStorage. Two lines dragged over the tracker's marks
-   (`MarkAlign.tsx`) plus one length fill the form in; the mark distance isn't
-   built in, as none is published for the 4C. On connect only a reset tracker gets it back,
+   (`MarkAlign.tsx`) give the size and position: the marks are 184 mm
+   apart (`MARKS_MM`). On connect only a reset tracker gets it back,
    before the stored calibration; a plausible area is never overwritten. "Display details" shows the raw corners.
    The dots are placed once the calibration element fills the display
    (`src/player/settle.ts`: requestFullscreen resolves before the resize), and

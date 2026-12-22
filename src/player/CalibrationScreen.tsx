@@ -422,6 +422,11 @@ export function CalibrationScreen() {
                   </p>
                 )}
                 {status?.kind === "tobii" && connected && <DisplayDetails />}
+                {connected && status?.displayUnset && (
+                  <p className="stp-small stp-orange stp-lh">
+                    Start is locked until the display's size has been written to the tracker (the "Write this to the tracker" button).
+                  </p>
+                )}
                 <div className="stp-overlay-actions stp-calib-actions">
                   <button type="button" className="stp-btn stp-btn-orange" disabled={!connected || status?.displayUnset} onClick={() => void begin()}>
                     Start

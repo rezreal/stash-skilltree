@@ -1,13 +1,11 @@
 // The form that sets the tracker's display area, as text fields -> corners.
 // Pure; TrackerSetup.tsx renders it.
 import type { DisplayCorners, Point3 } from "../gaze/types.ts";
-import { DEFAULT_GAP_MM, areaFromSetup, areaSize, displayShapeMatches, plausibleArea, sizeFromDiagonal } from "../gaze/index.ts";
+import { DEFAULT_GAP_MM, areaFromSetup, areaSize, displayShapeMatches, plausibleArea } from "../gaze/index.ts";
 
 export interface SetupFields {
   widthMm: string;
   heightMm: string;
-  /** fills in width and height */
-  diagonalIn: string;
   gapMm: string;
   offsetMm: string;
 }
@@ -22,18 +20,10 @@ function num(s: string): number {
 
 /** The form's start: what the tracker holds when that is a display of this shape, else empty. */
 export function initialFields(area: DisplayCorners | undefined, display: Size): SetupFields {
-  const empty: SetupFields = { widthMm: "", heightMm: "", diagonalIn: "", gapMm: String(DEFAULT_GAP_MM), offsetMm: "0" };
+  const empty: SetupFields = { widthMm: "", heightMm: "", gapMm: String(DEFAULT_GAP_MM), offsetMm: "0" };
   if (!area || !plausibleArea(area) || !displayShapeMatches(areaSize(area), display)) return empty;
   const { width, height } = areaSize(area);
   return { ...empty, widthMm: show(width), heightMm: show(height), gapMm: show(area.bl.y), offsetMm: show(-(area.tl.x + area.tr.x) / 2 + 0) };
-}
-
-/** `diagonalIn` typed: width and height follow from the display's shape. */
-export function withDiagonal(f: SetupFields, diagonalIn: string, display: Size): SetupFields {
-  const inches = num(diagonalIn);
-  if (!(inches > 0)) return { ...f, diagonalIn };
-  const { widthMm, heightMm } = sizeFromDiagonal(inches, display);
-  return { ...f, diagonalIn, widthMm: show(widthMm), heightMm: show(heightMm) };
 }
 
 // --- lining up with the marks on the tracker ---------------------------------------
@@ -44,14 +34,10 @@ export interface MarkLines {
   b: number;
 }
 
-/** The one length that has to be known: between the tracker's marks, or the picture's width. */
-export interface KnownLength {
-  of: "marks" | "width";
-  mm: string;
-}
+/** between the two marks on the tracker: 18.4 cm on a 4C, 184.5 mm on an Eye Tracker 5 (upstream) */
+export const MARKS_MM = 184;
 
 export interface LinedUp {
-  marksMm: number;
   widthMm: number;
   heightMm: number;
   /** the tracker's middle right of the picture's middle */
@@ -60,18 +46,14 @@ export interface LinedUp {
 
 /**
  * The picture's size and the tracker's place under it from two lines put
- * over the tracker's marks: the lines give the marks' distance as a share of
- * the width, the display's pixels its shape. Undefined while the length is
- * missing or the lines are on top of each other. There is no built-in mark
- * distance: none is published for the 4C, and a wrong one scales everything.
+ * over the tracker's marks: MARKS_MM is known, so the lines' distance gives
+ * the size of a pixel. Undefined while the lines are on top of each other.
  */
-export function linedUp(lines: MarkLines, known: KnownLength, display: Size): LinedUp | undefined {
+export function linedUp(lines: MarkLines, display: Size): LinedUp | undefined {
   const share = Math.abs(lines.b - lines.a);
-  const mm = num(known.mm);
-  if (!(share > 0.02 && mm > 0)) return undefined;
-  const widthMm = known.of === "width" ? mm : mm / share;
+  if (!(share > 0.02)) return undefined;
+  const widthMm = MARKS_MM / share;
   return {
-    marksMm: widthMm * share,
     widthMm,
     heightMm: (widthMm * display.height) / display.width,
     offsetMm: ((lines.a + lines.b) / 2 - 0.5) * widthMm,
@@ -79,7 +61,7 @@ export function linedUp(lines: MarkLines, known: KnownLength, display: Size): Li
 }
 
 export function withLinedUp(f: SetupFields, l: LinedUp): SetupFields {
-  return { ...f, diagonalIn: "", widthMm: show(l.widthMm), heightMm: show(l.heightMm), offsetMm: show(l.offsetMm + 0) };
+  return { ...f, widthMm: show(l.widthMm), heightMm: show(l.heightMm), offsetMm: show(l.offsetMm + 0) };
 }
 
 /** "184.5" */

@@ -65,12 +65,6 @@ export function areaFromSetup(s: AreaSetup): DisplayCorners {
   };
 }
 
-/** Width and height in mm of a display with this diagonal and pixel shape. */
-export function sizeFromDiagonal(inches: number, display: { width: number; height: number }): { widthMm: number; heightMm: number } {
-  const perPx = (inches * 25.4) / Math.hypot(display.width, display.height);
-  return { widthMm: display.width * perPx, heightMm: display.height * perPx };
-}
-
 // --- areas written from the calibration page, per display -----------------------------
 
 export const TOBII_AREAS_KEY = "skilltree.tobiiDisplayAreas";

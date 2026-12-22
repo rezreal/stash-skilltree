@@ -1,26 +1,21 @@
 // Two lines to put over the marks on the tracker, in fullscreen so that they
-// run down to the picture's lower edge. Nothing is written from here: the
-// result goes into the setup form.
+// run down to the picture's lower edge. The button shows what the tracker holds
+// and what it gets; the caller writes it.
 import type * as ReactTypes from "react";
-import { linedUp, mmText, type KnownLength, type LinedUp, type MarkLines } from "./displaySetup.ts";
+import { linedUp, mmText, type LinedUp, type MarkLines } from "./displaySetup.ts";
 import { settleStage, type Stage } from "./settle.ts";
-import { loadMarksMm, saveMarksMm } from "./storage.ts";
 
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 
 export function MarkAlign(props: {
-  /** the picture width already in the form, used when the marks' distance isn't known */
-  widthMm: string;
-  onUse: (l: LinedUp) => void;
+  /** what the tracker holds, as text */
+  now: string;
+  onWrite: (l: LinedUp) => void;
   onClose: (message?: string) => void;
 }) {
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const [stage, setStage] = React.useState<Stage | undefined>(undefined);
   const [lines, setLines] = React.useState<MarkLines>({ a: 0.35, b: 0.65 });
-  const [known, setKnown] = React.useState<KnownLength>(() => {
-    const marks = loadMarksMm();
-    return marks || !props.widthMm ? { of: "marks", mm: marks } : { of: "width", mm: props.widthMm };
-  });
   const close = React.useRef(props.onClose);
   close.current = props.onClose;
 
@@ -52,7 +47,7 @@ export function MarkAlign(props: {
     };
   }, []);
 
-  const result = stage && linedUp(lines, known, stage.display);
+  const result = stage && linedUp(lines, stage.display);
 
   const line = (key: keyof MarkLines, label: string) => {
     const move = (v: number) => setLines((l) => ({ ...l, [key]: clamp(v) }));
@@ -83,18 +78,6 @@ export function MarkAlign(props: {
     );
   };
 
-  const length = (of: KnownLength["of"], label: string) => (
-    <label className="stp-field">
-      <span>{label}</span>
-      <input
-        type="text"
-        inputMode="decimal"
-        value={known.of === of ? known.mm : result ? mmText(of === "marks" ? result.marksMm : result.widthMm) : ""}
-        onChange={(e) => setKnown({ of, mm: e.currentTarget.value })}
-      />
-    </label>
-  );
-
   return (
     <div ref={rootRef} className="stp-mark-align" role="dialog" aria-label="Line up with the marks on the tracker">
       {!stage ? (
@@ -106,30 +89,22 @@ export function MarkAlign(props: {
               Drag each line exactly above one of the two marks on the tracker. For fine steps click a line and use ← and →
               (with Shift: 10 px).
             </p>
-            <p className="stp-lh stp-muted">
-              Then fill in one of these lengths, the other follows. The distance between the marks only has to be measured once.
-            </p>
-            <div className="stp-form-grid">
-              {length("marks", "Between the marks, mm")}
-              {length("width", "Picture width, mm")}
-            </div>
-            <p className="stp-mono" role="status">
+            <p className="stp-mono stp-lh" role="status">
+              Now: {props.now}
+              <br />
+              New:{" "}
               {result
-                ? `Picture ${mmText(result.widthMm)}×${mmText(result.heightMm)} mm, tracker ${mmText(Math.abs(result.offsetMm))} mm ${result.offsetMm < 0 ? "left" : "right"} of the middle`
-                : "One length is missing."}
+                ? `${mmText(result.widthMm)}×${mmText(result.heightMm)} mm, tracker ${mmText(Math.abs(result.offsetMm))} mm ${result.offsetMm < 0 ? "left" : "right"} of the middle`
+                : "the lines are too close together"}
             </p>
             <div className="stp-overlay-actions">
               <button
                 type="button"
                 className="stp-btn stp-btn-orange stp-btn-sm"
                 disabled={!result}
-                onClick={() => {
-                  if (!result) return;
-                  saveMarksMm(result.marksMm);
-                  props.onUse(result);
-                }}
+                onClick={() => result && props.onWrite(result)}
               >
-                Use these values
+                Write this to the tracker
               </button>
               <button type="button" className="stp-btn stp-btn-outline stp-btn-sm" onClick={() => props.onClose()}>
                 Cancel
