@@ -16,7 +16,7 @@ import type { PresenceState } from "../prompts/presence.ts";
 import { promptSpecs } from "../prompts/specs.ts";
 import { STROKE } from "../prompts/stroke.ts";
 import { isToyAction, POSE, PROMPT_ACTIONS } from "../prompts/types.ts";
-import type { PromptSpec, ViewerAction, ViewerFrame } from "../prompts/types.ts";
+import type { CombineState, PromptSpec, ViewerAction, ViewerFrame } from "../prompts/types.ts";
 import { needsViewerHands } from "./schedule.ts";
 import { actionWords } from "./wording.ts";
 
@@ -137,6 +137,8 @@ export interface WebcamCheckRow {
   hint?: string;
   /** with two cameras: the one it goes by */
   camera?: CameraId;
+  /** decided by the 3D pose of both */
+  combined?: boolean;
   /** holding: how long so far, and how long it takes (ms) */
   heldMs?: number;
   needMs?: number;
@@ -302,6 +304,7 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
       const row: WebcamCheckRow = { action, label: actionWords(action), state, count: e.count, readings };
       if (e.lastAt !== undefined) row.lastAt = e.lastAt;
       if (live.camera !== undefined) row.camera = live.camera;
+      if (live.combined) row.combined = true;
       if (state !== "detected" && e.shown?.hint !== undefined) row.hint = e.shown.hint;
       if (state === "holding" && live.heldMs !== undefined && live.needMs !== undefined) {
         row.heldMs = Math.min(live.heldMs, live.needMs);
@@ -373,6 +376,20 @@ export function webcamStateText(row: WebcamCheckRow): string {
       return "Can't tell";
     default:
       return "No";
+  }
+}
+
+/** how combining two cameras is going, and what to do about it */
+export function combineText(state: CombineState | undefined): { text: string; ok: boolean; hint?: string } {
+  switch (state) {
+    case "combined":
+      return { text: "combined", ok: true };
+    case "same-side":
+      return { text: "not used", ok: false, hint: "Both cameras see you from a similar side. Move Camera 2 further round, best straight to your side." };
+    case "disagree":
+      return { text: "not used", ok: false, hint: "The cameras don't agree on your pose right now. Each check goes by one camera until they do." };
+    default:
+      return { text: "looking for you", ok: false, hint: "Both cameras need to see your shoulders, arms and hips." };
   }
 }
 

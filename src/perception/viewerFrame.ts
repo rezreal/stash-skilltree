@@ -4,7 +4,7 @@
 
 import { ACTION_THRESHOLDS } from "../prompts/actionCheck.ts";
 import { POSE } from "../prompts/types.ts";
-import type { NormPoint, ViewerFrame } from "../prompts/types.ts";
+import type { NormPoint, Point3, ViewerFrame } from "../prompts/types.ts";
 import { headPoseFromMatrix } from "./headPose.ts";
 import { toNormPoints } from "./personFrame.ts";
 import type { LandmarkLike } from "./personFrame.ts";
@@ -303,10 +303,32 @@ export interface ViewerResults {
   matrices?: readonly { data: ArrayLike<number> }[];
   /** PoseLandmarkerResult.landmarks (first pose is used) */
   poses?: readonly (readonly LandmarkLike[])[];
+  /** PoseLandmarkerResult.worldLandmarks: the same body in metres */
+  worldPoses?: readonly (readonly LandmarkLike[])[];
   /** HandLandmarkerResult.landmarks, when the hand model ran for this frame */
   hands?: readonly (readonly LandmarkLike[])[];
   /** webcam frame width / height */
   aspect?: number;
+}
+
+/** Steadies points in space with the filter for pictures: 1 m across is about 0.6 frame heights; depth wobbles about twice as much. */
+function createWorldSteadier(): { push(t: number, points: readonly LandmarkLike[] | undefined, seen: readonly NormPoint[]): Point3[] | undefined; reset(): void } {
+  const ACROSS = 0.6;
+  const DEPTH = 0.3;
+  const across = createPointSteadier();
+  const depth = createPointSteadier();
+  return {
+    push(t, points, seen) {
+      const a = across.push(t, points?.map((p) => ({ x: p.x * ACROSS, y: p.y * ACROSS })), 1);
+      const d = depth.push(t, points?.map((p) => ({ x: (p.z ?? 0) * DEPTH, y: 0 })), 1);
+      if (!a || !d) return undefined;
+      return a.map((p, i) => ({ x: p.x / ACROSS, y: p.y / ACROSS, z: d[i]!.x / DEPTH, visibility: seen[i]?.visibility ?? 1 }));
+    },
+    reset() {
+      across.reset();
+      depth.reset();
+    },
+  };
 }
 
 export interface ViewerFrameMapper {
@@ -325,11 +347,13 @@ export function createViewerFrameMapper(): ViewerFrameMapper {
   let prev: { kind: "pose" | "face"; points: NormPoint[] } | undefined;
   const steadyPose = createPointSteadier();
   const steadyHands = createHandsSteadier();
+  const steadyWorld = createWorldSteadier();
   return {
     reset() {
       prev = undefined;
       steadyPose.reset();
       steadyHands.reset();
+      steadyWorld.reset();
     },
     map(t, r) {
       const face = r.faces?.[0];
@@ -343,7 +367,12 @@ export function createViewerFrameMapper(): ViewerFrameMapper {
         personPresent: personPresent(facePresent, pose),
         handRaised: handRaised(pose),
       };
-      if (pose) frame.pose = pose;
+      if (pose) {
+        frame.pose = pose;
+        const w = r.worldPoses?.[0];
+        const world = steadyWorld.push(t, w?.length === pose.length ? w : undefined, pose);
+        if (world) frame.world = world;
+      }
       if (r.hands) frame.hands = steadyHands.push(t, r.hands.filter((h) => h.length >= 21).map((h) => toNormPoints(h, false)), aspect);
       if (aspect !== undefined) frame.aspect = aspect;
       const raise = handRaise(pose);

@@ -69,6 +69,20 @@ describe("startCameras", () => {
     assert.match(s.cameras!()[1]!.problem!.message, /same camera/);
   });
 
+  it("combines the bodies only when asked, and only while both run", async () => {
+    for (const combine of [true, false]) {
+      const [a, b] = [fake("a"), fake("b")];
+      const s = await startCameras(start(a), start(b), { combine });
+      const got: unknown[] = [];
+      s.onFrame((f) => got.push(f.combine));
+      a.frame(1);
+      b.frame(2);
+      b.fail();
+      a.frame(3);
+      assert.deepEqual(got, combine ? ["searching", "searching", undefined] : [undefined, undefined, undefined]);
+    }
+  });
+
   it("a single second camera counts as the only one", async () => {
     const b = fake("b");
     const s = await startCameras(undefined, start(b));
@@ -154,6 +168,8 @@ describe("the choice of cameras", () => {
     const two = { first: { on: false, id: "a" }, second: { on: true, id: "b" } };
     saveCameras(two, store);
     assert.deepEqual(loadCameras(store), two);
+    saveCameras({ ...two, combine: false }, store);
+    assert.equal(loadCameras(store).combine, false);
     saveCameras({ first: { on: false }, second: { on: false } }, store);
     assert.equal(loadCameras(store).first.on, true);
     text = "{";

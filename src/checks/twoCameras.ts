@@ -1,8 +1,10 @@
 // One or two webcams behind one camera session (camera.ts). Each keeps its
 // own analysis; the second one's frames are marked `camera: 1` and arrive
 // between the first one's, all on the same clock. If one camera fails, the
-// other goes on and the reason is kept in `cameras()`.
+// other goes on and the reason is kept in `cameras()`. With `combine`, frames
+// also carry the 3D body put together from both (perception/combine.ts).
 
+import { createBodyCombiner } from "../perception/combine.ts";
 import { PerceptionError } from "../perception/errors.ts";
 import type { ViewerFrame } from "../prompts/types.ts";
 import { toPerceptionError, type CameraSessionLike, type CameraView } from "./camera.ts";
@@ -12,7 +14,7 @@ export type StartCamera = () => Promise<CameraSessionLike>;
 const deviceOf = (s: CameraSessionLike): string | undefined => s.stream.getVideoTracks?.()[0]?.getSettings?.().deviceId;
 
 /** Starts the given cameras, one after the other (one permission question at a time). */
-export async function startCameras(first: StartCamera | undefined, second: StartCamera | undefined): Promise<CameraSessionLike> {
+export async function startCameras(first: StartCamera | undefined, second: StartCamera | undefined, opts: { combine?: boolean } = {}): Promise<CameraSessionLike> {
   const slots: { session?: CameraSessionLike; problem?: PerceptionError }[] = [{}, {}];
   for (const [i, start] of [first, second].entries()) {
     if (!start) continue;
@@ -34,11 +36,18 @@ export async function startCameras(first: StartCamera | undefined, second: Start
   if (!a.session && !b.session) throw a.problem ?? b.problem ?? new PerceptionError("no-device", "No camera is switched on.");
 
   const alone = !(a.session && b.session);
+  const combiner = opts.combine && !alone ? createBodyCombiner() : undefined;
   const frameCbs = new Set<(f: ViewerFrame) => void>();
   const errorCbs = new Set<(e: PerceptionError) => void>();
   slots.forEach((slot, i) => {
     slot.session?.onFrame((f) => {
       if (i === 1 && !alone) f.camera = 1;
+      if (combiner && a.session && b.session) {
+        combiner.push(i === 1 ? 1 : 0, f.t, f.world);
+        f.combine = combiner.state;
+        const body = combiner.body(f.t);
+        if (body) f.body = body;
+      }
       for (const cb of frameCbs) cb(f);
     });
     slot.session?.onError((e) => {

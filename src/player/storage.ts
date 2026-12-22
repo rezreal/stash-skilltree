@@ -195,6 +195,8 @@ export interface CameraChoice {
 export interface CamerasChoice {
   first: CameraChoice;
   second: CameraChoice;
+  /** false: the two aren't combined into a 3D body */
+  combine?: false;
 }
 
 /** which webcams are used (webcam test page); per browser. The first is on unless only the second is. */
@@ -203,13 +205,13 @@ export function loadCameras(store: StorageLike | undefined = storage()): Cameras
     const c = (v && typeof v === "object" ? v : {}) as { on?: unknown; id?: unknown };
     return { on: typeof c.on === "boolean" ? c.on : on, ...(typeof c.id === "string" && c.id ? { id: c.id } : {}) };
   };
-  let raw: { first?: unknown; second?: unknown } = {};
+  let raw: { first?: unknown; second?: unknown; combine?: unknown } = {};
   try {
     raw = (JSON.parse(store?.getItem(CAMERAS_KEY) ?? "{}") as typeof raw) ?? {};
   } catch {
     // unreadable or blocked: the default
   }
-  const c = { first: one(raw.first, true), second: one(raw.second, false) };
+  const c: CamerasChoice = { first: one(raw.first, true), second: one(raw.second, false), ...(raw.combine === false ? { combine: false as const } : {}) };
   if (!c.first.on && !(c.second.on && c.second.id)) c.first.on = true;
   return c;
 }

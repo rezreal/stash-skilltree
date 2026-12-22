@@ -12,7 +12,9 @@
 import { cameraErrorHelp } from "../checks/gate.ts";
 import { checksSettings } from "../checks/settings.ts";
 import { cameraManager, useViewerPresence } from "../checks/useViewerPresence.ts";
+import { freshBody, viewOf } from "../prompts/body3d.ts";
 import {
+  combineText,
   createWebcamTester,
   groupsNeedHands,
   isSlowRate,
@@ -27,7 +29,8 @@ import {
   type WebcamGroup,
 } from "../checks/webcamTest.ts";
 import { VIEWER_RATE } from "../perception/viewer.ts";
-import type { NormPoint, ViewerFrame } from "../prompts/types.ts";
+import { POSE } from "../prompts/types.ts";
+import type { Body3D, CombineState, NormPoint, ViewerFrame } from "../prompts/types.ts";
 import { usePluginSettings } from "../ui/pluginApi.ts";
 import { router } from "./api.ts";
 import { PLAY_ROUTE, STROKE_CAMERA_ROUTE } from "./common.tsx";
@@ -104,6 +107,8 @@ export function WebcamTestScreen() {
   const cameras = on ? viewer.cameras() : [];
   const two = cameras.filter((c) => c.stream).length === 2;
   const basis = tester.basis(now);
+  const newest = two ? latest.current.reduce((a, f) => (f && (!a || f.t > a.t) ? f : a), undefined as ViewerFrame | undefined) : undefined;
+  const combining = two && chosen.combine !== false;
   // of the shown groups, the newest first: eyes open or hands off are detected most of the time
   const detected = (on ? groups.flatMap(webcamActionsIn) : [])
     .map((a) => tester.row(a, now))
@@ -155,6 +160,19 @@ export function WebcamTestScreen() {
               <input type="checkbox" checked={wide} onChange={(e) => chooseWide(e.currentTarget.checked)} />
               Wide picture
             </label>
+            {chosen.second.on && (
+              <label className="stp-toggle stp-small" title="Works out where your body is in space from both cameras. Off: each check goes by one camera">
+                <input
+                  type="checkbox"
+                  checked={chosen.combine !== false}
+                  onChange={(e) => {
+                    const { combine: _, ...rest } = chosen;
+                    chooseCameras(e.currentTarget.checked ? rest : { ...rest, combine: false });
+                  }}
+                />
+                3D pose from both cameras
+              </label>
+            )}
           </div>
           <div className="stp-camtest">
             <div className="stp-camtest-side">
@@ -165,6 +183,7 @@ export function WebcamTestScreen() {
                   <Picture stream={cameras.find((c) => c.stream)?.stream} frame={latest.current[0]} label="Your camera" />
                 )}
               </div>
+              {combining && <Pose3D body={newest && freshBody(newest)} state={newest?.combine} />}
               <div className="stp-camtest-info">
                 {on ? <Basis basis={basis} two={two} /> : <p className="stp-muted">Starting the camera… allow it if the browser asks.</p>}
                 <div className="stp-row-gap">
@@ -263,6 +282,63 @@ function Picture(props: { stream: MediaStream | undefined; frame: ViewerFrame | 
       </div>
       {props.caption && <span className="stp-small stp-muted">{props.label}</span>}
     </div>
+  );
+}
+
+const BONES: readonly (readonly [number, number])[] = [
+  [POSE.leftShoulder, POSE.rightShoulder],
+  [POSE.leftHip, POSE.rightHip],
+  ...([
+    [POSE.leftShoulder, POSE.leftElbow, POSE.leftWrist, POSE.leftIndex],
+    [POSE.rightShoulder, POSE.rightElbow, POSE.rightWrist, POSE.rightIndex],
+    [POSE.leftShoulder, POSE.leftHip, POSE.leftKnee, POSE.leftAnkle],
+    [POSE.rightShoulder, POSE.rightHip, POSE.rightKnee, POSE.rightAnkle],
+  ] as const).flatMap((c) => c.slice(1).map((p, i) => [c[i]!, p] as const)),
+];
+
+/** the body combined from both cameras, from its front (mirrored, like the pictures) and from its side */
+function Pose3D(props: { body: Body3D | undefined; state: CombineState | undefined }) {
+  const { body } = props;
+  const s = combineText(props.state);
+  return (
+    <div className="stp-camtest-3d">
+      <div className="stp-row">
+        <span className="stp-muted">3D pose</span>
+        <span className={s.ok ? "stp-blue" : "stp-orange"}>{s.text}</span>
+      </div>
+      {body && s.ok ? (
+        <div className="stp-camtest-figures">
+          <Figure points={viewOf(body, "front")} label="From the front" mirrored />
+          <Figure points={viewOf(body, "side")} label="From the side" />
+        </div>
+      ) : (
+        s.hint && <p className="stp-small stp-orange">{s.hint}</p>
+      )}
+    </div>
+  );
+}
+
+function Figure(props: { points: NormPoint[] | undefined; label: string; mirrored?: boolean }) {
+  const p = props.points;
+  if (!p) return null;
+  const seen = (i: number) => (p[i]?.visibility ?? 1) >= 0.5;
+  // the hips stay in the middle: the figure stands still while the person does
+  const hips = { x: (p[POSE.leftHip]!.x + p[POSE.rightHip]!.x) / 2, y: (p[POSE.leftHip]!.y + p[POSE.rightHip]!.y) / 2 };
+  const x = (i: number) => (props.mirrored ? -1 : 1) * (p[i]!.x - hips.x);
+  const y = (i: number) => p[i]!.y - hips.y;
+  return (
+    <figure>
+      <svg viewBox="-0.9 -1 1.8 2" role="img" aria-label={`Your 3D pose. ${props.label}`}>
+        {BONES.filter(([a, b]) => seen(a) && seen(b)).map(([a, b]) => (
+          <line key={`${a}-${b}`} x1={x(a)} y1={y(a)} x2={x(b)} y2={y(b)} />
+        ))}
+        {seen(POSE.nose) && <circle cx={x(POSE.nose)} cy={y(POSE.nose)} r={0.09} />}
+        {[POSE.leftWrist, POSE.rightWrist].filter(seen).map((i) => (
+          <circle key={i} className="is-hand" cx={x(i)} cy={y(i)} r={0.045} />
+        ))}
+      </svg>
+      <figcaption className="stp-small stp-muted">{props.label}</figcaption>
+    </figure>
   );
 }
 
@@ -384,7 +460,7 @@ function CheckRow(props: { row: WebcamCheckRow; live: boolean; now: number }) {
       </div>
       <div className="stp-camtest-result">
         <span className="stp-camtest-state">{live ? webcamStateText(row) : "–"}</span>
-        {live && row.camera !== undefined && <span className="stp-small stp-muted">Camera {row.camera + 1}</span>}
+        {live && row.camera !== undefined && <span className="stp-small stp-muted">{row.combined ? "3D pose" : `Camera ${row.camera + 1}`}</span>}
         {count && <span className="stp-small stp-muted">{count}</span>}
       </div>
     </li>

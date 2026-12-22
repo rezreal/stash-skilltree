@@ -17,6 +17,7 @@
 //   Toy Sync while it runs (schedule.ts releaseFor), and denies it during
 //   edge and no_orgasm windows.
 
+import { spaceHands } from "./body3d.ts";
 import { createHoldTracker } from "./hold.ts";
 import { POSTURE_HINTS } from "./posture.ts";
 import { cameraOf, createCameraPicker, strokeClear } from "./cameraPick.ts";
@@ -104,7 +105,7 @@ export function createToyCheck(spec: PromptSpec, action: ToyAction, opts?: ToyCh
     } else {
       const id = cameraOf(f);
       tracker = id === 0 ? camera : camera2;
-      state = tracker.push(f.t, f.pose, f.aspect);
+      state = tracker.push(f.t, f.pose, f.aspect, spaceHands(f));
       picker.push(id, f.t, state === "unknown" ? 0 : strokeClear(f));
       if (picker.active !== id) return;
     }

@@ -71,6 +71,14 @@ and in a clip's sensors panel. Press **Turn on the camera** and try the actions:
   **Camera 2**. Each check then goes by the camera that sees you more clearly,
   in clips too. Camera 1 should face you. Two cameras take twice the work, so
   watch the analysis rate; you can switch either one off.
+- **3D pose:** with two cameras Skilltree also works out where your body is in
+  space, and draws it from the front and the side. Nothing to calibrate: it
+  lines the cameras up on your body in about a second, and again if you move
+  one. Put Camera 2 at least 40° round from Camera 1, best straight to your side;
+  both need to see your shoulders, arms and hips. It recognises strokes towards
+  a camera, notices a hand that is only in line with your face, your other hand
+  or your crotch, and judges yoga poses seen from the wrong side. A result it
+  decided says **3D pose**. Switch it off to compare.
 - **The groups** at the top show only some checks. If the analysis is slow, pick
   a group other than Hands: finding single fingers takes extra time.
 

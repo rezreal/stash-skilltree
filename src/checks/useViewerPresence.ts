@@ -49,7 +49,7 @@ export function cameraManager(): CameraManager {
             throw err;
           });
         const second = c.second.on && c.second.id ? () => open(c.second.id) : undefined;
-        return startCameras(c.first.on || !second ? first : undefined, second);
+        return startCameras(c.first.on || !second ? first : undefined, second, { combine: c.combine !== false });
       },
       rateHz: VIEWER_RATE.idle,
     });

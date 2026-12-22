@@ -172,6 +172,30 @@ export interface NormPoint {
   visibility?: number;
 }
 
+/** A point in space, metres. */
+export interface Point3 {
+  x: number;
+  y: number;
+  z: number;
+  visibility?: number;
+}
+
+/** The viewer's body from two webcams (perception/combine.ts): 33 pose points, y straight down, x to the first camera's right, z away from it. */
+export interface Body3D {
+  /** ms, like ViewerFrame.t */
+  t: number;
+  points: Point3[];
+}
+
+/**
+ * How combining two webcams is going:
+ * - searching: not enough of the body in both pictures yet
+ * - disagree: the two bodies don't fit together (one is misread, or a camera was moved)
+ * - same-side: the cameras look from too similar a direction to help each other
+ * - combined
+ */
+export type CombineState = "searching" | "disagree" | "same-side" | "combined";
+
 /** MediaPipe pose landmark indices (33-point BlazePose model) used here. */
 export const POSE = {
   nose: 0,
@@ -228,6 +252,11 @@ export interface ViewerFrame {
   camera?: 0 | 1;
   /** 33-point BlazePose landmarks of the viewer, normalized to the webcam frame, with visibility */
   pose?: NormPoint[];
+  /** the body as this camera alone guesses it in space: metres, x right, y down, z away */
+  world?: Point3[];
+  /** the body combined from both webcams, and how that is going; absent with one */
+  body?: Body3D;
+  combine?: CombineState;
   /** the webcam picture is too dark to find the points well (perception/light.ts) */
   dark?: boolean;
   /** webcam frame width / height, to measure pose angles undistorted (default 4/3) */

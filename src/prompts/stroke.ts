@@ -54,6 +54,11 @@ export const STROKE = {
   zoneY: 0.6,
   /** the zone across the axis from the side, where strokes reach outward */
   sideZoneX: 0.9,
+  /** in space: a hand this far behind the hips' line is off the lap */
+  behind: 0.3,
+  /** in space points wobble more: a swing must be this big (about 5 cm) and one more is needed */
+  spaceSwing: 0.15,
+  spaceSwings: 3,
   /** the unit: this share of the torso's length (shoulders to hips) */
   torsoUnit: 0.65,
   /** seen from the side: hips narrower than this share of the torso's length */
@@ -87,6 +92,9 @@ export const HANDS_OFF = {
   breastY: -1.1,
   /** no part of a hand nearer to one than this (about 15 cm) */
   breast: 0.4,
+  /** in space: how far out of the front the crotch and the breasts are */
+  crotchOut: 0.2,
+  breastOut: 0.3,
   /** hands once away stay so until this share of the distances, so a hand at the limit doesn't flicker */
   stay: 0.9,
 } as const;
@@ -176,8 +184,8 @@ export function handReach(points: readonly RelPoint[] | undefined): HandsOffReac
   if (!points?.length) return undefined;
   const H = HANDS_OFF;
   return {
-    crotch: Math.min(...points.map((p) => Math.hypot(p.x, p.y - H.crotchY))),
-    breast: Math.min(...points.map((p) => Math.hypot(Math.abs(p.x) - H.breastX, p.y - H.breastY))),
+    crotch: Math.min(...points.map((p) => Math.hypot(p.x, p.y - H.crotchY, p.out === undefined ? 0 : p.out - H.crotchOut))),
+    breast: Math.min(...points.map((p) => Math.hypot(Math.abs(p.x) - H.breastX, p.y - H.breastY, p.out === undefined ? 0 : p.out - H.breastOut))),
   };
 }
 
@@ -276,14 +284,22 @@ export interface RelPoint {
   x: number;
   y: number;
   side?: boolean;
+  /** known in space (body3d.ts): how far out of the body's front; x is then only sideways */
+  out?: number;
 }
 
 /** wrists body-relative (wristRel's units), by hand; a missing hand is not seen */
 export type RelHands = { left?: RelPoint; right?: RelPoint };
 
+/** the wrists in space, from two webcams combined at time t (body3d.ts) */
+export interface SpaceHands {
+  t: number;
+  hands: RelHands;
+}
+
 export interface StrokeTracker {
   /** one webcam frame; returns whether the viewer is stroking right now */
-  push(t: number, pose: readonly NormPoint[] | undefined, aspect?: number): StrokeState;
+  push(t: number, pose: readonly NormPoint[] | undefined, aspect?: number, space?: SpaceHands): StrokeState;
   /**
    * the same from wrists already placed body-relative (WebXR hand tracking,
    * xrBody.ts); `hint` says why neither hand is there
@@ -293,6 +309,8 @@ export interface StrokeTracker {
   ratePerMin(t: number): number | undefined;
   /** what keeps the camera from judging (framing), when the last frame was unknown */
   readonly hint: string | undefined;
+  /** the last frame's stroking was seen only in space, not in the picture */
+  readonly inSpace: boolean;
   /** what the last frame was judged by; undefined when no hand could be placed */
   readonly measure: StrokeMeasure | undefined;
   reset(): void;
@@ -308,12 +326,13 @@ export interface StrokeMeasure {
   swing: number;
 }
 
-export function createStrokeTracker(cal?: StrokeCalibration): StrokeTracker {
+export function createStrokeTracker(cal?: StrokeCalibration, inSpaceOnly = false): StrokeTracker {
   const S = STROKE;
   const hands = ["left", "right"] as const;
   const cy = cal?.cy ?? S.defaultCy;
   const amplitude = cal?.amplitude ?? S.defaultAmplitude;
-  const amp = Math.max(S.minSwing, S.swingShare * amplitude);
+  const amp = inSpaceOnly ? S.spaceSwing : Math.max(S.minSwing, S.swingShare * amplitude);
+  const need = inSpaceOnly ? S.spaceSwings : 2;
   // a calibrated slow stroke may leave more time between swings
   const gap = cal ? Math.min(S.maxGapMs, Math.max(S.gapMs, 1000 / cal.rateHz)) : S.gapMs;
   const swings = {
@@ -323,10 +342,14 @@ export function createStrokeTracker(cal?: StrokeCalibration): StrokeTracker {
   const all = [swings.left.along, swings.left.outward, swings.right.along, swings.right.outward];
   let hint: string | undefined;
   let measure: StrokeMeasure | undefined;
+  /** the same over the wrists in space; the calibration is one camera's, so without it */
+  let space: { tracker: StrokeTracker; t: number; state: StrokeState } | undefined;
+  let inSpace = false;
 
   const inZone = (h: "left" | "right", p: RelPoint) => {
     // the other hand strokes at the mirrored place; from the side both are in front
     const cx = cal ? (h === cal.hand || p.side ? cal.cx : -cal.cx) : 0;
+    if (p.out !== undefined && (p.out > S.sideZoneX || p.out < -S.behind)) return false;
     return Math.abs(p.x - cx) <= (p.side ? S.sideZoneX : S.zoneX) && Math.abs(p.y - cy) <= S.zoneY;
   };
 
@@ -344,13 +367,13 @@ export function createStrokeTracker(cal?: StrokeCalibration): StrokeTracker {
       }
       const { along, outward } = swings[h];
       along.push(t, p.y);
-      if (p.side) outward.push(t, p.x);
-      for (const sw of p.side ? [along, outward] : [along]) {
+      const out = p.out ?? (p.side ? p.x : undefined);
+      if (out !== undefined) outward.push(t, out);
+      for (const sw of out !== undefined ? [along, outward] : [along]) {
         if (!measure?.inZone || sw.travel > measure.travel) measure = { inZone: true, travel: sw.travel, swing: amp };
-        // the last two swings close together, the last one recent
-        const last = sw.times[sw.times.length - 1];
-        const prev = sw.times[sw.times.length - 2];
-        if (last !== undefined && prev !== undefined && t - last <= gap && last - prev <= 2 * gap) stroking = true;
+        // the last swings close together, the last one recent
+        const recent = sw.times.slice(-need);
+        if (recent.length === need && t - recent[need - 1]! <= gap && recent.every((x, i) => i === 0 || x - recent[i - 1]! <= 2 * gap)) stroking = true;
       }
     }
     if (!seen) {
@@ -362,13 +385,26 @@ export function createStrokeTracker(cal?: StrokeCalibration): StrokeTracker {
   }
 
   return {
-    push(t, pose, aspect = 4 / 3) {
+    push(t, pose, aspect = 4 / 3, seen) {
       const placed: RelHands = {};
       for (const h of hands) {
         const p = wristRel(pose, h, aspect);
         if (p) placed[h] = p;
       }
-      return judge(t, placed, () => strokeFraming(pose, aspect).hint ?? FRAMING_HINTS.hands);
+      const state = judge(t, placed, () => strokeFraming(pose, aspect).hint ?? FRAMING_HINTS.hands);
+      inSpace = false;
+      if (!seen) return state;
+      space ??= { tracker: createStrokeTracker(undefined, true), t: -Infinity, state: "unknown" };
+      if (seen.t > space.t) {
+        space.t = seen.t;
+        space.state = space.tracker.pushRel(seen.t, seen.hands);
+      }
+      // a stroke seen either way is one: the picture misses those towards the camera
+      if (state === "in" || space.state === "unknown" || (state === "out" && space.state === "out")) return state;
+      inSpace = space.state === "in";
+      measure = space.tracker.measure;
+      hint = undefined;
+      return space.state;
     },
     pushRel(t, placed, why) {
       return judge(t, placed, () => why ?? FRAMING_HINTS.hands);
@@ -383,16 +419,22 @@ export function createStrokeTracker(cal?: StrokeCalibration): StrokeTracker {
         const perMin = ((recent.length - 1) / 2 / span) * 60_000;
         best = best === undefined ? perMin : Math.max(best, perMin);
       }
-      return best;
+      const other = space?.tracker.ratePerMin(t);
+      return other === undefined ? best : Math.max(best ?? 0, other);
     },
     get hint() {
       return hint;
+    },
+    get inSpace() {
+      return inSpace;
     },
     get measure() {
       return measure;
     },
     reset() {
       for (const sw of all) sw.reset();
+      space = undefined;
+      inSpace = false;
       hint = undefined;
       measure = undefined;
     },

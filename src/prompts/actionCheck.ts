@@ -48,6 +48,7 @@
 // measured values with the limits they are held against, and what is missing.
 // It never changes a result.
 
+import { assessBody, bodyHandPoints, freshBody, handsApart3D, handToFace3D, spaceHands, wrongSide } from "./body3d.ts";
 import { createHoldTracker, createShareTracker, isSustained, sharePercentText, SUSTAINED_MIN_SHARE } from "./hold.ts";
 import { assessPosture, isPoseAction, POSTURE_HINTS } from "./posture.ts";
 import { cameraOf, clearFor, createCameraPicker, type CameraId } from "./cameraPick.ts";
@@ -205,6 +206,8 @@ export interface ActionLive {
   spent?: boolean;
   /** with two webcams: the one the check goes by */
   camera?: CameraId;
+  /** decided by the 3D body combined from both webcams */
+  combined?: boolean;
 }
 
 export interface ActionCheck {
@@ -471,6 +474,8 @@ function createCameraCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionC
   let liveHint: (f: ViewerFrame) => string | undefined = () => hints?.latest;
   let hints: HintTracker | undefined;
   let absentResets = false;
+  /** the 3D body decided the last frame */
+  let combined = false;
   let label: string;
   const both = (f: ViewerFrame): [number, number] | undefined =>
     f.eyeBlinkLeft === undefined || f.eyeBlinkRight === undefined ? undefined : [f.eyeBlinkLeft, f.eyeBlinkRight];
@@ -654,8 +659,10 @@ function createCameraCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionC
       let near: HandsOffReach | undefined;
       let away = false;
       const judgeOff = (f: ViewerFrame, stroking: boolean): PostureVerdict => {
+        const b = f.xr ? undefined : freshBody(f);
+        const deep = b ? bodyHandPoints(b) : {};
         const points = f.xr ? { left: f.xr.hands.left && [f.xr.hands.left], right: f.xr.hands.right && [f.xr.hands.right] } : handPointsRel(f.pose, f.aspect);
-        const reach = [handReach(points.left), handReach(points.right)];
+        const reach = [inSpace(handReach(points.left), handReach(deep.left)), inSpace(handReach(points.right), handReach(deep.right))];
         const seen = reach.filter((r) => r !== undefined);
         near = seen.length ? { crotch: Math.min(...seen.map((r) => r.crotch)), breast: Math.min(...seen.map((r) => r.breast)) } : undefined;
         const share = away ? HANDS_OFF.stay : 1;
@@ -676,8 +683,9 @@ function createCameraCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionC
         if (f.xr) {
           stroke = xrStroke ??= createStrokeTracker(opts?.xrStroke);
           s = stroke.pushRel(f.t, f.xr.hands, f.xr.hint ?? XR_HINTS.hands);
-        } else s = camera.push(f.t, f.pose, f.aspect);
+        } else s = camera.push(f.t, f.pose, f.aspect, spaceHands(f));
         judged = stroke;
+        combined = stroke.inSpace;
         near = undefined;
         const v: PostureVerdict = s === "unknown" ? { state: s, hint: stroke.hint ?? POSTURE_HINTS.notInView } : off ? judgeOff(f, s === "in") : { state: s };
         tracker.push(f.t, v);
@@ -701,11 +709,26 @@ function createCameraCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionC
         label = action.replace(/_/g, " ");
         const tracker = createHintTracker();
         hints = tracker;
+        const fromBothSides = (f: ViewerFrame): PostureVerdict => {
+          const v = assessPosture(action, f.pose, f.aspect);
+          const b = freshBody(f);
+          if (!b) return v;
+          if (wrongSide(v)) {
+            const w = assessBody(action, b);
+            combined = w !== undefined;
+            return w ?? v;
+          }
+          if (action === "hands_together" && v.state === "in" && (handsApart3D(b) ?? 0) > 1) {
+            combined = true;
+            return { state: "out", hint: POSTURE_HINTS.handsTogether };
+          }
+          return v;
+        };
         classify = (f) => {
           const v: PostureVerdict = f.xr
             ? (f.xr.poses[action as XRPoseAction] ?? { state: "unknown", hint: XR_HINTS.notInVR })
             : f.personPresent
-              ? assessPosture(action, f.pose, f.aspect)
+              ? fromBothSides(f)
               : { state: "unknown", hint: POSTURE_HINTS.notInView };
           tracker.push(f.t, v);
           return v.state;
@@ -730,7 +753,10 @@ function createCameraCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionC
   let last: { frame: ViewerFrame; state: HoldState; gated: boolean } | undefined;
   return {
     spec,
-    push(f) {
+    push(frame) {
+      combined = false;
+      const f = atFace(frame);
+      if (f !== frame) combined = action === "hand_to_mouth" || action === "drink" || action === "sniff";
       last = { frame: f, state: "unknown", gated: true };
       if (faceGated && !f.facePresent) {
         if (absentResets) {
@@ -746,6 +772,7 @@ function createCameraCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionC
     },
     live() {
       const r: ActionLive = { state: last?.state ?? "unknown", readings: [], heldMs: hold.runMs, needMs: hold.needMs };
+      if (combined) r.combined = true;
       if (last?.gated) r.hint = LIVE_HINTS.showFace;
       else if (last) {
         r.readings = measure(last.frame).filter((m): m is ActionReading => m !== undefined);
@@ -783,6 +810,26 @@ function createCameraCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionC
       last = undefined;
     },
   };
+}
+
+// --- the 3D body ------------------------------------------------------------------
+
+/** a hand's distances in the picture are the least they can be; in space they may be more, with a margin for a misplaced depth */
+function inSpace(flat: HandsOffReach | undefined, deep: HandsOffReach | undefined): HandsOffReach | undefined {
+  if (!flat || !deep) return flat ?? deep;
+  return { crotch: Math.max(flat.crotch, deep.crotch / 1.2), breast: Math.max(flat.breast, deep.breast / 1.2) };
+}
+
+/** a hand in line with the face but well in front of it isn't at it */
+function atFace(f: ViewerFrame): ViewerFrame {
+  if (!f.handToMouth && !f.handToNose) return f;
+  const b = freshBody(f);
+  const far = b && handToFace3D(b);
+  if (far === undefined || far <= 1) return f;
+  const out = { ...f };
+  if (f.handToMouth) Object.assign(out, { handToMouth: false, handToMouthReach: Math.max(far, f.handToMouthReach ?? 0) });
+  if (f.handToNose) Object.assign(out, { handToNose: false, handToNoseReach: Math.max(far, f.handToNoseReach ?? 0) });
+  return out;
 }
 
 // --- readings for live() -----------------------------------------------------------

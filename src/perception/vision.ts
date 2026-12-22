@@ -292,6 +292,7 @@ export async function createVision(opts: VisionOptions = {}): Promise<Vision> {
             blendshapes: f.faceBlendshapes,
             matrices: f.facialTransformationMatrixes,
             poses: p.landmarks,
+            worldPoses: p.worldLandmarks,
             ...(h ? { hands: h } : {}),
             aspect: video.videoWidth / video.videoHeight,
           });

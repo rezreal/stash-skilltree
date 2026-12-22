@@ -427,8 +427,22 @@ result, measured value and limit.
   visibility of the parts the action needs, a face turned to the camera, with a
   margin and a dwell time), because positions from two pictures can't be mixed.
   Actions towards or away from the camera, and the stroke calibration, stay with
-  the first. If one camera fails, the other goes on. Not built: a 3D pose from
-  both (MediaPipe's `worldLandmarks` per camera, lined up on the body).
+  the first. If one camera fails, the other goes on.
+- Both cameras' `worldLandmarks` are combined into one 3D body
+  (`src/perception/combine.ts`, `ViewerFrame.body`; switch on this page, on by
+  default). The turn between the cameras is found from the two bodies, gathered
+  over 15 s, and learnt anew when they stop agreeing. Each camera counts a tenth
+  along its own line of sight; bodies are interpolated to the same moment; down
+  is square to both cameras' horizontal axes, so tilted cameras are fine. Below
+  about 40° between the cameras, or while they disagree, it isn't used.
+- Picture points are measured and 3D partly guessed, so 3D only adds
+  (`src/prompts/body3d.ts`): strokes out from the body's front (bigger swings and
+  one more of them than in a picture), poses a camera sees from the wrong side
+  (the 3D body is looked at from the right one, same rules), and a hand that is
+  in line with the face, the other hand or the crotch but not near it. The stroke
+  calibration stays the first camera's.
+- `hands_off` needs both hands seen and away from the crotch and the breasts
+  (`HANDS_OFF`, in torso lengths), not just no stroking.
 - The camera starts on a click and stops with Stop or on leaving. Nothing is
   recorded, stored, sent or paid.
 
