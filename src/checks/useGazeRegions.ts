@@ -15,7 +15,7 @@
 import type { VideoBox, PersonFrame } from "../prompts/types.ts";
 import { createRegionHeatmap, regionMap, type RegionHeatmap, type RegionSeconds } from "../prompts/regionHeatmap.ts";
 import { clampRate, nextDelay } from "../perception/time.ts";
-import { createVision, type PersonAnalyzer, type Vision } from "../perception/vision.ts";
+import { createPersonAnalyzer, type PersonAnalyzer } from "../perception/vision.ts";
 import { subscribeGaze, useGaze } from "../player/useGaze.ts";
 import { videoBoxOf } from "./usePromptChecks.ts";
 
@@ -91,9 +91,9 @@ export function useGazeRegions(input: GazeRegionsInput): GazeRegions {
     if (!on) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let vision: Vision | undefined;
     let bound: { video: HTMLVideoElement; analyzer: PersonAnalyzer } | undefined;
     let binding = false;
+    let analysing = false;
     let failures = 0;
     let failed = false;
     const rate = clampRate(HEATMAP_ANALYSIS_HZ, HEATMAP_ANALYSIS_HZ);
@@ -104,31 +104,40 @@ export function useGazeRegions(input: GazeRegionsInput): GazeRegions {
       console.warn(`[skilltree] gaze regions: ${what}: ${message(err)}`);
     };
 
-    createVision().then(
-      (v) => {
-        if (stopped) v.dispose();
-        else vision = v;
-      },
-      (err: unknown) => fail("MediaPipe could not be loaded", err),
-    );
-
     const bind = (video: HTMLVideoElement): void => {
-      if (!vision || binding || bound?.video === video) return;
+      if (binding || bound?.video === video) return;
       bound?.analyzer.dispose();
       bound = undefined;
       binding = true;
-      const v = vision;
-      v.personAnalyzer(video, { pose: true, face: true, hands: false }).then(
+      createPersonAnalyzer(video, { pose: true, face: true, hands: false }).then(
         (analyzer) => {
           binding = false;
-          if (stopped || vision !== v) analyzer.dispose();
+          if (stopped) analyzer.dispose();
           else bound = { video, analyzer };
         },
         (err: unknown) => {
           binding = false;
-          fail("the models could not be created", err);
+          fail("MediaPipe could not be started", err);
         },
       );
+    };
+
+    // beside the tick, one picture at a time
+    const analyse = (b: { video: HTMLVideoElement; analyzer: PersonAnalyzer }, t: number, started: number): void => {
+      analysing = true;
+      void b.analyzer.analyze(t, started, { pose: true, face: true, hands: false }).then((frame) => {
+        analysing = false;
+        // a frame of the prompt checks that came in meanwhile is the newer one
+        if (stopped || failed || bound !== b || fedAtRef.current > started) return;
+        const box = videoBoxOf(b.video);
+        if (frame && box) {
+          failures = 0;
+          regionsVtRef.current = t;
+          heatmap.setRegions(performance.now(), regionMap(frame, box));
+        } else if (b.analyzer.lastError !== undefined && ++failures >= MAX_FAILURES) {
+          fail("video analysis keeps failing", b.analyzer.lastError);
+        }
+      });
     };
 
     const tick = (): void => {
@@ -158,16 +167,8 @@ export function useGazeRegions(input: GazeRegionsInput): GazeRegions {
         } catch {
           counting = false;
         }
-        if (counting && !fedRecently && bound?.video === video) {
-          const frame = bound.analyzer.analyze(t, started, { pose: true, face: true, hands: false });
-          const box = videoBoxOf(video);
-          if (frame && box) {
-            failures = 0;
-            regionsVtRef.current = t;
-            heatmap.setRegions(performance.now(), regionMap(frame, box));
-          } else if (bound.analyzer.lastError !== undefined && ++failures >= MAX_FAILURES) {
-            fail("video analysis keeps failing", bound.analyzer.lastError);
-          }
+        if (counting && !fedRecently && !analysing && bound?.video === video) {
+          analyse(bound, t, started);
         }
       }
       if (!stopped && !failed) timer = setTimeout(tick, nextDelay(rate, started, performance.now()));
@@ -179,8 +180,6 @@ export function useGazeRegions(input: GazeRegionsInput): GazeRegions {
       if (timer !== undefined) clearTimeout(timer);
       bound?.analyzer.dispose();
       bound = undefined;
-      vision?.dispose();
-      vision = undefined;
       heatmap.setRegions(performance.now(), undefined);
       regionsVtRef.current = undefined;
     };

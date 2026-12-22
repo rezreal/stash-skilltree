@@ -1,9 +1,17 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createContext, runInContext } from "node:vm";
-import { startDetector, startWorkerDetector, workerSource, type FromWorker, type ModelUrls, type ToWorker, type WorkerLike } from "../../src/perception/viewerEngine.ts";
+import { startDetector, startWorkerDetector, workerSource, type FromWorker, type ModelSetup, type ToWorker, type WorkerLike } from "../../src/perception/engine.ts";
 
-const URLS: ModelUrls = { bundle: "b.js", wasm: "w", face: "f", pose: "p", hands: "h" };
+const URLS: ModelSetup = {
+  bundle: "b.js",
+  wasm: "w",
+  face: { model: "f", count: 1, full: true },
+  pose: { model: "p", count: 1 },
+  hands: { model: "h", count: 2, later: true },
+};
+const NO_HANDS = { face: true, pose: true, hands: false };
+const ALL = { face: true, pose: true, hands: true };
 
 /** a stand-in for MediaPipe; `broken` delegates can't create models */
 function fakeLib(broken: string[] = []) {
@@ -55,18 +63,30 @@ describe("the detection worker", () => {
     const p = picture();
     const d = await startWorkerDetector(URLS, { open: () => s.w, grab: async () => p as unknown as ImageBitmap });
     assert.deepEqual([d.where, d.delegates, s.loaded], ["worker", { face: "GPU", pose: "GPU" }, ["b.js"]]);
-    const r = await d.detect(video, 1, false);
+    const r = await d.detect(video, 1, NO_HANDS);
     assert.equal(r.blendshapes![0]!.categories[0]!.score, 0.4);
     assert.equal(r.worldPoses![0]![0]!.z, 3);
     assert.equal(r.hands, undefined);
     assert.equal(p.closed, true, "the picture is freed");
     // the hand model loads on the first request
-    assert.equal((await d.detect(video, 2, true)).hands, undefined);
+    assert.equal((await d.detect(video, 2, ALL)).hands, undefined);
     await tick();
-    assert.equal((await d.detect(video, 3, true)).hands!.length, 1);
+    assert.equal((await d.detect(video, 3, ALL)).hands!.length, 1);
     d.close();
     assert.equal(s.w.stopped, true);
-    await assert.rejects(d.detect(video, 4, false), /closed/);
+    await assert.rejects(d.detect(video, 4, NO_HANDS), /closed/);
+  });
+
+  it("creates and runs only the parts asked for", async () => {
+    // the video's setup: hands from the start, no blendshapes
+    const setup: ModelSetup = { bundle: "b.js", wasm: "w", pose: { model: "p", count: 2 }, hands: { model: "h", count: 4 } };
+    const d = await startWorkerDetector(setup, { open: () => sandbox().w, grab: async () => picture() as unknown as ImageBitmap });
+    assert.deepEqual(d.delegates, { pose: "GPU", hands: "GPU" });
+    const r = await d.detect(video, 1, ALL);
+    assert.deepEqual([r.faces, r.blendshapes, r.poses!.length, r.hands!.length], [undefined, undefined, 1, 1]);
+    const poseOnly = await d.detect(video, 2, { face: false, pose: true, hands: false });
+    assert.deepEqual([poseOnly.poses!.length, poseOnly.hands], [1, undefined]);
+    d.close();
   });
 
   it("falls back to the CPU inside the worker", async () => {
@@ -78,9 +98,9 @@ describe("the detection worker", () => {
   it("a picture that fails is one failure, not the end", async () => {
     let bad = true;
     const d = await startWorkerDetector(URLS, { open: () => sandbox().w, grab: async () => picture(bad) as unknown as ImageBitmap });
-    await assert.rejects(d.detect(video, 1, false), /bad picture/);
+    await assert.rejects(d.detect(video, 1, NO_HANDS), /bad picture/);
     bad = false;
-    assert.equal((await d.detect(video, 2, false)).poses!.length, 1);
+    assert.equal((await d.detect(video, 2, NO_HANDS)).poses!.length, 1);
     d.close();
   });
 
@@ -97,9 +117,9 @@ describe("the detection worker", () => {
     for (const how of ["hang", "crash"]) {
       const s = sandbox();
       const d = await startWorkerDetector(URLS, { open: () => s.w, grab: async () => picture() as unknown as ImageBitmap, frameMs: 20 });
-      await d.detect(video, 0, false); // the first may take longer
+      await d.detect(video, 0, NO_HANDS); // the first may take longer
       s.w.postMessage = () => void (how === "crash" && s.w.onerror?.({ message: "out of memory" }));
-      await assert.rejects(d.detect(video, 1, false), how === "crash" ? /out of memory/ : /doesn't answer/);
+      await assert.rejects(d.detect(video, 1, NO_HANDS), how === "crash" ? /out of memory/ : /doesn't answer/);
       assert.equal(s.w.stopped, true);
     }
   });
@@ -108,7 +128,7 @@ describe("the detection worker", () => {
     const lib = fakeLib();
     const d = await startDetector(async () => lib as never, URLS);
     assert.equal(d.where, "page");
-    assert.equal((await d.detect(video, 1, false)).faces!.length, 1);
+    assert.equal((await d.detect(video, 1, NO_HANDS)).faces!.length, 1);
     d.close();
     assert.deepEqual(lib.closed, ["face", "pose"]);
   });

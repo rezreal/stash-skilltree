@@ -31,7 +31,7 @@ import type { GazeAttentionSample } from "../gaze/types.ts";
 import { clampRate, nextDelay } from "../perception/time.ts";
 import { VIEWER_RATE } from "../perception/viewer.ts";
 import { createSpeech, type Speech } from "../perception/speech.ts";
-import { createVision, type PersonAnalyzer, type Vision } from "../perception/vision.ts";
+import { createPersonAnalyzer, type PersonAnalyzer, type PersonParts } from "../perception/vision.ts";
 import type { PerceptionError } from "../perception/errors.ts";
 import { createToySyncWatch, sendRelease, type ToySyncWatch } from "../integrations/toysync.ts";
 import { loadStrokeCalibration, loadXRStrokeCalibration } from "../player/storage.ts";
@@ -250,7 +250,6 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
   const videoTimeRef = React.useRef<number | undefined>(undefined);
 
   const speechRef = React.useRef<Speech | undefined>(undefined);
-  const visionRef = React.useRef<Vision | undefined>(undefined);
   const analyzerRef = React.useRef<{ video: HTMLVideoElement; analyzer: PersonAnalyzer } | undefined>(undefined);
 
   const viewer = input.viewer;
@@ -336,29 +335,13 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
     };
   }, [live, rt, patchStatus]);
 
-  // --- vision: MediaPipe early, the analyzer bound to the current <video> ----------
+  // --- vision: the analyzer is bound to the current <video> by the tick below -------
   React.useEffect(() => {
     if (!live || rt.analysisTargets.length === 0) return;
-    let disposed = false;
-    patchStatus({ vision: { state: "loading" } });
-    createVision().then(
-      (v) => {
-        if (disposed) {
-          v.dispose();
-          return;
-        }
-        visionRef.current = v; // stays "loading" until the analyzer is bound (models)
-      },
-      (err: unknown) => {
-        if (!disposed) patchStatus({ vision: { state: "error", message: message(err) } });
-      },
-    );
+    patchStatus({ vision: { state: "loading" } }); // until the analyzer is bound (models)
     return () => {
-      disposed = true;
       analyzerRef.current?.analyzer.dispose();
       analyzerRef.current = undefined;
-      visionRef.current?.dispose();
-      visionRef.current = undefined;
       patchStatus({ vision: { state: "off" } });
     };
   }, [live, rt, patchStatus]);
@@ -421,21 +404,21 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
     let viewerHands = false;
     let release: boolean | undefined;
     let binding = false;
+    let analysing = false;
     let failures = 0;
     const rate = clampRate(CHECKS_TICK_HZ, CHECKS_TICK_HZ);
 
     const ensureAnalyzer = (video: HTMLVideoElement | null): void => {
-      const vision = visionRef.current;
-      if (!vision || !video || binding || statusRef.current.vision.state === "error") return;
+      if (!video || binding || statusRef.current.vision.state === "error") return;
       if (analyzerRef.current?.video === video) return;
       analyzerRef.current?.analyzer.dispose();
       analyzerRef.current = undefined;
       binding = true;
       patchStatus({ vision: { state: "loading" } }); // the models download now
-      vision.personAnalyzer(video, personPartsFor(rt.analysisTargets.map((s) => s.target))).then(
+      createPersonAnalyzer(video, personPartsFor(rt.analysisTargets.map((s) => s.target))).then(
         (analyzer) => {
           binding = false;
-          if (stopped || visionRef.current !== vision) {
+          if (stopped) {
             analyzer.dispose();
             return;
           }
@@ -474,6 +457,27 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
       );
     };
 
+    // Runs beside the tick, one picture at a time. The frame keeps the time of
+    // its picture, so after a seek the runner sees that it is an old one.
+    const analyse = (a: { analyzer: PersonAnalyzer }, t: number, box: VideoBox | undefined, parts: PersonParts): void => {
+      analysing = true;
+      void a.analyzer.analyze(t, performance.now(), parts).then((frame) => {
+        analysing = false;
+        if (stopped || rt.finished || analyzerRef.current !== a) return;
+        if (frame) {
+          failures = 0;
+          rt.runner.feedPerson(frame, box);
+          try {
+            inputRef.current.onPersonFrame?.(frame, box);
+          } catch (err) {
+            console.error("[skilltree] onPersonFrame failed", err);
+          }
+        } else if (a.analyzer.lastError !== undefined && ++failures >= MAX_ANALYSIS_FAILURES) {
+          patchStatus({ vision: { state: "error", message: `Video analysis keeps failing: ${message(a.analyzer.lastError)}` } });
+        }
+      });
+    };
+
     const tick = (): void => {
       timer = undefined;
       if (stopped || rt.finished) return;
@@ -505,19 +509,8 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
         if (rt.analysisTargets.length > 0) {
           ensureAnalyzer(video);
           const a = analyzerRef.current;
-          if (sched.analysis && a && a.video === video && statusRef.current.vision.state !== "error") {
-            const frame = a.analyzer.analyze(t, performance.now(), sched.parts);
-            if (frame) {
-              failures = 0;
-              rt.runner.feedPerson(frame, box);
-              try {
-                cur.onPersonFrame?.(frame, box);
-              } catch (err) {
-                console.error("[skilltree] onPersonFrame failed", err);
-              }
-            } else if (a.analyzer.lastError !== undefined && ++failures >= MAX_ANALYSIS_FAILURES) {
-              patchStatus({ vision: { state: "error", message: `Video analysis keeps failing: ${message(a.analyzer.lastError)}` } });
-            }
+          if (sched.analysis && a && a.video === video && !analysing && statusRef.current.vision.state !== "error") {
+            analyse(a, t, box, sched.parts);
           }
           const vs = statusRef.current.vision.state;
           if (vs === "ready" || vs === "running") {
