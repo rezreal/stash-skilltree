@@ -5,6 +5,8 @@
 import type { ReactNode } from "react";
 import type { Id } from "../core/types.ts";
 import { createClient, loadAllGroups, loadAllTags, type SetupGroup, type SetupTag } from "../stash/index.ts";
+import { pluginApi } from "./pluginApi.ts";
+import { STROKE_CAMERA_ROUTE, WEBCAM_TEST_ROUTE } from "./register.tsx";
 import { SeriesSetupPanel } from "./SeriesSetupPanel.tsx";
 import { TagSetupPanel } from "./TagSetupPanel.tsx";
 import { TopicLadder } from "./TopicLadder.tsx";
@@ -45,6 +47,7 @@ export interface SetupViewProps {
 }
 
 export function SetupView(props: SetupViewProps) {
+  const { Link } = pluginApi().libraries.ReactRouterDOM;
   const { hidden, onLibraryChanged, tab, onTab: setTab } = props;
   const client = React.useMemo(() => createClient(), []);
   const [state, setState] = React.useState<TagsState>({ status: "loading" });
@@ -205,6 +208,11 @@ export function SetupView(props: SetupViewProps) {
           </button>
         ))}
       </div>
+      <p className="small">
+        <span className="text-muted">Camera:</span> <Link to={WEBCAM_TEST_ROUTE}>Test the webcam</Link>
+        <span className="text-muted"> · </span>
+        <Link to={STROKE_CAMERA_ROUTE}>Calibrate strokes</Link>
+      </p>
       <div hidden={tab === "series"}>{body}</div>
       <div hidden={tab !== "series"}>{seriesBody}</div>
     </div>

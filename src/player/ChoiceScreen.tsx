@@ -41,6 +41,7 @@ import { SensorStatusChip } from "./SensorStatusChip.tsx";
 import { performerGazeSummary } from "./gazeRegionsView.ts";
 import { PerformerAvatar } from "./PerformerAvatar.tsx";
 import { loadCurrentPerformer, loadTestMode, saveCurrentPerformer, saveTestMode } from "./storage.ts";
+import { CameraMenu } from "./CameraMenu.tsx";
 import { TestPanel } from "./TestPanel.tsx";
 import { EMPTY_TEST_LINK, SHORT_LIMITS, parsePlayLink, playLinkSearch, type PlayLink, type TestLink } from "./playLink.ts";
 import { usePlayData, type PlayData } from "./usePlayData.ts";
@@ -245,6 +246,7 @@ function PlayHeader(props: { balance: number; streak: Streak; testMode: boolean;
       </label>
       <GazeStatusChip />
       <SensorStatusChip />
+      <CameraMenu />
       <div className={`stp-streak${streak.activeToday ? " is-active" : ""}`} title={streak.activeToday ? "You watched today" : "Watch a clip today to keep the streak"}>
         <span className="stp-dot" aria-hidden="true" />
         {streak.days > 0 ? `Streak · ${plural(streak.days, "day")}` : "No streak yet"}

@@ -2,20 +2,15 @@
 import type { ReactNode } from "react";
 import type { PlayDataState } from "./usePlayData.ts";
 import { formatCoins } from "./format.ts";
-import { PLAY_ROUTE, ROUTE } from "../ui/register.tsx";
+import { PLAY_ROUTE, ROUTE, STROKE_CAMERA_ROUTE, WEBCAM_TEST_ROUTE } from "../ui/register.tsx";
 
 // Not under /plugin/: stash's server answers /plugin/<id>/<page> with a 404
 // on reload or direct links. Other paths get the app's index.html.
 export const AUTHOR_ROUTE = ROUTE;
-export { PLAY_ROUTE };
+export { PLAY_ROUTE, STROKE_CAMERA_ROUTE, WEBCAM_TEST_ROUTE };
 
 /** the gaze calibration; outside /play, registered by register.tsx */
 export const CALIBRATE_ROUTE = `${ROUTE}/calibrate`;
-/** the stroke-camera setup (StrokeCameraScreen.tsx) */
-export const STROKE_CAMERA_ROUTE = `${ROUTE}/stroke-camera`;
-/** what the webcam checks detect right now (WebcamTestScreen.tsx) */
-export const WEBCAM_TEST_ROUTE = `${ROUTE}/webcam-test`;
-
 
 export function CoinIcon(props: { size?: number; strokeWidth?: number }) {
   const size = props.size ?? 18;

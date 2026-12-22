@@ -988,6 +988,8 @@
 }
 
 .skilltree-play .stp-sensor-pop p { margin: 0; }
+.skilltree-play .stp-sensor-pop.is-menu { white-space: nowrap; width: max-content; }
+.skilltree-play .stp-sensor-pop.is-left { left: 0; right: auto; }
 .skilltree-play .stp-sensor-pop .stp-btn { align-self: flex-start; }
 
 .skilltree-play .stp-sensor-block { border-top: 1px solid var(--st-border); padding-top: 10px; }

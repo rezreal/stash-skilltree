@@ -51,8 +51,9 @@ off again on your next visit.
 ## Test the webcam checks
 
 If a clip doesn't recognise something you do, open **Test the webcam**
-(`/skilltree/webcam-test`). The link is in the choice screen's **Test mode**
-and in a clip's sensors panel. Press **Turn on the camera** and try the actions:
+(`/skilltree/webcam-test`). The link is under **Camera** at the top of the choice
+screen, in its **Test mode**, in the tree page's **Setup** and in a clip's sensors
+panel. **Calibrate strokes** (`/skilltree/stroke-camera`) is next to it. Press **Turn on the camera** and try the actions:
 
 - **The picture** is mirrored and shows the points the camera found. Below it
   you see whether your face, body, hands, legs and feet are found, and how many

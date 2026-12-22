@@ -22,7 +22,7 @@ import { wantsSensor, watchUrl } from "../session/watchUrl.ts";
 import { connectSensorForClip } from "./useTrack.ts";
 import { router } from "./api.ts";
 import type { TestLink } from "./playLink.ts";
-import { errorText, WEBCAM_TEST_ROUTE } from "./common.tsx";
+import { errorText, STROKE_CAMERA_ROUTE, WEBCAM_TEST_ROUTE } from "./common.tsx";
 import { dateLabel, formatDuration, plural } from "./format.ts";
 import { rangeLabel, testSceneChips } from "./testView.ts";
 import type { PlayData } from "./usePlayData.ts";
@@ -200,7 +200,11 @@ export function TestPanel(props: {
           <Link to={WEBCAM_TEST_ROUTE} className="stp-orange">
             Test the webcam
           </Link>{" "}
-          to see live what each check detects.
+          to see live what each check detects. For strokes,{" "}
+          <Link to={STROKE_CAMERA_ROUTE} className="stp-orange">
+            calibrate strokes
+          </Link>{" "}
+          first.
         </span>
       </div>
 

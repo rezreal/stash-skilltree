@@ -7,6 +7,10 @@ import { SkilltreePage } from "./SkilltreePage.tsx";
 // on reload or when opened from a link. Other paths get the app's index.html.
 export const ROUTE = "/skilltree";
 export const PLAY_ROUTE = `${ROUTE}/play`;
+/** the stroke-camera setup (player/StrokeCameraScreen.tsx) */
+export const STROKE_CAMERA_ROUTE = `${ROUTE}/stroke-camera`;
+/** what the webcam checks detect right now (player/WebcamTestScreen.tsx) */
+export const WEBCAM_TEST_ROUTE = `${ROUTE}/webcam-test`;
 
 export function register(): void {
   const api = pluginApi();

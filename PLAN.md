@@ -413,8 +413,8 @@ time as for any play.
 
 ## Webcam test
 
-`/skilltree/webcam-test` (`WebcamTestScreen.tsx`, linked from the test panel
-and the sensors panel) shows live what the webcam checks detect, outside a
+`/skilltree/webcam-test` (`WebcamTestScreen.tsx`, linked from the play header's
+Camera menu, the test panel, the tree's Setup and the sensors panel) shows live what the webcam checks detect, outside a
 clip: the mirrored picture with the body and hand points, whether a face, body
 (a shoulder), hands, legs (hip to knee) and feet (ankles) are found, the analysis rate, and every webcam action with its
 result, measured value and limit.
