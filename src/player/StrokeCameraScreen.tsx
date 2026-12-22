@@ -2,7 +2,7 @@
 // prompts, as a three-step wizard like the distance sensor's:
 // 1. Framing: a mirrored preview with the shoulders, hips and wrists marked,
 //    and what's missing for the camera to see the lap (strokeFraming);
-// 2. Record: 5 s of stroking at the usual pace, then 3 s of rest, turned into
+// 2. Record: 3 s to get the hand in place, 5 s of stroking at the usual pace, then 3 s of rest, turned into
 //    a calibration (calibrateStroke) or the reason it didn't work;
 // 3. Check: the live verdict with that calibration ("Stroking · 84 per
 //    minute"), then Save.
@@ -29,11 +29,16 @@ import { loadStrokeCalibration, saveStrokeCalibration } from "./storage.ts";
 import { useTicker } from "./useTrack.ts";
 import { XRStrokeCalibration } from "./XRStrokeCalibration.tsx";
 
+/** to get the hand from the mouse to the lap */
+const READY_MS = 3000;
 const STROKE_MS = 5000;
 const REST_MS = 3000;
 
 type Step = "framing" | "record" | "check";
-type Recording = { phase: "stroke" | "rest"; start: number };
+type Recording = { phase: "ready" | "stroke" | "rest"; start: number };
+const PHASE_MS: Readonly<Record<Recording["phase"], number>> = { ready: READY_MS, stroke: STROKE_MS, rest: REST_MS };
+const PHASE_BADGE: Readonly<Record<Recording["phase"], string>> = { ready: "Get ready", stroke: "Stroke", rest: "Rest" };
+const PHASE_TEXT: Readonly<Record<Recording["phase"], string>> = { ready: "Put your hand in place…", stroke: "Stroke…", rest: "Now rest…" };
 
 const MARKS: [keyof typeof POSE, string][] = [
   ["leftShoulder", "shoulder"],
@@ -72,11 +77,12 @@ export function StrokeCameraScreen() {
   React.useEffect(() => {
     if (!on) return;
     viewer.setRate(VIEWER_RATE.action);
+    viewer.setNeeds({ face: false, pose: true }); // a faster analysis follows fast strokes better
     const off = viewer.subscribe((f) => {
       if (f.camera === 1) return; // the calibration is the first camera's
       latest.current = f;
       const rec = recordingRef.current;
-      if (rec) buffers.current[rec.phase].push({ t: f.t, ...(f.pose ? { pose: f.pose } : {}), ...(f.aspect ? { aspect: f.aspect } : {}) });
+      if (rec && rec.phase !== "ready") buffers.current[rec.phase].push({ t: f.t, ...(f.pose ? { pose: f.pose } : {}), ...(f.aspect ? { aspect: f.aspect } : {}) });
       const chk = checkRef.current;
       if (chk) {
         chk.state = chk.tracker.push(f.t, f.pose, f.aspect);
@@ -86,6 +92,7 @@ export function StrokeCameraScreen() {
     return () => {
       off();
       viewer.setRate(VIEWER_RATE.idle);
+      viewer.setNeeds(undefined);
     };
   }, [on, viewer]);
 
@@ -105,6 +112,10 @@ export function StrokeCameraScreen() {
     if (!recording) return;
     const timer = window.setTimeout(
       () => {
+        if (recording.phase === "ready") {
+          setRecording({ phase: "stroke", start: performance.now() });
+          return;
+        }
         if (recording.phase === "stroke") {
           setRecording({ phase: "rest", start: performance.now() });
           return;
@@ -117,7 +128,7 @@ export function StrokeCameraScreen() {
           setStep("check");
         } else setProblem(r.problem);
       },
-      recording.phase === "stroke" ? STROKE_MS : REST_MS,
+      PHASE_MS[recording.phase],
     );
     return () => window.clearTimeout(timer);
   }, [recording]);
@@ -125,7 +136,7 @@ export function StrokeCameraScreen() {
   const record = () => {
     setProblem(undefined);
     buffers.current = { stroke: [], rest: [] };
-    setRecording({ phase: "stroke", start: performance.now() });
+    setRecording({ phase: "ready", start: performance.now() });
   };
   const save = () => {
     if (!candidate) return;
@@ -142,7 +153,7 @@ export function StrokeCameraScreen() {
   const frame = latest.current;
   const framing = strokeFraming(frame?.pose, frame?.aspect);
   const aspect = frame?.aspect ?? 4 / 3;
-  const left = recording ? Math.max(0, (recording.start + (recording.phase === "stroke" ? STROKE_MS : REST_MS) - performance.now()) / 1000) : 0;
+  const left = recording ? Math.max(0, (recording.start + PHASE_MS[recording.phase] - performance.now()) / 1000) : 0;
   const chk = checkRef.current;
   const rate = chk ? chk.tracker.ratePerMin(chk.t) : undefined;
 
@@ -204,7 +215,7 @@ export function StrokeCameraScreen() {
               </svg>
               {recording && (
                 <span className="stp-stroke-badge stp-mono">
-                  {recording.phase === "stroke" ? "Stroke" : "Rest"} {Math.ceil(left)}
+                  {PHASE_BADGE[recording.phase]} {Math.ceil(left)}
                 </span>
               )}
             </div>
@@ -229,11 +240,12 @@ export function StrokeCameraScreen() {
                 <>
                   <h2 className="stp-caps">2 · Show your stroke</h2>
                   <p className="stp-lh">
-                    Press Start and stroke at your usual pace for 5 seconds. Then rest your hand without stroking for 3 seconds.
+                    Press Start and put your hand in place: you have 3 seconds. Then stroke at your usual pace for 5 seconds, and rest your
+                    hand without stroking for 3 seconds.
                   </p>
                   {recording ? (
                     <p className="stp-orange" role="status">
-                      {recording.phase === "stroke" ? `Stroke… ${Math.ceil(left)} s` : `Now rest… ${Math.ceil(left)} s`}
+                      {PHASE_TEXT[recording.phase]} {Math.ceil(left)} s
                     </p>
                   ) : (
                     <>

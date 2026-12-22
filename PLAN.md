@@ -172,7 +172,8 @@ Watch policy = rules composed per scene from its tags:
   near the crotch, along the body axis (shoulders to hips) or, seen from the
   side, outward from it (from the front, across the axis is only sideways, like
   typing, and doesn't count), placed from the hips in shares of the torso's length, with a per-browser stroke-camera calibration
-  at /skilltree/stroke-camera (framing, 5 s stroke, 3 s rest); windows over
+  at /skilltree/stroke-camera (framing, 3 s to get in place, 5 s stroke, 3 s rest; the stroke's size is
+  the median over 1 s windows, so the hand's way to the lap doesn't count); windows over
   10 s score poses, mouth closed, still, stroking and hands off by the share
   of time in them; in a VR headset, while a WebXR session tracks hands,
   the action prompts are judged from hand tracking and the head pose

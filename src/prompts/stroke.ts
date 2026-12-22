@@ -69,16 +69,19 @@ export const STROKE = {
   minTorso: 0.5,
   /** a swing needs this share of the calibrated stroke size, at least minSwing */
   swingShare: 0.45,
-  minSwing: 0.05,
+  minSwing: 0.035,
   /** stroking holds while the last swing is at most this old (ms); slower calibrated rates stretch it */
   gapMs: 1200,
   maxGapMs: 2500,
   /** the speed is measured over at most this long (ms) */
   rateMs: 4000,
-  /** calibration: the stroke must be at least this big and this fast, the hand seen this often */
-  minAmplitude: 0.08,
+  /** calibration: the stroke must be at least this big (about 2 cm; steadying the points shrinks fast small ones) and this fast, the hand seen this often */
+  minAmplitude: 0.05,
   minRateHz: 0.5,
   minCoverage: 0.6,
+  /** calibration: the stroke size is the median over windows this long (ms), and needs this many swings */
+  windowMs: 1000,
+  minSwings: 4,
   /** calibration: resting must move less than this share of the stroke size */
   maxRestShare: 0.5,
 } as const;
@@ -215,14 +218,14 @@ export function strokeFraming(pose: readonly NormPoint[] | undefined, aspect = 4
 
 interface Swings {
   push(t: number, y: number): void;
-  /** times of the swings so far (ms), oldest first, at most the last 16 */
+  /** times of the swings so far (ms), oldest first, at most the last `keep` */
   readonly times: readonly number[];
   /** size of the swing going on, or of the turn beginning (before the first swing: the range so far) */
   readonly travel: number;
   reset(): void;
 }
 
-function createSwings(amp: number): Swings {
+function createSwings(amp: number, keep = 16): Swings {
   let dir: 0 | 1 | -1 = 0;
   let hi = -Infinity;
   let lo = Infinity;
@@ -233,7 +236,7 @@ function createSwings(amp: number): Swings {
   let times: number[] = [];
   const swing = (t: number) => {
     times.push(t);
-    if (times.length > 16) times = times.slice(-16);
+    if (times.length > keep) times = times.slice(-keep);
   };
   return {
     push(t, y) {
@@ -462,6 +465,28 @@ const quantile = (xs: number[], q: number): number => {
 const spread = (xs: number[]): number => (xs.length < 2 ? 0 : quantile(xs, 0.9) - quantile(xs, 0.1));
 
 /**
+ * How far a point goes back and forth: the median of its spread over short
+ * windows. Over the whole recording, the hand on its way to the lap (from the
+ * mouse, after pressing Start) or a swaying body would count as a huge stroke
+ * that all others are too small for.
+ */
+function strokeSize(pts: readonly { t: number; v: number }[]): number {
+  const end = pts[pts.length - 1]?.t ?? 0;
+  const sizes = pts
+    .filter((p) => p.t + STROKE.windowMs <= end + 1)
+    .map((p) => spread(pts.filter((q) => q.t >= p.t && q.t <= p.t + STROKE.windowMs).map((q) => q.v)));
+  return sizes.length ? quantile(sizes, 0.5) : spread(pts.map((p) => p.v));
+}
+
+/** strokes (there and back) per second, pauses left out; 0 with too few swings */
+function strokeRate(times: readonly number[]): number {
+  if (times.length < STROKE.minSwings) return 0;
+  const gaps = times.slice(1).map((t, i) => t - times[i]!);
+  const usual = gaps.filter((g) => g <= 2 * quantile(gaps, 0.5));
+  return 500 / (usual.reduce((a, b) => a + b, 0) / usual.length);
+}
+
+/**
  * A calibration from samples while stroking and while resting, or why not.
  * The stroking hand is the wrist that moved most along the body axis (or
  * outward, seen from the side); it must be seen in at
@@ -517,7 +542,7 @@ export function calibrateStrokeRel(
     });
     const side = pts.filter((p) => p.side).length > pts.length / 2;
     for (const axis of side ? (["y", "x"] as const) : (["y"] as const)) {
-      const amp = spread(pts.map((p) => p[axis]));
+      const amp = strokeSize(pts.map((p) => ({ t: p.t, v: p[axis] })));
       if (!best || amp > best.amp) best = { hand, pts, axis, amp };
     }
   }
@@ -525,16 +550,15 @@ export function calibrateStrokeRel(
     return { ok: false, problem: `${words.unseen} ${words.framing()}.` };
   }
   if (best.amp < S.minAmplitude) return { ok: false, problem: "No clear back-and-forth movement. Stroke with longer movements, then try again." };
-  const sw = createSwings(Math.max(S.minSwing, S.swingShare * best.amp));
+  const sw = createSwings(Math.max(S.minSwing, S.swingShare * best.amp), Infinity);
   for (const p of best.pts) sw.push(p.t, p[best.axis]);
-  const span = (stroking[stroking.length - 1]!.t - stroking[0]!.t) / 1000;
-  const rateHz = span > 0 ? sw.times.length / 2 / span : 0;
+  const rateHz = strokeRate(sw.times);
   if (rateHz < S.minRateHz) return { ok: false, problem: "That was too slow to tell from resting. Stroke at your usual pace, then try again." };
   const rest = resting.flatMap((s) => {
     const p = s[best.hand];
-    return p ? [p[best.axis]] : [];
+    return p ? [{ t: s.t, v: p[best.axis] }] : [];
   });
-  if (rest.length >= 5 && spread(rest) > S.maxRestShare * best.amp) {
+  if (rest.length >= 5 && strokeSize(rest) > S.maxRestShare * best.amp) {
     return { ok: false, problem: "Your hand moved almost as much while resting. Keep it still during the rest, then try again." };
   }
   return {

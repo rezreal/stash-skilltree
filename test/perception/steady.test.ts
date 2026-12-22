@@ -26,6 +26,13 @@ describe("createPointSteadier", () => {
       assert.ok(travel(out) < 0.3 * travel(raw), `${travel(out) / travel(raw)}`);
     });
 
+    it(`large quick strokes aren't taken for misplaced points at ${fps} per second`, () => {
+      const out = run(fps, 10, (t) => 0.5 + 0.04 * Math.sin(2 * Math.PI * 2 * t)).slice(fps * 2);
+      let turns = 0;
+      for (let i = 2; i < out.length; i++) if ((out[i]! - out[i - 1]!) * (out[i - 1]! - out[i - 2]!) < 0) turns++;
+      assert.ok(Math.abs(turns - 32) <= 2, `${turns} turns in 8 s, expected 32`);
+    });
+
     it(`keeps the size of strokes at ${fps} per second`, () => {
       for (const [hz, amp, keep] of [[1, 0.08, 0.95], [2, 0.08, 0.85], [2, 0.03, 0.7]] as const) {
         const out = run(fps, 20, (t) => 0.5 + amp * Math.sin(2 * Math.PI * hz * t + 0.4)).slice(fps * 3);

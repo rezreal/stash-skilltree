@@ -11,6 +11,7 @@ import {
   wristRel,
   type PoseSample,
 } from "../../src/prompts/stroke.ts";
+import { createPointSteadier } from "../../src/perception/steady.ts";
 import type { NormPoint } from "../../src/prompts/types.ts";
 import { pose, spec } from "./fixtures.ts";
 
@@ -178,6 +179,29 @@ describe("createStrokeTracker", () => {
 });
 
 describe("calibrateStroke", () => {
+  it("measures the stroke itself, not the hand's way to the lap, at every pace", () => {
+    for (const hz of [1, 2, 3]) {
+      for (const reachMs of [0, 700, 1200]) {
+        const steady = createPointSteadier();
+        const at_ = (t: number): NormPoint[] => {
+          const k = reachMs ? Math.min(1, t / reachMs) : 1;
+          // still stroking for 0.3 s when the rest begins
+          const on = k === 1 && t < 5300;
+          return steady.push(t, at({ rightWrist: [0.25 + 0.25 * k, 0.5 + 0.22 * k + (on ? 0.025 * Math.sin((2 * Math.PI * hz * t) / 1000) : 0)] }), 4 / 3)!;
+        };
+        const r = calibrateStroke(samples(0, 5000, at_), samples(5000, 8000, at_), "");
+        assert.ok(r.ok, `${hz} Hz, ${reachMs} ms: ${r.ok ? "" : r.problem}`);
+        assert.ok(Math.abs(r.calibration.rateHz - hz) < 0.15 * hz, `${hz} Hz read as ${r.calibration.rateHz}`);
+        assert.ok(r.calibration.amplitude < 0.25, `size ${r.calibration.amplitude}`);
+      }
+    }
+  });
+
+  it("a hand that only reaches for the lap and lies there isn't stroking", () => {
+    const at_ = (t: number) => at({ rightWrist: [0.25 + 0.25 * Math.min(1, t / 1000), 0.5 + 0.22 * Math.min(1, t / 1000)] });
+    assert.equal(calibrateStroke(samples(0, 5000, at_), samples(5000, 8000, at_), "").ok, false);
+  });
+
   const rest = samples(5000, 8000, () => at());
 
   it("picks the stroking hand, its centre, size and rate", () => {
@@ -211,7 +235,7 @@ describe("calibrateStroke", () => {
     const noHips = (t: number) => pose({ ...SEATED, leftHip: [0.58, 0.7, 0.1], rightHip: [0.42, 0.7, 0.1], rightWrist: [0.5, 0.72 + 0.04 * Math.sin(t / 100)] });
     const cases: [PoseSample[], PoseSample[], RegExp][] = [
       [samples(0, 5000, noHips), rest, /didn't see your hand/],
-      [samples(0, 5000, (t) => stroke(t, 1.5, 0.008)), rest, /No clear back-and-forth/],
+      [samples(0, 5000, (t) => stroke(t, 1.5, 0.004)), rest, /No clear back-and-forth/],
       [samples(0, 5000, (t) => stroke(t, 0.2)), rest, /too slow/],
       [samples(0, 5000, (t) => stroke(t, 1.5)), samples(5000, 8000, (t) => stroke(t, 1.5)), /moved almost as much while resting/],
       [samples(0, 300, (t) => stroke(t)), rest, /Too few camera frames/],

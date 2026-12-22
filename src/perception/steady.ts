@@ -21,6 +21,8 @@ export const STEADY = {
   speedCutoffHz: 2,
   /** a jump beyond this (frame heights) of a resting point is held for one frame */
   jump: 0.06,
+  /** a point that jumps again this soon is moving, not misplaced: no second hold, seconds */
+  holdAgainSec: 1.5,
   /** "resting": recent mean speed below this, frame heights per second */
   restSpeed: 0.15,
   /** cutoff of that mean speed, Hz */
@@ -47,6 +49,8 @@ interface Point {
   moving: number;
   /** the last frame was skipped as a jump */
   held: boolean;
+  /** since the last such frame, seconds */
+  sinceHeld: number;
   visibility: number | undefined;
 }
 
@@ -57,11 +61,16 @@ function stepAxis(a: Axis, v: number, dtSec: number, scale: number): void {
 
 function stepPoint(s: Point, p: NormPoint, dtSec: number, aspect: number): void {
   const jump = Math.hypot((p.x - s.x.value) * aspect, p.y - s.y.value);
+  s.sinceHeld += dtSec;
   if (!s.held && jump > STEADY.jump && s.moving < STEADY.restSpeed) {
-    s.held = true;
+    // jumping on and on: a large quick stroke at a low rate
+    const again = s.sinceHeld <= STEADY.holdAgainSec;
+    s.sinceHeld = 0;
+    s.held = !again;
+  } else s.held = false;
+  if (s.held) {
     return;
   }
-  s.held = false;
   stepAxis(s.x, p.x, dtSec, aspect);
   stepAxis(s.y, p.y, dtSec, 1);
   s.moving += alpha(STEADY.restCutoffHz, dtSec) * (Math.hypot(s.x.speed, s.y.speed) - s.moving);
@@ -81,7 +90,7 @@ export function createPointSteadier(): PointSteadier {
       const dt = last ? t - last.t : Infinity;
       if (!last || !(dt > 0) || dt > STEADY.maxGapMs || last.points.length !== points.length) {
         const axis = (v: number): Axis => ({ value: v, speed: 0 });
-        last = { t, points: points.map((p) => ({ x: axis(p.x), y: axis(p.y), moving: 0, held: false, visibility: p.visibility })) };
+        last = { t, points: points.map((p) => ({ x: axis(p.x), y: axis(p.y), moving: 0, held: false, sinceHeld: Infinity, visibility: p.visibility })) };
         return points.map((p) => ({ ...p }));
       }
       last.t = t;
