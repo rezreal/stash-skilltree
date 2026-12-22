@@ -79,6 +79,11 @@ your body or, when the camera sees you from the side, outward from it. From the
 front, a hand moving sideways doesn't count. Your shoulders and hips have to be
 in the picture.
 
+**Hands off** needs both hands well away: about 21 cm from the crotch (where
+the legs start) and 15 cm from the breasts, for an average torso. A hand
+resting there doesn't count as off, even without stroking, and neither does a
+hand the camera can't see.
+
 The checks, limits and stroke camera calibration are the ones clips use. The
 pictures stay in your browser, and nothing is recorded or saved. Prompts
 answered by voice, an eye tracker or Toy Sync's sensor are not part of this page.
@@ -200,7 +205,8 @@ and swing logic judges them:
 | `hands_together` | palms (or wrists) within 10 cm, in front of the chest |
 | `hand_to_mouth` | a fingertip within 7 cm (or the palm within 11 cm) of the mouth |
 | `sniff` | a fingertip within 5.5 cm of the nose tip (the lips are inside that, chin and cheeks are not); only the gesture counts, an empty hand passes |
-| `stroking`, `hands_off` | a wrist's up-down swings at the lap, body-relative (below) |
+| `stroking` | a wrist's up-down swings at the lap, body-relative (below) |
+| `hands_off` | no such swings, and both wrists about 21 cm away from the crotch and 15 cm from the breasts |
 
 For stroking, the hips aren't tracked. They are estimated 50 cm below a neck
 point under and behind the eyes, smoothed over about 2 s so a nod doesn't

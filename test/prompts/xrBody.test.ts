@@ -171,8 +171,10 @@ describe("action checks from XR frames", () => {
     assert.equal(run("stroking", (t) => strokeAt(t), 4000).passed, true);
     assert.equal(run("stroking", (t) => snap(t), 4000).passed, false);
   });
-  it("hands_off: resting hands pass, stroking doesn't", () => {
-    assert.equal(run("hands_off", (t) => snap(t), 4000).passed, true);
+  it("hands_off: hands held away pass, resting at the lap or stroking doesn't", () => {
+    const away = (t: number) => snap(t, { left: hand({ x: -0.5, y: 0.8, z: -0.3 }), right: hand({ x: 0.5, y: 0.8, z: -0.3 }) });
+    assert.equal(run("hands_off", away, 4000).passed, true);
+    assert.equal(run("hands_off", (t) => snap(t), 4000).passed, false);
     assert.equal(run("hands_off", (t) => strokeAt(t), 4000).passed, false);
   });
   it("stroking without tracked hands is unknown, with the headset hint", () => {

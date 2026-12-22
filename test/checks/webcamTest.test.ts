@@ -5,6 +5,7 @@ import {
   groupsNeedHands,
   isSlowRate,
   MOVEMENT_SHOW_MS,
+  readingOk,
   readingText,
   WEBCAM_ACTIONS,
   WEBCAM_GROUPS,
@@ -15,7 +16,7 @@ import {
   webcamTestSpec,
   type WebcamTester,
 } from "../../src/checks/webcamTest.ts";
-import { ACTION_THRESHOLDS, LIVE_HINTS, createActionCheck, isMovementAction } from "../../src/prompts/actionCheck.ts";
+import { ACTION_HINTS, ACTION_THRESHOLDS, LIVE_HINTS, createActionCheck, isMovementAction } from "../../src/prompts/actionCheck.ts";
 import { POSTURE_HINTS } from "../../src/prompts/posture.ts";
 import { PROMPT_ACTIONS, TOY_ACTIONS } from "../../src/prompts/types.ts";
 import type { NormPoint, ViewerAction, ViewerFrame } from "../../src/prompts/types.ts";
@@ -80,7 +81,7 @@ const ACTS: Record<ViewerAction, { on: FrameAt; off?: FrameAt }> = {
   mouth_closed: { on: () => ({ jawOpen: 0.02 }) },
   hand_to_mouth: { on: () => ({ handToMouth: true, handToMouthReach: 0.5 }) },
   stroking: { on: (t) => ({ pose: lapHand(t, 0.05) }), off: () => ({ pose: lapHand(0, 0) }) },
-  hands_off: { on: () => ({ pose: lapHand(0, 0) }), off: (t) => ({ pose: lapHand(t, 0.05) }) },
+  hands_off: { on: () => ({ pose: pose({ ...LAP, leftWrist: [0.8, 0.7], rightWrist: [0.2, 0.7] }) }), off: (t) => ({ pose: lapHand(t, 0.05) }) },
   arms_up: { on: body({ ...DESK, leftWrist: [0.4, 0.05], rightWrist: [0.6, 0.08] }) },
   hands_on_head: { on: body({ ...DESK, leftWrist: [0.47, 0.2], rightWrist: [0.53, 0.2], leftElbow: [0.3, 0.3], rightElbow: [0.7, 0.3] }) },
   hands_together: { on: body({ ...DESK, leftWrist: [0.49, 0.65], rightWrist: [0.51, 0.66] }) },
@@ -291,7 +292,10 @@ describe("why something isn't recognised", () => {
     assert.ok(stroke.value > 0.42 && stroke.value < 0.5, `${stroke.value}`); // 0.1 of the height, the torso 0.32
     now = feed(t, now, now + 3000, (at) => ({ pitch: at % 132 ? 0.2 : 0, pose: lapHand(0, 0) }));
     assert.ok(t.row("nod", now).readings[0]!.value < 6.5);
-    assert.ok(t.row("hands_off", now).readings[0]!.value < 0.09);
+    // resting at the crotch isn't hands off
+    assert.equal(t.row("hands_off", now).state, "no");
+    assert.equal(t.row("hands_off", now).hint, ACTION_HINTS.offCrotch);
+    assert.equal(readingOk(t.row("hands_off", now).readings[0]!), false);
     // the row keeps its reading while a movement is counted
     for (let i = 0; i < 40; i++) {
       now = feed(t, now, now + 1, ACTS.nod.on);

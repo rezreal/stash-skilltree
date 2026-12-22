@@ -21,9 +21,10 @@
 // hand_to_mouth; holds for min(holdSec, sniffMaxSec). One hold is enough in a
 // window of any length ("keep sniffing"). Only the gesture is judged: an
 // empty hand passes.
-// stroking / hands_off: a wrist stroking at the lap, or not (stroke.ts, with
-// the stroke-camera calibration from the options), gated on the pose; while
-// the lap isn't in view they are unknown with a framing hint.
+// stroking / hands_off: a wrist stroking at the lap (stroke.ts, with the
+// stroke-camera calibration from the options), or no stroking and both hands
+// away from the crotch and the breasts; gated on the pose. While the lap (for
+// hands_off: or a hand) isn't in view they are unknown with a framing hint.
 // Body-pose actions (arms_up, hands_on_head, hands_together, kneel, stand,
 // lie_down, the yoga poses; see posture.ts) hold for min(holdSec, poseMaxSec) and are gated
 // on the viewer pose, not the face (a face is often hidden when lying down);
@@ -50,7 +51,7 @@
 import { createHoldTracker, createShareTracker, isSustained, sharePercentText, SUSTAINED_MIN_SHARE } from "./hold.ts";
 import { assessPosture, isPoseAction, POSTURE_HINTS } from "./posture.ts";
 import { cameraOf, clearFor, createCameraPicker, type CameraId } from "./cameraPick.ts";
-import { createStrokeTracker, type StrokeCalibration } from "./stroke.ts";
+import { createStrokeTracker, FRAMING_HINTS, handAway, handPointsRel, handReach, HANDS_OFF, type HandsOffReach, type StrokeCalibration } from "./stroke.ts";
 import type { PostureVerdict } from "./posture.ts";
 import type { HoldState } from "./hold.ts";
 import { XR_HINTS } from "./xrBody.ts";
@@ -128,6 +129,9 @@ export const ACTION_HINTS = {
   headBack: "Tilt your head back",
   handToMouth: "Bring the drink to your mouth",
   handToNose: "Bring a hand to your nose",
+  offCrotch: "Move your hands further away from your crotch",
+  offBreasts: "Move your hands away from your breasts",
+  stopStroking: "Stop stroking",
 } as const;
 
 /** What keeps a frame from being judged; only live() says these. */
@@ -646,6 +650,25 @@ function createCameraCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionC
       hints = tracker;
       const off = action === "hands_off";
       let judged = camera;
+      /** hands_off: the nearest hand, and whether both were away on the last frame */
+      let near: HandsOffReach | undefined;
+      let away = false;
+      const judgeOff = (f: ViewerFrame, stroking: boolean): PostureVerdict => {
+        const points = f.xr ? { left: f.xr.hands.left && [f.xr.hands.left], right: f.xr.hands.right && [f.xr.hands.right] } : handPointsRel(f.pose, f.aspect);
+        const reach = [handReach(points.left), handReach(points.right)];
+        const seen = reach.filter((r) => r !== undefined);
+        near = seen.length ? { crotch: Math.min(...seen.map((r) => r.crotch)), breast: Math.min(...seen.map((r) => r.breast)) } : undefined;
+        const share = away ? HANDS_OFF.stay : 1;
+        away = false;
+        if (near && !handAway(near, share)) {
+          return { state: "out", hint: near.crotch < share * HANDS_OFF.crotch ? ACTION_HINTS.offCrotch : ACTION_HINTS.offBreasts };
+        }
+        if (stroking) return { state: "out", hint: ACTION_HINTS.stopStroking };
+        // a hand out of the picture could be anywhere
+        if (seen.length < 2) return { state: "unknown", hint: f.xr ? XR_HINTS.hands : FRAMING_HINTS.hands };
+        away = true;
+        return { state: "in" };
+      };
       label = off ? "hands off" : "stroking";
       classify = (f) => {
         let stroke = camera;
@@ -655,13 +678,17 @@ function createCameraCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionC
           s = stroke.pushRel(f.t, f.xr.hands, f.xr.hint ?? XR_HINTS.hands);
         } else s = camera.push(f.t, f.pose, f.aspect);
         judged = stroke;
-        const state: HoldState = s === "unknown" ? s : (s === "in") !== off ? "in" : "out";
-        tracker.push(f.t, state === "unknown" ? { state, hint: stroke.hint ?? POSTURE_HINTS.notInView } : { state });
-        return state;
+        near = undefined;
+        const v: PostureVerdict = s === "unknown" ? { state: s, hint: stroke.hint ?? POSTURE_HINTS.notInView } : off ? judgeOff(f, s === "in") : { state: s };
+        tracker.push(f.t, v);
+        return v.state;
       };
       measure = () => {
+        if (off) {
+          return [reading("Hand to crotch", near?.crotch, "min", HANDS_OFF.crotch, "body"), reading("Hand to breast", near?.breast, "min", HANDS_OFF.breast, "body")];
+        }
         const m = judged.measure;
-        const r = m?.inZone ? reading("Hand movement", m.travel, off ? "max" : "min", m.swing, "body") : undefined;
+        const r = m?.inZone ? reading("Hand movement", m.travel, "min", m.swing, "body") : undefined;
         return [r && { ...r, swing: true }];
       };
       liveHint = () => tracker.latest ?? (!off && judged.measure?.inZone === false ? LIVE_HINTS.handToLap : undefined);

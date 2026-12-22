@@ -1,10 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { createActionCheck } from "../../src/prompts/actionCheck.ts";
+import { ACTION_HINTS, createActionCheck } from "../../src/prompts/actionCheck.ts";
 import {
   calibrateStroke,
   createStrokeTracker,
   FRAMING_HINTS,
+  HANDS_OFF,
   parseStrokeCalibration,
   strokeFraming,
   wristRel,
@@ -27,6 +28,8 @@ const SEATED: Over = {
 const at = (over: Over = {}): NormPoint[] => pose({ ...SEATED, ...over });
 /** the right wrist stroking: +-amp (normalized frame height) around y 0.72 at hz */
 const stroke = (t: number, hz = 2, amp = 0.04): NormPoint[] => at({ rightWrist: [0.5, 0.72 + amp * Math.sin((2 * Math.PI * hz * t) / 1000)] });
+/** both hands well to the sides */
+const AWAY: Over = { leftWrist: [0.8, 0.65], rightWrist: [0.2, 0.65] };
 const STEP = 66; // 15 Hz, the action rate
 
 function samples(from: number, to: number, f: (t: number) => NormPoint[]): PoseSample[] {
@@ -211,11 +214,42 @@ describe("stroking / hands_off action checks", () => {
 
   it("hands_off passes while not stroking, and fails a long window spent stroking", () => {
     const c = createActionCheck(spec({ check: "action", action: "hands_off", holdSec: 2 }));
-    feed(c, 0, 2500, () => at());
+    feed(c, 0, 2500, () => at(AWAY));
     assert.equal(c.result().passed, true);
     const long = createActionCheck(spec({ check: "action", action: "hands_off", holdSec: 2, start: 0, end: 30 }));
     feed(long, 0, 30_000, (t) => stroke(t));
     assert.equal(long.result().passed, false);
+  });
+
+  it("hands_off needs both hands away from the crotch and the breasts", () => {
+    const run = (over: Over) => {
+      const c = createActionCheck(spec({ check: "action", action: "hands_off", holdSec: 2 }));
+      feed(c, 0, 2500, () => at({ ...AWAY, ...over }));
+      return { passed: c.result().passed, hint: c.result().hint };
+    };
+    assert.deepEqual(run({ rightWrist: [0.5, 0.74] }), { passed: false, hint: ACTION_HINTS.offCrotch });
+    // the wrist is away, the fingers reach the crotch
+    assert.deepEqual(run({ rightWrist: [0.36, 0.72], rightIndex: [0.44, 0.73], rightPinky: [0.44, 0.75] }), { passed: false, hint: ACTION_HINTS.offCrotch });
+    assert.deepEqual(run({ leftWrist: [0.55, 0.42] }), { passed: false, hint: ACTION_HINTS.offBreasts });
+    // out of the picture: it could be anywhere
+    assert.deepEqual(run({ leftWrist: [0.8, 0.7, 0.05] }), { passed: false, hint: FRAMING_HINTS.hands });
+    // on the head, or on the knees
+    assert.equal(run({ leftWrist: [0.55, 0.1], rightWrist: [0.45, 0.1] }).passed, true);
+    assert.equal(run({ leftWrist: [0.62, 0.95], rightWrist: [0.38, 0.95] }).passed, true);
+  });
+
+  it("a hand at the hands_off limit doesn't flicker", () => {
+    const c = createActionCheck(spec({ check: "action", action: "hands_off", holdSec: 2 }));
+    const edge = 0.5 - (HANDS_OFF.crotch * 0.65 * 0.4) / (4 / 3);
+    let changes = 0;
+    let was = "";
+    feed(c, 0, 1000, () => at(AWAY));
+    for (let i = 0; i < 100; i++) {
+      feed(c, 1000 + i * STEP, 1001 + i * STEP, () => at({ ...AWAY, rightWrist: [edge + (i % 2 ? 0.005 : -0.005), 0.74] }));
+      if (was && c.live().state !== was) changes++;
+      was = c.live().state;
+    }
+    assert.equal(changes, 0);
   });
 
   it("explains a lap out of view", () => {

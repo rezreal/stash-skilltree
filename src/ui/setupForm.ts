@@ -166,7 +166,7 @@ export const PROMPT_ACTION_HELP: Readonly<Record<string, string>> = {
   mouth_closed: "keep the mouth closed, e.g. holding something in it (in windows over 10 s: for most of the window)",
   hand_to_mouth: "hold a hand at the mouth (the camera must see the shoulders)",
   stroking: "keep stroking (the camera must see the lap; set up the stroke camera once; in windows over 10 s: for most of the window)",
-  hands_off: "no stroking (the camera must see the lap; in windows over 10 s: for most of the window)",
+  hands_off: "both hands away from the crotch and the breasts, no stroking (the camera must see the lap and both hands; in windows over 10 s: for most of the window)",
   arms_up: "both arms up above the head",
   hands_on_head: "both hands on the head",
   hands_together: "hands together in front of the chest",

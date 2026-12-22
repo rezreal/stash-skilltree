@@ -15,7 +15,9 @@
 // A swing is the wrist reversing after travelling at least `amp` in y or x
 // (hysteresis, like the nod detector, so jitter never counts). Stroking holds
 // while swings keep coming (the last one at most `gapMs` ago) with the wrist
-// in the stroke zone around the calibrated centre; hands_off is the opposite.
+// in the stroke zone around the calibrated centre. hands_off asks for more than
+// not stroking: both hands well away from the crotch and the breasts
+// (handsOffReach).
 //
 // The calibration (the stroke-camera page) picks the stroking hand, the zone
 // centre, the stroke size and the rate from 5 s of stroking and 3 s of rest.
@@ -74,6 +76,21 @@ export const STROKE = {
   maxRestShare: 0.5,
 } as const;
 
+/** hands_off: how far both hands must be, in the body unit (about 38 cm) */
+export const HANDS_OFF = {
+  /** the crotch, where the legs start: this far below the hip midpoint */
+  crotchY: 0.15,
+  /** no part of a hand nearer to it than this (about 21 cm) */
+  crotch: 0.55,
+  /** the breasts: to either side of the body's middle, this far above the hips */
+  breastX: 0.25,
+  breastY: -1.1,
+  /** no part of a hand nearer to one than this (about 15 cm) */
+  breast: 0.4,
+  /** hands once away stay so until this share of the distances, so a hand at the limit doesn't flicker */
+  stay: 0.9,
+} as const;
+
 export type StrokeState = "in" | "out" | "unknown";
 
 const visible = (p: NormPoint | undefined, min: number): p is NormPoint =>
@@ -121,12 +138,51 @@ export function wristRel(
 ): RelPoint | undefined {
   const b = bodyFrame(pose, aspect);
   if (typeof b === "string") return undefined;
-  const w = pose?.[hand === "left" ? POSE.leftWrist : POSE.rightWrist];
+  return placeIn(b, pose?.[hand === "left" ? POSE.leftWrist : POSE.rightWrist], aspect);
+}
+
+function placeIn(b: BodyFrame, w: NormPoint | undefined, aspect: number): RelPoint | undefined {
   if (!visible(w, STROKE.wristVisibility)) return undefined;
   const dx = (w.x * aspect - b.hx) / b.unit;
   const dy = (w.y - b.hy) / b.unit;
   return { x: dx * b.ay - dy * b.ax, y: dx * b.ax + dy * b.ay, ...(b.side ? { side: true } : {}) };
 }
+
+/** the points of each seen hand (wrist first, then knuckles), placed like wristRel */
+export function handPointsRel(pose: readonly NormPoint[] | undefined, aspect = 4 / 3): HandPoints {
+  const b = bodyFrame(pose, aspect);
+  const out: HandPoints = {};
+  if (typeof b === "string") return out;
+  for (const [hand, parts] of [
+    ["left", [POSE.leftWrist, POSE.leftIndex, POSE.leftPinky]],
+    ["right", [POSE.rightWrist, POSE.rightIndex, POSE.rightPinky]],
+  ] as const) {
+    const [wrist, ...rest] = parts.map((i) => placeIn(b, pose?.[i], aspect));
+    if (wrist) out[hand] = [wrist, ...rest.filter((p) => p !== undefined)];
+  }
+  return out;
+}
+
+export type HandPoints = { left?: RelPoint[]; right?: RelPoint[] };
+
+/** how near the nearest hand is to the crotch and to a breast, in the body unit */
+export interface HandsOffReach {
+  crotch: number;
+  breast: number;
+}
+
+/** undefined for a hand that isn't seen */
+export function handReach(points: readonly RelPoint[] | undefined): HandsOffReach | undefined {
+  if (!points?.length) return undefined;
+  const H = HANDS_OFF;
+  return {
+    crotch: Math.min(...points.map((p) => Math.hypot(p.x, p.y - H.crotchY))),
+    breast: Math.min(...points.map((p) => Math.hypot(Math.abs(p.x) - H.breastX, p.y - H.breastY))),
+  };
+}
+
+/** `share` 1: the full distances */
+export const handAway = (r: HandsOffReach, share = 1): boolean => r.crotch >= share * HANDS_OFF.crotch && r.breast >= share * HANDS_OFF.breast;
 
 export const FRAMING_HINTS = {
   notInView: "Sit in front of the camera",
