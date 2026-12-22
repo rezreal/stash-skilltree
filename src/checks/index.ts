@@ -18,6 +18,7 @@ export * from "./wording.ts";
 export * from "./schedule.ts";
 export * from "./gate.ts";
 export * from "./camera.ts";
+export * from "./webcamTest.ts";
 export * from "./useViewerPresence.ts";
 export * from "./usePromptChecks.ts";
 export * from "./useGazeRegions.ts";

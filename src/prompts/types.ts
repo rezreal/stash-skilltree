@@ -102,6 +102,9 @@ export type PromptAction = (typeof PROMPT_ACTIONS)[number];
 export const TOY_ACTIONS = ["edge", "no_orgasm", "orgasm"] as const satisfies readonly PromptAction[];
 export type ToyAction = (typeof TOY_ACTIONS)[number];
 
+/** Actions judged from the viewer's camera frames: every action but the sensor's. */
+export type ViewerAction = Exclude<PromptAction, ToyAction>;
+
 export const isToyAction = (a: PromptAction | undefined): a is ToyAction => a !== undefined && (TOY_ACTIONS as readonly string[]).includes(a);
 
 /**
@@ -236,10 +239,16 @@ export interface ViewerFrame {
   handRaised?: boolean;
   /** 0..1 from face blendshapes (jawOpen): 0 closed, about 0.5+ wide open */
   jawOpen?: number;
+  /** how far the higher wrist is above its shoulder, frame heights (negative: below); why handRaised is or isn't */
+  handRaise?: number;
   /** a hand at the mouth (pose); undefined when the pose can't tell */
   handToMouth?: boolean;
+  /** the nearest hand's distance to the mouth, 1 = the reach that still counts as at the mouth */
+  handToMouthReach?: number;
   /** a hand at the nose, down to just below the mouth (pose); undefined when the pose can't tell */
   handToNose?: boolean;
+  /** the nearest finger's distance to the nose, 1 = the edge of the zone that counts as at the nose */
+  handToNoseReach?: number;
   /** 0..1 from face blendshapes (mean of mouthSmileLeft/Right) */
   mouthSmile?: number;
   /** width of the face (landmark box) in frame widths: grows as the viewer comes closer */

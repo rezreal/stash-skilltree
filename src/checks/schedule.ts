@@ -55,6 +55,11 @@ export function usesWebcam(spec: Pick<PromptSpec, "check" | "target"> & { action
   return (spec.check === "action" && !sensorOnly(spec)) || (spec.check === "gaze" && spec.target === "eyes_closed");
 }
 
+/** The action is judged from the viewer's hand landmarks (ViewerSession.setHands). */
+export function needsViewerHands(action: PromptSpec["action"]): boolean {
+  return action === "fist";
+}
+
 /** The MediaPipe models a set of targets needs (pose always: it finds the person). */
 export function personPartsFor(targets: Iterable<GazeTarget | undefined>): PersonParts {
   const parts: PersonParts = { pose: false, face: false, hands: false };
@@ -248,7 +253,7 @@ export function scheduleChecks(
         break;
       case "action":
         if (usesWebcam(e.spec)) out.actionRate = true;
-        if (e.spec.action === "fist") out.viewerHands = true;
+        if (needsViewerHands(e.spec.action)) out.viewerHands = true;
         break;
       default:
         break;

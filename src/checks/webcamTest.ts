@@ -1,0 +1,323 @@
+// The webcam test page's logic: every check the webcam supports, run by the
+// session's own checkers (createActionCheck, createPresenceMonitor) with the
+// specs, thresholds and calibration a clip's prompt would get. Pure.
+//
+// A clip checks a prompt once, in its window. Here each action's checker runs
+// all the time: when it passes, that is one detection, and a fresh checker
+// takes over - at once for movements (nod, blink), for held actions once the
+// viewer has let go for RELEASE_MS, so one long hold counts once.
+
+import { personPresent } from "../perception/viewerFrame.ts";
+import { createActionCheck, isMovementAction } from "../prompts/actionCheck.ts";
+import type { ActionCheck, ActionCheckOptions, ActionReading } from "../prompts/actionCheck.ts";
+import { createPresenceMonitor } from "../prompts/presence.ts";
+import type { PresenceState } from "../prompts/presence.ts";
+import { promptSpecs } from "../prompts/specs.ts";
+import { isToyAction, POSE, PROMPT_ACTIONS } from "../prompts/types.ts";
+import type { PromptSpec, ViewerAction, ViewerFrame } from "../prompts/types.ts";
+import { needsViewerHands } from "./schedule.ts";
+import { actionWords } from "./wording.ts";
+
+export type WebcamGroup = "face" | "head" | "hands" | "stroke" | "body" | "yoga";
+
+export const WEBCAM_GROUPS: readonly { id: WebcamGroup; label: string }[] = [
+  { id: "face", label: "Eyes and mouth" },
+  { id: "head", label: "Head" },
+  { id: "hands", label: "Hands" },
+  { id: "stroke", label: "Stroking" },
+  { id: "body", label: "Body" },
+  { id: "yoga", label: "Yoga" },
+];
+
+/** Every action needs a group: a new one doesn't compile until it has one. */
+const GROUP_OF: Readonly<Record<ViewerAction, WebcamGroup>> = {
+  eyes_closed: "face",
+  eyes_open: "face",
+  blink: "face",
+  no_blink: "face",
+  smile: "face",
+  mouth_open: "face",
+  mouth_closed: "face",
+  nod: "head",
+  shake_head: "head",
+  head_down: "head",
+  lean_in: "head",
+  hand_raised: "hands",
+  hand_to_mouth: "hands",
+  sniff: "hands",
+  drink: "hands",
+  fist: "hands",
+  palms: "hands",
+  salute: "hands",
+  arms_up: "hands",
+  hands_on_head: "hands",
+  hands_together: "hands",
+  stroking: "stroke",
+  hands_off: "stroke",
+  still: "body",
+  stand: "body",
+  sit: "body",
+  kneel: "body",
+  kneel_sit: "body",
+  all_fours: "body",
+  bow: "body",
+  lie_down: "body",
+  turn_around: "body",
+  cat: "yoga",
+  cow: "yoga",
+  puppy: "yoga",
+  down_dog: "yoga",
+  plank: "yoga",
+  plow: "yoga",
+  straddle: "yoga",
+  straddle_up: "yoga",
+  child: "yoga",
+  forward_fold: "yoga",
+  happy_baby: "yoga",
+  savasana: "yoga",
+  hastasana: "yoga",
+  warrior: "yoga",
+  tree: "yoga",
+  cobra: "yoga",
+  butterfly: "yoga",
+  shoulder_stand: "yoga",
+};
+
+/** The actions the webcam judges, in PROMPT_ACTIONS order. */
+export const WEBCAM_ACTIONS: readonly ViewerAction[] = PROMPT_ACTIONS.filter((a): a is ViewerAction => !isToyAction(a));
+
+export const webcamGroupOf = (action: ViewerAction): WebcamGroup => GROUP_OF[action];
+
+export const webcamActionsIn = (group: WebcamGroup): ViewerAction[] => WEBCAM_ACTIONS.filter((a) => GROUP_OF[a] === group);
+
+/** The shown groups include a check that needs the hand model, as fist prompts do in a session. */
+export const groupsNeedHands = (groups: readonly WebcamGroup[]): boolean =>
+  WEBCAM_ACTIONS.some((a) => needsViewerHands(a) && groups.includes(GROUP_OF[a]));
+
+/** The spec a clip's marker for this action gets, with the default window. */
+export function webcamTestSpec(action: ViewerAction): PromptSpec {
+  const [spec] = promptSpecs([{ id: action, title: actionWords(action), seconds: 0, check: "action", action }]);
+  return spec!;
+}
+
+/** a held action counts again once it was let go for this long (ms) */
+export const RELEASE_MS = 500;
+/** a movement shows as detected for this long (ms) */
+export const MOVEMENT_SHOW_MS = 1500;
+/** swing readings show their peak over this long (ms) */
+export const PEAK_MS = 2000;
+/** the analysis rate is measured over this long (ms) */
+export const RATE_MS = 2000;
+
+/**
+ * - detected: a prompt would pass (a movement: it just did)
+ * - holding: recognised, but not held long enough yet
+ * - no: not recognised
+ * - unknown: the camera can't tell; hint says what it needs to see
+ */
+export type WebcamCheckState = "detected" | "holding" | "no" | "unknown";
+
+export interface WebcamCheckRow {
+  action: ViewerAction;
+  label: string;
+  state: WebcamCheckState;
+  /** detections since the start or the last reset */
+  count: number;
+  /** time of the last detection (the frames' clock) */
+  lastAt?: number;
+  readings: ActionReading[];
+  hint?: string;
+  /** holding: how long so far, and how long it takes (ms) */
+  heldMs?: number;
+  needMs?: number;
+}
+
+/** What the camera sees at all, and how often it is analysed. */
+export interface WebcamBasis {
+  presence: PresenceState;
+  face: boolean;
+  body: boolean;
+  /** hands found by the hand model, else wrists seen in the body pose */
+  hands: number;
+  /** the hand model runs */
+  handModel: boolean;
+  /** analysed frames per second; undefined before two frames or when they stopped */
+  rate?: number;
+}
+
+export interface WebcamTester {
+  push(frame: ViewerFrame): void;
+  row(action: ViewerAction, nowMs: number): WebcamCheckRow;
+  basis(nowMs: number): WebcamBasis;
+  /** counts and last detections back to none, checkers fresh */
+  reset(): void;
+}
+
+interface Entry {
+  spec: PromptSpec;
+  movement: boolean;
+  check: ActionCheck;
+  count: number;
+  lastAt: number | undefined;
+  /** this checker's pass was counted */
+  counted: boolean;
+  /** first frame since the action was last recognised */
+  awaySince: number | undefined;
+  peaks: { t: number; value: number }[];
+}
+
+export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTester {
+  const fresh = (action: ViewerAction): Entry => {
+    const spec = webcamTestSpec(action);
+    return {
+      spec,
+      movement: isMovementAction(action),
+      check: createActionCheck(spec, options),
+      count: 0,
+      lastAt: undefined,
+      counted: false,
+      awaySince: undefined,
+      peaks: [],
+    };
+  };
+  const all = (): Map<ViewerAction, Entry> => new Map(WEBCAM_ACTIONS.map((a) => [a, fresh(a)]));
+  const presence = createPresenceMonitor();
+  let entries = all();
+  let last: ViewerFrame | undefined;
+  let times: number[] = [];
+
+  function step(e: Entry, f: ViewerFrame): void {
+    e.check.push(f);
+    const live = e.check.live();
+    const swing = live.readings.find((r) => r.swing);
+    e.peaks = e.peaks.filter((p) => f.t - p.t <= PEAK_MS);
+    if (swing) e.peaks.push({ t: f.t, value: swing.value });
+    if (!e.counted && e.check.result().passed) {
+      e.counted = true;
+      e.count++;
+      e.lastAt = f.t;
+    }
+    if (live.state === "in") e.awaySince = undefined;
+    else e.awaySince ??= f.t;
+    const released = e.awaySince !== undefined && f.t - e.awaySince >= RELEASE_MS;
+    if ((e.counted && (e.movement || released)) || (live.spent && released)) {
+      e.check = createActionCheck(e.spec, options);
+      e.check.push(f);
+      e.counted = false;
+      e.awaySince = undefined;
+    }
+  }
+
+  function stateOf(e: Entry, live: ReturnType<ActionCheck["live"]>, nowMs: number): WebcamCheckState {
+    if (e.movement) {
+      if (e.lastAt !== undefined && nowMs - e.lastAt <= MOVEMENT_SHOW_MS) return "detected";
+      return live.state === "unknown" ? "unknown" : "no";
+    }
+    // counted and not let go yet: a flicker doesn't end it, as in a session
+    if (e.counted) return "detected";
+    return live.state === "in" ? "holding" : live.state === "out" ? "no" : "unknown";
+  }
+
+  return {
+    push(f) {
+      last = f;
+      presence.push(f);
+      times.push(f.t);
+      times = times.filter((t) => f.t - t <= RATE_MS);
+      for (const e of entries.values()) step(e, f);
+    },
+    row(action, nowMs) {
+      const e = entries.get(action)!;
+      const live = e.check.live();
+      const state = stateOf(e, live, nowMs);
+      const readings = live.readings.map((r) =>
+        r.swing ? { ...r, value: Math.max(r.value, ...e.peaks.map((p) => p.value)) } : r,
+      );
+      const row: WebcamCheckRow = { action, label: actionWords(action), state, count: e.count, readings };
+      if (e.lastAt !== undefined) row.lastAt = e.lastAt;
+      if (state !== "detected" && live.hint !== undefined) row.hint = live.hint;
+      if (state === "holding" && live.heldMs !== undefined && live.needMs !== undefined) {
+        row.heldMs = Math.min(live.heldMs, live.needMs);
+        row.needMs = live.needMs;
+      }
+      return row;
+    },
+    basis(nowMs) {
+      const pose = last?.pose;
+      const wrists = [POSE.leftWrist, POSE.rightWrist].filter((i) => (pose?.[i]?.visibility ?? 0) >= 0.5).length;
+      const b: WebcamBasis = {
+        presence: presence.present(nowMs),
+        face: last?.facePresent ?? false,
+        body: personPresent(false, pose),
+        hands: last?.hands?.length ?? wrists,
+        handModel: last?.hands !== undefined,
+      };
+      const first = times[0];
+      const newest = times[times.length - 1];
+      if (first !== undefined && newest !== undefined && newest > first && nowMs - newest <= RATE_MS) {
+        b.rate = ((times.length - 1) * 1000) / (newest - first);
+      }
+      return b;
+    },
+    reset() {
+      entries = all();
+    },
+  };
+}
+
+// --- wording ------------------------------------------------------------------------
+
+export const readingOk = (r: ActionReading): boolean => (r.bound === "min" ? r.value >= r.limit : r.value <= r.limit);
+
+const UNITS: Readonly<Record<ActionReading["unit"], { scale: number; digits: number; suffix: string }>> = {
+  score: { scale: 1, digits: 2, suffix: "" },
+  deg: { scale: 1, digits: 0, suffix: "°" },
+  frame: { scale: 100, digits: 1, suffix: "% of the picture" },
+  shoulders: { scale: 1, digits: 2, suffix: " shoulder widths" },
+  reach: { scale: 1, digits: 1, suffix: "×" },
+  count: { scale: 1, digits: 0, suffix: "" },
+};
+
+/**
+ * "Smile 0.31" and "needs 0.45 or more". The value is rounded away from its
+ * limit, so one that just misses never reads as if it reached it.
+ */
+export function readingText(r: ActionReading): { value: string; need: string } {
+  const u = UNITS[r.unit];
+  const k = 10 ** u.digits;
+  const v = r.value * u.scale * k;
+  // the epsilon keeps 0.29 * 100 = 28.999… at 29
+  const rounded = (r.bound === "min" ? Math.floor(v + 1e-6) : Math.ceil(v - 1e-6)) / k;
+  const num = (x: number) => (Object.is(x, -0) ? 0 : x).toFixed(u.digits);
+  // the suffix' words once are enough
+  const short = u.suffix.startsWith("%") ? "%" : u.suffix.startsWith(" ") ? "" : u.suffix;
+  return {
+    value: `${r.label} ${num(rounded)}${u.suffix}`,
+    need: `needs ${num(r.limit * u.scale)}${short} or ${r.bound === "min" ? "more" : "less"}`,
+  };
+}
+
+/** "Detected", "Hold it 0.6 of 1.5 s", "No", "Can't tell" */
+export function webcamStateText(row: WebcamCheckRow): string {
+  switch (row.state) {
+    case "detected":
+      return "Detected";
+    case "holding":
+      return row.needMs !== undefined ? `Hold it ${((row.heldMs ?? 0) / 1000).toFixed(1)} of ${(row.needMs / 1000).toFixed(1)} s` : "Hold it";
+    case "unknown":
+      return "Can't tell";
+    default:
+      return "No";
+  }
+}
+
+/** "3× · last 12 s ago", undefined without a detection */
+export function webcamCountText(row: WebcamCheckRow, nowMs: number): string | undefined {
+  if (row.count === 0 || row.lastAt === undefined) return undefined;
+  const sec = Math.max(0, Math.floor((nowMs - row.lastAt) / 1000));
+  const ago = sec < 2 ? "just now" : sec < 60 ? `last ${sec} s ago` : `last ${Math.floor(sec / 60)} min ago`;
+  return `${row.count}× · ${ago}`;
+}
+
+/** analysis clearly slower than a session asks for during a prompt */
+export const isSlowRate = (rate: number | undefined, wanted: number): boolean => rate !== undefined && rate < wanted * 0.7;

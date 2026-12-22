@@ -43,6 +43,9 @@
 // .showMs, and goes away once the pose has been held for .clearMs, so the
 // banner doesn't flicker at a threshold. No hint after a short window has
 // passed.
+// live() reports the latest frame for the webcam test page: the verdict, the
+// measured values with the limits they are held against, and what is missing.
+// It never changes a result.
 
 import { createHoldTracker, createShareTracker, isSustained, sharePercentText, SUSTAINED_MIN_SHARE } from "./hold.ts";
 import { assessPosture, isPoseAction, POSTURE_HINTS } from "./posture.ts";
@@ -68,6 +71,8 @@ export const ACTION_THRESHOLDS = {
   /** blinks shorter than this don't break an eyes_open hold */
   blinkToleranceMs: 400,
   handRaisedSec: 0.5,
+  /** hand_raised: a wrist more than this above its shoulder, frame heights (viewerFrame.ts) */
+  handRaisedMargin: 0.1,
   /** detection flicker shorter than this doesn't break a hand_raised hold */
   handFlickerMs: 200,
   /** per-frame mean landmark motion (normalized units) counted as still */
@@ -124,6 +129,13 @@ export const ACTION_HINTS = {
   handToNose: "Bring a hand to your nose",
 } as const;
 
+/** What keeps a frame from being judged; only live() says these. */
+export const LIVE_HINTS = {
+  showFace: "Show your face to the camera",
+  handToLap: "Bring your hand to your lap",
+  handModel: "The hand model isn't running yet",
+} as const;
+
 /** actions a long window scores by share instead of by one hold (see the top) */
 export function scoredByShare(action: PromptAction | undefined): boolean {
   return (
@@ -136,6 +148,9 @@ export function scoredByShare(action: PromptAction | undefined): boolean {
     isHeadMotion(action)
   );
 }
+
+/** The action is a movement, over in a moment (a nod, a blink), not something held. */
+export const isMovementAction = (action: PromptAction | undefined): boolean => isHeadMotion(action) || action === "blink";
 
 const isHeadMotion = (action: PromptAction | undefined): boolean => action === "nod" || action === "shake_head";
 
@@ -152,10 +167,44 @@ export interface ActionCheckOptions {
   maxCycleMs?: number;
 }
 
+/**
+ * How a reading's number is meant: a 0..1 model score, degrees, a share of
+ * the frame's size, shoulder widths, a reach (1 = as far as still counts) or
+ * a plain count.
+ */
+export type ReadingUnit = "score" | "deg" | "frame" | "shoulders" | "reach" | "count";
+
+/** One measured value and the limit it is held against. */
+export interface ActionReading {
+  label: string;
+  value: number;
+  /** min: the value must reach the limit; max: it must stay at or below it */
+  bound: "min" | "max";
+  limit: number;
+  unit: ReadingUnit;
+  /** starts over at every turn of the movement: its peak is what counts */
+  swing?: boolean;
+}
+
+/** What a check makes of the latest frame. */
+export interface ActionLive {
+  /** nod / shake_head: in while the last swing is recent */
+  state: HoldState;
+  readings: ActionReading[];
+  /** what is missing right now, without the delay of CheckResult.hint */
+  hint?: string;
+  /** the current hold and how long it must last (ms); absent for movements */
+  heldMs?: number;
+  needMs?: number;
+  /** the check can't pass any more (no_blink after a blink) */
+  spent?: boolean;
+}
+
 export interface ActionCheck {
   readonly spec: PromptSpec;
   push(frame: ViewerFrame): void;
   result(): CheckResult;
+  live(): ActionLive;
   reset(): void;
 }
 
@@ -171,6 +220,8 @@ export const POSE_HINT = {
 interface HintTracker {
   push(t: number, v: PostureVerdict): void;
   readonly hint: string | undefined;
+  /** the latest verdict's reason, undelayed */
+  readonly latest: string | undefined;
   reset(): void;
 }
 
@@ -190,6 +241,9 @@ function createHintTracker(): HintTracker {
     get hint() {
       return shown;
     },
+    get latest() {
+      return cand;
+    },
     reset() {
       shown = cand = undefined;
       since = 0;
@@ -206,6 +260,8 @@ interface Oscillation {
   readonly swings: number;
   /** time of the last swing (ms), undefined before the first */
   readonly lastSwingAt: number | undefined;
+  /** size of the swing going on, or of the turn beginning (before the first swing: the range so far) */
+  readonly travel: number;
   reset(): void;
 }
 
@@ -221,6 +277,9 @@ function createOscillation(amplitude: number, maxCycleMs: number, jitter: number
   let inCycle = 0;
   let passed = false;
   let partial = 0;
+  let travel = 0;
+  /** where the current swing began */
+  let from = 0;
 
   function swing(startT: number, t: number): void {
     swings++;
@@ -240,14 +299,17 @@ function createOscillation(amplitude: number, maxCycleMs: number, jitter: number
         else if (hi.v - v <= jitter) hi.t = t;
         if (lo === undefined || v < lo.v) lo = { v, t };
         else if (v - lo.v <= jitter) lo.t = t;
-        partial = Math.min(1, (hi.v - lo.v) / amplitude);
+        travel = hi.v - lo.v;
+        partial = Math.min(1, travel / amplitude);
         if (hi.v - lo.v >= amplitude) {
           if (hi.t >= lo.t) {
             swing(lo.t, t);
+            from = lo.v;
             dir = 1;
             ext = { ...hi };
           } else {
             swing(hi.t, t);
+            from = hi.v;
             dir = -1;
             ext = { ...lo };
           }
@@ -256,10 +318,13 @@ function createOscillation(amplitude: number, maxCycleMs: number, jitter: number
         return;
       }
       const away = dir === 1 ? ext.v - v : v - ext.v;
+      // clearly moving on: the whole swing; else the way back so far
+      travel = away < -jitter || away >= amplitude ? Math.abs(v - (away < 0 ? from : ext.v)) : Math.max(0, away);
       if (away < 0) ext = { v, t };
       else if (away <= jitter) ext.t = t;
       if (away >= amplitude) {
         swing(ext.t, t);
+        from = ext.v;
         dir = dir === 1 ? -1 : 1;
         ext = { v, t };
         partial = 0;
@@ -278,6 +343,9 @@ function createOscillation(amplitude: number, maxCycleMs: number, jitter: number
     get lastSwingAt() {
       return lastSwingAt;
     },
+    get travel() {
+      return travel;
+    },
     reset() {
       dir = 0;
       hi = undefined;
@@ -286,7 +354,7 @@ function createOscillation(amplitude: number, maxCycleMs: number, jitter: number
       lastSwingAt = undefined;
       swings = inCycle = 0;
       passed = false;
-      partial = 0;
+      partial = travel = 0;
     },
   };
 }
@@ -304,15 +372,23 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
     const sustained = isSustained(spec);
     const share = createShareTracker({ maxDtMs: 250 });
     const gap = T.noddingGapMs;
+    let state: HoldState = "unknown";
     return {
       spec,
       push(f) {
+        state = "unknown";
         if (!f.facePresent) return;
         const v = action === "nod" ? f.pitch : f.yaw;
         if (v === undefined) return;
         osc.push(f.t, v);
         const last = osc.lastSwingAt;
-        share.push(f.t, last !== undefined && f.t - last <= gap ? "in" : "out");
+        state = last !== undefined && f.t - last <= gap ? "in" : "out";
+        share.push(f.t, state);
+      },
+      live() {
+        if (state === "unknown") return { state, readings: [], hint: LIVE_HINTS.showFace };
+        const label = action === "nod" ? "Up or down" : "Left or right";
+        return { state, readings: [{ label, value: osc.travel, bound: "min", limit: amp, unit: "deg", swing: true }] };
       },
       result() {
         if (sustained) {
@@ -335,6 +411,7 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
       reset() {
         osc.reset();
         share.reset();
+        state = "unknown";
       },
     };
   }
@@ -344,6 +421,9 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
   let needSec = spec.holdSec;
   let tolerance = 0;
   let classify: (f: ViewerFrame) => HoldState;
+  /** the values classify held against its limits, for live() */
+  let measure: (f: ViewerFrame) => (ActionReading | undefined)[] = () => [];
+  let liveHint: (f: ViewerFrame) => string | undefined = () => hints?.latest;
   let hints: HintTracker | undefined;
   let absentResets = false;
   let label: string;
@@ -357,6 +437,7 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
         const b = both(f);
         return b === undefined ? "unknown" : b[0] >= T.eyesClosedMin && b[1] >= T.eyesClosedMin ? "in" : "out";
       };
+      measure = (f) => eyeReadings(f, "min", T.eyesClosedMin);
       break;
     case "eyes_open":
       tolerance = T.blinkToleranceMs;
@@ -365,18 +446,22 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
         const b = both(f);
         return b === undefined ? "unknown" : b[0] <= T.eyesOpenMax && b[1] <= T.eyesOpenMax ? "in" : "out";
       };
+      measure = (f) => eyeReadings(f, "max", T.eyesOpenMax);
       break;
     case "hand_raised":
       needSec = T.handRaisedSec;
       tolerance = T.handFlickerMs;
       label = "hand raised";
       classify = (f) => (f.handRaised === undefined ? "unknown" : f.handRaised ? "in" : "out");
+      measure = (f) => [reading("Hand above shoulder", f.handRaise, "min", T.handRaisedMargin, "frame")];
+      liveHint = (f) => (f.handRaise === undefined ? POSTURE_HINTS.showHands : undefined);
       break;
     case "still": {
       const limit = opts?.stillMotion ?? T.stillMotion;
       absentResets = true;
       label = "still";
       classify = (f) => (f.motion === undefined || !Number.isFinite(f.motion) ? "unknown" : f.motion <= limit ? "in" : "out");
+      measure = (f) => [reading("Movement", f.motion, "max", limit, "frame")];
       break;
     }
     case "mouth_open":
@@ -384,29 +469,35 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
       tolerance = T.mouthFlickerMs;
       label = "mouth open";
       classify = (f) => (f.jawOpen === undefined ? "unknown" : f.jawOpen >= T.mouthOpenMin ? "in" : "out");
+      measure = (f) => [reading("Mouth open", f.jawOpen, "min", T.mouthOpenMin, "score")];
       break;
     case "mouth_closed":
       tolerance = T.mouthFlickerMs;
       label = "mouth closed";
       classify = (f) => (f.jawOpen === undefined ? "unknown" : f.jawOpen <= T.mouthClosedMax ? "in" : "out");
+      measure = (f) => [reading("Mouth open", f.jawOpen, "max", T.mouthClosedMax, "score")];
       break;
     case "hand_to_mouth":
       needSec = Math.min(spec.holdSec, T.handToMouthMaxSec);
       tolerance = T.handToMouthFlickerMs;
       label = "hand at mouth";
       classify = (f) => (f.handToMouth === undefined ? "unknown" : f.handToMouth ? "in" : "out");
+      measure = (f) => [reading("Hand to mouth", f.handToMouthReach, "max", 1, "reach")];
+      liveHint = (f) => (f.handToMouth === undefined ? POSTURE_HINTS.showHands : undefined);
       break;
     case "smile":
       needSec = Math.min(spec.holdSec, T.smileMaxSec);
       tolerance = T.mouthFlickerMs;
       label = "smile";
       classify = (f) => (f.mouthSmile === undefined ? "unknown" : f.mouthSmile >= T.smileMin ? "in" : "out");
+      measure = (f) => [reading("Smile", f.mouthSmile, "min", T.smileMin, "score")];
       break;
     case "head_down":
       needSec = Math.min(spec.holdSec, T.headDownMaxSec);
       tolerance = T.mouthFlickerMs;
       label = "head down";
       classify = (f) => (f.pitch === undefined ? "unknown" : f.pitch <= T.headDownPitchDeg ? "in" : "out");
+      measure = (f) => [reading("Head tilt", f.pitch, "max", T.headDownPitchDeg, "deg")];
       break;
     case "lean_in": {
       needSec = Math.min(spec.holdSec, T.leanInMaxSec);
@@ -419,6 +510,8 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
         smallest = Math.min(smallest, size);
         return size >= smallest * T.leanInGrowth || size >= T.leanInMinSize ? "in" : "out";
       };
+      // either limit is enough: the lower one decides
+      measure = (f) => [reading("Face width", f.faceSize, "min", Math.min(smallest * T.leanInGrowth, T.leanInMinSize), "frame")];
       break;
     }
     case "fist": {
@@ -438,6 +531,10 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
         tracker.push(f.t, v);
         return v.state;
       };
+      measure = (f) => [
+        f.hands?.length ? reading("Fingers curled", Math.max(...f.hands.map(curledFingers)), "min", T.fistMinCurled, "count") : undefined,
+      ];
+      liveHint = (f) => (f.hands === undefined ? LIVE_HINTS.handModel : tracker.latest);
       break;
     }
     case "turn_around": {
@@ -475,6 +572,10 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
         tracker.push(f.t, v);
         return v.state;
       };
+      measure = (f) => [
+        reading("Hand to mouth", f.handToMouthReach, "max", 1, "reach"),
+        f.facePresent ? reading("Head tilt", f.pitch, "min", T.drinkPitchDeg, "deg") : undefined,
+      ];
       break;
     }
     case "sniff": {
@@ -493,6 +594,7 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
         tracker.push(f.t, v);
         return v.state;
       };
+      measure = (f) => [reading("Hand to nose", f.handToNoseReach, "max", 1, "reach")];
       break;
     }
     case "stroking":
@@ -502,6 +604,7 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
       const tracker = createHintTracker();
       hints = tracker;
       const off = action === "hands_off";
+      let judged = camera;
       label = off ? "hands off" : "stroking";
       classify = (f) => {
         let stroke = camera;
@@ -510,10 +613,17 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
           stroke = xrStroke ??= createStrokeTracker(opts?.xrStroke);
           s = stroke.pushRel(f.t, f.xr.hands, f.xr.hint ?? XR_HINTS.hands);
         } else s = camera.push(f.t, f.pose, f.aspect);
+        judged = stroke;
         const state: HoldState = s === "unknown" ? s : (s === "in") !== off ? "in" : "out";
         tracker.push(f.t, state === "unknown" ? { state, hint: stroke.hint ?? POSTURE_HINTS.notInView } : { state });
         return state;
       };
+      measure = () => {
+        const m = judged.measure;
+        const r = m?.inZone ? reading("Hand movement", m.travel, off ? "max" : "min", m.swing, "shoulders") : undefined;
+        return [r && { ...r, swing: true }];
+      };
+      liveHint = () => tracker.latest ?? (!off && judged.measure?.inZone === false ? LIVE_HINTS.handToLap : undefined);
       break;
     }
     default:
@@ -549,9 +659,11 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
 
   const hold = createHoldTracker({ needMs: Math.max(0.1, needSec) * 1000, toleranceMs: tolerance, maxDtMs: 250 });
   const share = createShareTracker({ maxDtMs: 250 });
+  let last: { frame: ViewerFrame; state: HoldState; gated: boolean } | undefined;
   return {
     spec,
     push(f) {
+      last = { frame: f, state: "unknown", gated: true };
       if (faceGated && !f.facePresent) {
         if (absentResets) {
           hold.breakRun();
@@ -560,8 +672,19 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
         return;
       }
       const state = classify(f);
+      last = { frame: f, state, gated: false };
       hold.push(f.t, state);
       share.push(f.t, state);
+    },
+    live() {
+      const r: ActionLive = { state: last?.state ?? "unknown", readings: [], heldMs: hold.runMs, needMs: hold.needMs };
+      if (last?.gated) r.hint = LIVE_HINTS.showFace;
+      else if (last) {
+        r.readings = measure(last.frame).filter((m): m is ActionReading => m !== undefined);
+        const hint = liveHint(last.frame);
+        if (hint !== undefined) r.hint = hint;
+      }
+      return r;
     },
     result() {
       if (sustained) {
@@ -589,9 +712,23 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
       hold.reset();
       share.reset();
       hints?.reset();
+      last = undefined;
     },
   };
 }
+
+// --- readings for live() -----------------------------------------------------------
+
+/** undefined when the frame doesn't have the value */
+function reading(label: string, value: number | undefined, bound: "min" | "max", limit: number, unit: ReadingUnit): ActionReading | undefined {
+  return value === undefined || !Number.isFinite(value) ? undefined : { label, value, bound, limit, unit };
+}
+
+/** how closed each eye is */
+const eyeReadings = (f: ViewerFrame, bound: "min" | "max", limit: number): (ActionReading | undefined)[] => [
+  reading("Left eye closed", f.eyeBlinkLeft, bound, limit, "score"),
+  reading("Right eye closed", f.eyeBlinkRight, bound, limit, "score"),
+];
 
 // --- face and gesture helpers ------------------------------------------------------
 
@@ -650,9 +787,11 @@ function createBlinkCheck(spec: PromptSpec, action: "blink" | "no_blink"): Actio
   let open = false;
   let faceMs = 0;
   let lastT: number | undefined;
+  let last: ViewerFrame | undefined;
   return {
     spec,
     push(f) {
+      last = f;
       if (!f.facePresent || f.eyeBlinkLeft === undefined || f.eyeBlinkRight === undefined) {
         lastT = undefined;
         return;
@@ -665,6 +804,17 @@ function createBlinkCheck(spec: PromptSpec, action: "blink" | "no_blink"): Actio
         if (open) blinks++;
         open = false;
       } else if (l <= T.blinkOpenMax && r <= T.blinkOpenMax) open = true;
+    },
+    live() {
+      if (!last) return { state: "unknown", readings: [] };
+      if (!last.facePresent) return { state: "unknown", readings: [], hint: LIVE_HINTS.showFace };
+      const { eyeBlinkLeft: l, eyeBlinkRight: r } = last;
+      if (l === undefined || r === undefined) return { state: "unknown", readings: [] };
+      const readings = eyeReadings(last, action === "blink" ? "min" : "max", T.blinkClosedMin).filter((m): m is ActionReading => m !== undefined);
+      if (action === "blink") return { state: l >= T.blinkClosedMin && r >= T.blinkClosedMin ? "in" : "out", readings };
+      const live: ActionLive = { state: blinks > 0 ? "out" : "in", readings, heldMs: blinks > 0 ? 0 : faceMs, needMs: T.noBlinkMinFaceShare * windowMs };
+      if (blinks > 0) live.spent = true;
+      return live;
     },
     result() {
       if (action === "blink") {
@@ -687,6 +837,7 @@ function createBlinkCheck(spec: PromptSpec, action: "blink" | "no_blink"): Actio
       blinks = faceMs = 0;
       open = false;
       lastT = undefined;
+      last = undefined;
     },
   };
 }

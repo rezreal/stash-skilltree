@@ -2,6 +2,7 @@
 // stateful part (motion needs the previous frame) lives in a small mapper
 // object without any browser dependency.
 
+import { ACTION_THRESHOLDS } from "../prompts/actionCheck.ts";
 import { POSE } from "../prompts/types.ts";
 import type { NormPoint, ViewerFrame } from "../prompts/types.ts";
 import { headPoseFromMatrix } from "./headPose.ts";
@@ -34,22 +35,35 @@ export interface HandRaisedOptions {
 
 /**
  * True when a wrist is above the shoulder on the same side by more than
- * `margin` (default 0.1) of the frame height. y grows downwards.
+ * `margin` (default ACTION_THRESHOLDS.handRaisedMargin) of the frame height.
  */
 export function handRaised(pose: readonly NormPoint[] | undefined, opts: HandRaisedOptions = {}): boolean {
-  if (!pose) return false;
-  const margin = opts.margin ?? 0.1;
+  const height = handRaise(pose, opts);
+  return height !== undefined && height > (opts.margin ?? ACTION_THRESHOLDS.handRaisedMargin);
+}
+
+/**
+ * How far the higher wrist is above the shoulder on its side, in frame
+ * heights (negative: below; y grows downwards). undefined while no side has
+ * both in view.
+ */
+export function handRaise(pose: readonly NormPoint[] | undefined, opts: HandRaisedOptions = {}): number | undefined {
+  if (!pose) return undefined;
   const sv = opts.shoulderVisibility ?? 0.5;
   const wv = opts.wristVisibility ?? 0.3;
   const sides: [number, number][] = [
     [POSE.leftShoulder, POSE.leftWrist],
     [POSE.rightShoulder, POSE.rightWrist],
   ];
-  return sides.some(([s, w]) => {
+  let best: number | undefined;
+  for (const [s, w] of sides) {
     const sh = pose[s];
     const wr = pose[w];
-    return visible(sh, sv) && visible(wr, wv) && sh.y - wr.y > margin;
-  });
+    if (!visible(sh, sv) || !visible(wr, wv)) continue;
+    const height = sh.y - wr.y;
+    if (best === undefined || height > best) best = height;
+  }
+  return best;
 }
 
 export const HAND_TO_MOUTH = {
@@ -72,6 +86,12 @@ export const HAND_TO_MOUTH = {
  * is visible: neither yes nor no.
  */
 export function handToMouth(pose: readonly NormPoint[] | undefined, aspect = 4 / 3): boolean | undefined {
+  const reach = handToMouthReach(pose, aspect);
+  return reach === undefined ? undefined : reach <= 1;
+}
+
+/** handToMouth's measure: the nearest hand point's distance to the mouth, in shares of its reach (at most 1 = at the mouth). */
+export function handToMouthReach(pose: readonly NormPoint[] | undefined, aspect = 4 / 3): number | undefined {
   if (!pose) return undefined;
   const H = HAND_TO_MOUTH;
   const ls = pose[POSE.leftShoulder];
@@ -89,7 +109,7 @@ export function handToMouth(pose: readonly NormPoint[] | undefined, aspect = 4 /
   else return undefined;
   const fingers = [POSE.leftPinky, POSE.rightPinky, POSE.leftIndex, POSE.rightIndex, POSE.leftThumb, POSE.rightThumb];
   const wrists = [POSE.leftWrist, POSE.rightWrist];
-  let seen = false;
+  let best: number | undefined;
   for (const [points, reach] of [
     [fingers, H.fingerReach],
     [wrists, H.wristReach],
@@ -97,11 +117,11 @@ export function handToMouth(pose: readonly NormPoint[] | undefined, aspect = 4 /
     for (const i of points) {
       const p = pose[i];
       if (!visible(p, H.minVisibility)) continue;
-      seen = true;
-      if (dist(p, mouth) <= reach * sw) return true;
+      const d = dist(p, mouth) / (reach * sw);
+      if (best === undefined || d < best) best = d;
     }
   }
-  return seen ? false : undefined;
+  return best;
 }
 
 /**
@@ -136,6 +156,12 @@ export const HAND_TO_NOSE = {
  * finger point can't be seen.
  */
 export function handToNose(pose: readonly NormPoint[] | undefined, aspect = 4 / 3): boolean | undefined {
+  const reach = handToNoseReach(pose, aspect);
+  return reach === undefined ? undefined : reach <= 1;
+}
+
+/** handToNose's measure: the nearest finger point's distance, 1 = the edge of the HAND_TO_NOSE zone. */
+export function handToNoseReach(pose: readonly NormPoint[] | undefined, aspect = 4 / 3): number | undefined {
   if (!pose) return undefined;
   const { minVisibility, shoulderVisibility } = HAND_TO_MOUTH;
   const N = HAND_TO_NOSE;
@@ -169,11 +195,10 @@ export function handToNose(pose: readonly NormPoint[] | undefined, aspect = 4 / 
     toMouth = Math.min(N.noseToMouthMax, Math.max(N.noseToMouthMin, d));
   }
 
-  let seen = false;
+  let best: number | undefined;
   for (const i of [POSE.leftPinky, POSE.rightPinky, POSE.leftIndex, POSE.rightIndex, POSE.leftThumb, POSE.rightThumb]) {
     const p = pose[i];
     if (!visible(p, minVisibility)) continue;
-    seen = true;
     const q = at(p);
     const dx = q.x - nose.x;
     const dy = q.y - nose.y;
@@ -181,9 +206,10 @@ export function handToNose(pose: readonly NormPoint[] | undefined, aspect = 4 / 
     const u = dx * down.y - dy * down.x;
     // straight sides from the nose to the mouth, rounded above and below
     const over = v < 0 ? v / N.above : v > toMouth ? (v - toMouth) / N.belowMouth : 0;
-    if (Math.hypot(u / N.side, over) <= 1) return true;
+    const d = Math.hypot(u / N.side, over);
+    if (best === undefined || d < best) best = d;
   }
-  return seen ? false : undefined;
+  return best;
 }
 
 /**
@@ -282,10 +308,18 @@ export function createViewerFrameMapper(): ViewerFrameMapper {
       if (pose) frame.pose = pose;
       if (r.hands) frame.hands = r.hands.filter((h) => h.length >= 21).map((h) => toNormPoints(h, false));
       if (r.aspect && Number.isFinite(r.aspect)) frame.aspect = r.aspect;
-      const atMouth = handToMouth(pose, frame.aspect);
-      if (atMouth !== undefined) frame.handToMouth = atMouth;
-      const atNose = handToNose(pose, frame.aspect);
-      if (atNose !== undefined) frame.handToNose = atNose;
+      const raise = handRaise(pose);
+      if (raise !== undefined) frame.handRaise = raise;
+      const mouthReach = handToMouthReach(pose, frame.aspect);
+      if (mouthReach !== undefined) {
+        frame.handToMouth = mouthReach <= 1;
+        frame.handToMouthReach = mouthReach;
+      }
+      const noseReach = handToNoseReach(pose, frame.aspect);
+      if (noseReach !== undefined) {
+        frame.handToNose = noseReach <= 1;
+        frame.handToNoseReach = noseReach;
+      }
       if (facePresent) {
         const shapes = r.blendshapes?.[0];
         const l = blendshapeScore(shapes, "eyeBlinkLeft");

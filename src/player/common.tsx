@@ -13,6 +13,8 @@ export { PLAY_ROUTE };
 export const CALIBRATE_ROUTE = `${ROUTE}/calibrate`;
 /** the stroke-camera setup (StrokeCameraScreen.tsx) */
 export const STROKE_CAMERA_ROUTE = `${ROUTE}/stroke-camera`;
+/** what the webcam checks detect right now (WebcamTestScreen.tsx) */
+export const WEBCAM_TEST_ROUTE = `${ROUTE}/webcam-test`;
 
 
 export function CoinIcon(props: { size?: number; strokeWidth?: number }) {

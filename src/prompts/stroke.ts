@@ -112,6 +112,8 @@ interface Swings {
   push(t: number, y: number): void;
   /** times of the swings so far (ms), oldest first, at most the last 16 */
   readonly times: readonly number[];
+  /** size of the swing going on, or of the turn beginning (before the first swing: the range so far) */
+  readonly travel: number;
   reset(): void;
 }
 
@@ -120,6 +122,9 @@ function createSwings(amp: number): Swings {
   let hi = -Infinity;
   let lo = Infinity;
   let ext = 0;
+  let travel = 0;
+  /** where the current swing began */
+  let from = 0;
   let times: number[] = [];
   const swing = (t: number) => {
     times.push(t);
@@ -131,17 +136,23 @@ function createSwings(amp: number): Swings {
       if (dir === 0) {
         hi = Math.max(hi, y);
         lo = Math.min(lo, y);
+        travel = hi - lo;
         if (hi - lo >= amp) {
           // moving towards the latest value's side
           dir = y >= hi ? 1 : -1;
+          from = dir === 1 ? lo : hi;
           ext = y;
           swing(t);
         }
         return;
       }
+      const on = dir === 1 ? y - ext : ext - y;
+      // clearly moving on: the whole swing; else the way back so far
+      travel = on > 0.1 * amp ? Math.abs(y - from) : Math.max(0, -on);
       if (dir === 1 ? y > ext : y < ext) ext = y;
       else if (Math.abs(ext - y) >= amp) {
         dir = dir === 1 ? -1 : 1;
+        from = ext;
         ext = y;
         swing(t);
       }
@@ -149,11 +160,15 @@ function createSwings(amp: number): Swings {
     get times() {
       return times;
     },
+    get travel() {
+      return travel;
+    },
     reset() {
       dir = 0;
       hi = -Infinity;
       lo = Infinity;
       ext = 0;
+      travel = 0;
       times = [];
     },
   };
@@ -176,7 +191,19 @@ export interface StrokeTracker {
   ratePerMin(t: number): number | undefined;
   /** what keeps the camera from judging (framing), when the last frame was unknown */
   readonly hint: string | undefined;
+  /** what the last frame was judged by; undefined when no hand could be placed */
+  readonly measure: StrokeMeasure | undefined;
   reset(): void;
+}
+
+/** The hand nearest to stroking on one frame, in shoulder widths. */
+export interface StrokeMeasure {
+  /** in the zone around the lap where strokes count */
+  inZone: boolean;
+  /** how far the wrist moved since its last turn */
+  travel: number;
+  /** the travel a swing needs */
+  swing: number;
 }
 
 export function createStrokeTracker(cal?: StrokeCalibration): StrokeTracker {
@@ -190,19 +217,25 @@ export function createStrokeTracker(cal?: StrokeCalibration): StrokeTracker {
   const gap = cal ? Math.min(S.maxGapMs, Math.max(S.gapMs, 1000 / cal.rateHz)) : S.gapMs;
   const swings = new Map(hands.map((h) => [h, createSwings(amp)] as const));
   let hint: string | undefined;
+  let measure: StrokeMeasure | undefined;
 
   const inZone = (p: { x: number; y: number }) => Math.abs(p.x - cx) <= S.zoneX && Math.abs(p.y - cy) <= S.zoneY;
 
   function judge(t: number, placed: RelHands, framing: () => string): StrokeState {
     let seen = false;
     let stroking = false;
+    measure = undefined;
     for (const h of hands) {
       const p = placed[h];
       if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
       seen = true;
       const sw = swings.get(h)!;
-      if (!inZone(p)) continue;
+      if (!inZone(p)) {
+        measure ??= { inZone: false, travel: 0, swing: amp };
+        continue;
+      }
       sw.push(t, p.y);
+      if (!measure?.inZone || sw.travel > measure.travel) measure = { inZone: true, travel: sw.travel, swing: amp };
       // the last two swings close together, the last one recent
       const last = sw.times[sw.times.length - 1];
       const prev = sw.times[sw.times.length - 2];
@@ -243,9 +276,13 @@ export function createStrokeTracker(cal?: StrokeCalibration): StrokeTracker {
     get hint() {
       return hint;
     },
+    get measure() {
+      return measure;
+    },
     reset() {
       for (const sw of swings.values()) sw.reset();
       hint = undefined;
+      measure = undefined;
     },
   };
 }

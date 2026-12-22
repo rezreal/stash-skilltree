@@ -7,17 +7,19 @@
 // apart by our own <Switch> with exact paths. The calibration lives at
 // /skilltree/calibrate, outside that subtree, so the same routes are
 // registered for it too; only one of the outer routes ever matches. The
-// sensor page (/skilltree/sensor) and the stroke-camera page
-// (/skilltree/stroke-camera) are handled the same way.
+// sensor page (/skilltree/sensor), the stroke-camera page
+// (/skilltree/stroke-camera) and the webcam test (/skilltree/webcam-test)
+// are handled the same way.
 import { pluginApi } from "../ui/pluginApi.ts";
 import { router } from "./api.ts";
 import { CalibrationScreen } from "./CalibrationScreen.tsx";
-import { CALIBRATE_ROUTE, PLAY_ROUTE, STROKE_CAMERA_ROUTE } from "./common.tsx";
+import { CALIBRATE_ROUTE, PLAY_ROUTE, STROKE_CAMERA_ROUTE, WEBCAM_TEST_ROUTE } from "./common.tsx";
 import { ChoiceScreen } from "./ChoiceScreen.tsx";
 import { PlayerScreen } from "./PlayerScreen.tsx";
 import { SensorCalibrationScreen } from "./SensorCalibrationScreen.tsx";
 import { StrokeCameraScreen } from "./StrokeCameraScreen.tsx";
 import { SENSOR_ROUTE } from "./useTrack.ts";
+import { WebcamTestScreen } from "./WebcamTestScreen.tsx";
 
 export { PLAY_ROUTE };
 
@@ -30,6 +32,7 @@ function PlayRoutes() {
       <Route exact path={CALIBRATE_ROUTE} component={CalibrationScreen} />
       <Route exact path={SENSOR_ROUTE} component={SensorCalibrationScreen} />
       <Route exact path={STROKE_CAMERA_ROUTE} component={StrokeCameraScreen} />
+      <Route exact path={WEBCAM_TEST_ROUTE} component={WebcamTestScreen} />
     </Switch>
   );
 }
@@ -40,4 +43,5 @@ export function registerPlay(): void {
   api.register.route(CALIBRATE_ROUTE, PlayRoutes);
   api.register.route(SENSOR_ROUTE, PlayRoutes);
   api.register.route(STROKE_CAMERA_ROUTE, PlayRoutes);
+  api.register.route(WEBCAM_TEST_ROUTE, PlayRoutes);
 }

@@ -386,6 +386,32 @@ the would-be commit and the rule results ("Test mode – not saved"), the top
 bar shows TEST. Stash's own player still records its play count / resume
 time as for any play.
 
+## Webcam test
+
+`/skilltree/webcam-test` (`WebcamTestScreen.tsx`, linked from the test panel
+and the sensors panel) shows live what the webcam checks detect, outside a
+clip: the mirrored picture with the body and hand points, whether a face, body
+and hands are found, the analysis rate, and every webcam action with its
+result, measured value and limit.
+
+- It runs the session's own checkers (`src/checks/webcamTest.ts`): the spec
+  `promptSpecs` gives a marker with the default window, the thresholds, the
+  stroke-camera calibration, the shared camera at the action rate. There is no
+  second implementation to drift. `ActionCheck.live()` reports the latest frame
+  (verdict, readings with their limits, what is missing) and never affects
+  `result()`.
+- The list is `PROMPT_ACTIONS` without Toy Sync's; a new action doesn't compile
+  until it has a group. Body poses have no single number, so they show the
+  posture hint instead.
+- When a checker passes, that is one detection, and a fresh one takes over: at
+  once for movements (nod, head shake, blink), after 0.5 s of letting go for
+  held actions, so one long hold counts once.
+- The hand model runs only while a group with a check that needs it (fist) is
+  shown, as in a session. If the analysis falls below 70 % of the action rate,
+  the page says so and suggests another group.
+- The camera starts on a click and stops with Stop or on leaving. Nothing is
+  recorded, stored, sent or paid.
+
 ## Repo layout
 
 ```

@@ -5,7 +5,7 @@
 // With `distanceSensor` it also shows the Bluetooth distance sensor of track
 // clips (connection, rate, calibrated) and, with `track`, the live score.
 import { router } from "./api.ts";
-import { CALIBRATE_ROUTE, STROKE_CAMERA_ROUTE } from "./common.tsx";
+import { CALIBRATE_ROUTE, STROKE_CAMERA_ROUTE, WEBCAM_TEST_ROUTE } from "./common.tsx";
 import { attentionSourceLabel, gazeChipView, gazeSensorView, type AttentionReading } from "./gazeView.ts";
 import { GazeSourcePicker } from "./GazeSourcePicker.tsx";
 import { loadStrokeCalibration } from "./storage.ts";
@@ -101,6 +101,12 @@ export function SensorsPanel(props: {
       )}
       {(props.distanceSensor || props.track) && <DistanceSensorRow track={props.track} />}
       {props.strokeCamera && <StrokeCameraRow />}
+      <div className="stp-row stp-small">
+        <span className="stp-muted">Webcam checks</span>
+        <Link to={WEBCAM_TEST_ROUTE} className="stp-small stp-orange">
+          Test the webcam
+        </Link>
+      </div>
     </div>
   );
 }

@@ -48,6 +48,27 @@ missing. Prompts that are replayed or wait for you take extra time. Today's part
 of a daily series is always shown, with a note if it takes longer. The limit is
 off again on your next visit.
 
+## Test the webcam checks
+
+If a clip doesn't recognise something you do, open **Test the webcam**
+(`/skilltree/webcam-test`). The link is in the choice screen's **Test mode**
+and in a clip's sensors panel. Press **Turn on the camera** and try the actions:
+
+- **The picture** is mirrored and shows the points the camera found. Below it
+  you see whether your face, body and hands are found, and how many pictures
+  per second are analysed. A clip asks for 15 during a prompt.
+- **Each check** shows whether it is detected right now, and what is missing or
+  the measured value with the limit it needs, for example "Hand to nose 1.8× ·
+  needs 1.0× or less" (1× is as far away as still counts). Held actions show how
+  long you have to hold them. Every detection is counted; **Reset counts**
+  starts over.
+- **The groups** at the top show only some checks. If the analysis is slow, pick
+  a group other than Hands: finding single fingers takes extra time.
+
+The checks, limits and stroke camera calibration are the ones clips use. The
+pictures stay in your browser, and nothing is recorded or saved. Prompts
+answered by voice, an eye tracker or Toy Sync's sensor are not part of this page.
+
 ## Eye tracker on a second display
 
 The tracker can be on any display, and no Tobii software is needed, so this

@@ -23,6 +23,36 @@ function body(over: Partial<Record<keyof typeof POSE, NormPoint>> = {}, vis = 0.
   return pts;
 }
 
+describe("measures behind the hand checks", () => {
+  const head = {
+    nose: { x: 0.5, y: 0.38, visibility: 0.9 },
+    mouthLeft: { x: 0.48, y: 0.42, visibility: 0.9 },
+    mouthRight: { x: 0.52, y: 0.42, visibility: 0.9 },
+  };
+
+  it("frames carry the measured value with the verdict: at most 1 is at the mouth or nose", () => {
+    const map = (y: number) => createViewerFrameMapper().map(0, { poses: [body({ ...head, leftIndex: { x: 0.5, y, visibility: 0.9 } })], aspect: 4 / 3 });
+    let mouth = 0;
+    let nose = 0;
+    for (let y = 0.2; y < 0.7; y += 0.01) {
+      const f = map(y);
+      assert.equal(f.handToMouth, f.handToMouthReach! <= 1);
+      assert.equal(f.handToNose, f.handToNoseReach! <= 1);
+      if (f.handToMouth) mouth++;
+      if (f.handToNose) nose++;
+    }
+    assert.ok(mouth > 5 && nose > 5);
+    assert.ok(map(0.6).handToNoseReach! > map(0.5).handToNoseReach!, "farther away reads larger");
+  });
+
+  it("the higher wrist's height over its shoulder; missing without a shoulder and wrist in view", () => {
+    const f = createViewerFrameMapper().map(0, { poses: [body({ leftWrist: { x: 0.65, y: 0.35, visibility: 0.9 } })] });
+    assert.equal(f.handRaised, true);
+    assert.ok(Math.abs(f.handRaise! - 0.25) < 1e-9);
+    assert.equal(createViewerFrameMapper().map(0, { poses: [body({}, 0.1)] }).handRaise, undefined);
+  });
+});
+
 describe("handToMouth", () => {
   // shoulders 0.2 apart (x) in a 4:3 frame: shoulder width 0.267; mouth at (0.5, 0.42)
   const head = {

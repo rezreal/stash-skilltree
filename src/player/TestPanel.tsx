@@ -22,7 +22,7 @@ import { wantsSensor, watchUrl } from "../session/watchUrl.ts";
 import { connectSensorForClip } from "./useTrack.ts";
 import { router } from "./api.ts";
 import type { TestLink } from "./playLink.ts";
-import { errorText } from "./common.tsx";
+import { errorText, WEBCAM_TEST_ROUTE } from "./common.tsx";
 import { dateLabel, formatDuration, plural } from "./format.ts";
 import { rangeLabel, testSceneChips } from "./testView.ts";
 import type { PlayData } from "./usePlayData.ts";
@@ -54,6 +54,7 @@ export function TestPanel(props: {
   onChange: (link: TestLink, typing: boolean) => void;
 }) {
   const { data, link } = props;
+  const { Link } = router();
   const client = data.client;
   // names of tags seen so far: a link names tags by id only
   const names = React.useRef(new Map<string, string>());
@@ -193,6 +194,13 @@ export function TestPanel(props: {
         <span className="stp-small stp-soft">
           Any scene in stash runs a full session (camera, prompts, track, flashes, locks). No coins, completions,
           exposure or payments are written.
+        </span>
+        <span className="stp-small stp-soft">
+          Is an action not recognised?{" "}
+          <Link to={WEBCAM_TEST_ROUTE} className="stp-orange">
+            Test the webcam
+          </Link>{" "}
+          to see live what each check detects.
         </span>
       </div>
 
