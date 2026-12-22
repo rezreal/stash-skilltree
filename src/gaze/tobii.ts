@@ -420,18 +420,35 @@ export function createTobiiSource(opts: TobiiSourceOptions = {}): GazeSource {
     return stored && madeWith(stored, s.displayArea) ? stored.blob : undefined;
   }
 
+  /** the raw answers of the running or last calibration */
+  let answers: string[] = [];
+  let stopAnswers: (() => void) | undefined;
+  const recordAnswers = (s: SdkSource) => {
+    stopAnswers?.();
+    answers = [];
+    const t0 = Date.now();
+    stopAnswers = s.onFrame?.((f) => {
+      if (f.magic !== 0x52 || answers.length >= 60) return; // responses only
+      const status = f.status === undefined ? "unreadable" : f.status === 0 ? "ok" : `0x${f.status.toString(16)}`;
+      answers.push(`${((Date.now() - t0) / 1000).toFixed(2)} s  0x${f.op.toString(16)}  ${status}  ${f.payload.byteLength} bytes`);
+    });
+  };
+
   const deviceCalibration: DeviceCalibration = {
+    answers: () => [...answers],
     start: () =>
       inOrder(async (s) => {
         if (st.displayUnset) throw new Error("the tracker isn't set up for a display");
         // started again without a decision: what came before the first start still counts
         const previous = session ? session.previous : await currentBlob(s);
         session = { ...(previous ? { previous } : {}) };
+        recordAnswers(s);
         await s.startCalibration();
       }),
     addPoint: (xNorm, yNorm) =>
       inOrder(async (s) => {
         try {
+          if (answers.length < 60) answers.push(`point ${xNorm.toFixed(3)}, ${yNorm.toFixed(3)}`);
           await s.addCalibrationPoint(xNorm, yNorm);
           return true;
         } catch (e) {
@@ -447,6 +464,7 @@ export function createTobiiSource(opts: TobiiSourceOptions = {}): GazeSource {
       }),
     commit: () =>
       inOrder(async () => {
+        stopAnswers?.();
         const finished = session?.finished;
         session = undefined;
         if (finished === undefined) return true;
@@ -460,6 +478,7 @@ export function createTobiiSource(opts: TobiiSourceOptions = {}): GazeSource {
       if (src === undefined) return "unchanged";
       return inOrder(async (s) => {
         if (session === undefined) return "unchanged";
+        stopAnswers?.();
         const { previous, finished } = session;
         // whether merely starting resets the tracker's model isn't known, so
         // the previous calibration is applied again in any case

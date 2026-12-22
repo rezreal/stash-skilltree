@@ -132,19 +132,24 @@ test("the allowed scatter is the one the start asked for", () => {
 });
 
 test("device pass: single rejected points are survived, too many are not", () => {
-  const drive = (rejected: number) => {
+  const drive = (rejected: number, lost?: boolean) => {
     let s = calibrationStep(INITIAL_CALIBRATION_STATE, { type: "start", targets: TARGETS, nowMs: 0, device: true });
     s = calibrationStep(s, { type: "deviceReady", nowMs: 0 });
     for (let i = 0; i < TARGETS.length; i++) {
       s = calibrationStep(s, { type: "deviceAdded", index: i, rejected: i < rejected });
-      s = calibrationStep(s, { type: "tick", nowMs: (i + 1) * POINT_MS, nowIso: NOW_ISO });
+      const samples = lost === undefined ? [] : [{ t: 0, x: 0, y: 0, lost }];
+      s = calibrationStep(s, { type: "tick", nowMs: (i + 1) * POINT_MS, nowIso: NOW_ISO, samples });
     }
     return s;
   };
   const ok = drive(1);
   assert.ok(ok.step === "device" && ok.stage === "finishing");
   const bad = drive(2);
-  assert.ok(bad.step === "failed" && /rejected 2 of 4 points/.test(bad.message));
+  assert.ok(bad.step === "failed" && bad.device && /rejected 2 of 4 points.*no gaze data/.test(bad.message));
+  const blind = drive(4, true);
+  assert.ok(blind.step === "failed" && /only 0 % of the time/.test(blind.message));
+  const refused = drive(4, false);
+  assert.ok(refused.step === "failed" && /100 % of the time.*refuses this step/.test(refused.message));
 });
 
 test("calibration: a fit that throws ends in failed, not a crash", () => {
@@ -196,7 +201,7 @@ test("device pass: start, one point per target once the tracker took it, then th
 test("device pass failure", () => {
   let s = calibrationStep(INITIAL_CALIBRATION_STATE, { type: "start", targets: TARGETS, nowMs: 0, device: true });
   s = calibrationStep(s, { type: "deviceFailed", message: "busy" });
-  assert.deepEqual(s, { step: "failed", message: "The tracker's calibration failed: busy" });
+  assert.deepEqual(s, { step: "failed", device: true, message: "The tracker's calibration failed: busy" });
 });
 
 test("verify measures calibrated fixations on new points; save and reset", () => {

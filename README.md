@@ -53,7 +53,9 @@ what was written and what the tracker holds.
 Then calibrate. The dots start once the window fills the display, and a window
 that changes while they run stops the calibration. When too few points work,
 the page lists the reason for each: no eyes detected, eyes seen only briefly,
-or a gaze too scattered. The tracker's own calibration is stored only when you
+or a gaze too scattered. When the tracker refuses its own calibration, the page
+says whether it saw your eyes, lists its answers for a report, and offers to
+calibrate without that step. The tracker's own calibration is stored only when you
 save the result. If you stop or it fails, the previous one is put back.
 It is used again only with the display setup it was made with, so calibrate
 again after changing that; one stored by version 0.11.0 or older isn't used any

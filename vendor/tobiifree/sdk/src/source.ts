@@ -3,7 +3,7 @@
 // Every Source exposes the same methods. The consumer doesn't know whether
 // it talks directly to USB (UsbSource) or through a daemon (WsSource).
 
-import type { GazeSample, DisplayArea, DisplayRect } from './protocol';
+import type { GazeSample, DisplayArea, DisplayRect, TtpFrame } from './protocol';
 
 export type Unsubscribe = () => void;
 
@@ -18,6 +18,8 @@ export interface Source {
   addCalibrationPoint(x: number, y: number): Promise<void>;
   finishCalibration(): Promise<Uint8Array>;
   calApply(blob: Uint8Array): Promise<void>;
+  /** skilltree: every frame of the device, for its raw answers (USB only). */
+  onFrame?(listener: (f: TtpFrame) => void): Unsubscribe;
   /** skilltree: ends an open calibration without computing it (USB only). */
   cancelCalibration?(): Promise<void>;
   /** skilltree: the calibration the device holds (USB only). */

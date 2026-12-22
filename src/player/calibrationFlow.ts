@@ -73,12 +73,15 @@ export type CalibrationState =
       added: boolean;
       /** points the tracker rejected */
       rejected: number;
+      /** gaze samples while the dots were shown, and those with the eyes found */
+      samples: number;
+      seen: number;
       maxSpreadPx: number;
     }
   | ({ step: "point"; pairs: CalibrationPair[]; misses: Miss[]; device: boolean } & Recording)
   | { step: "fitted"; calibration: Calibration; pairs: CalibrationPair[]; misses: Miss[]; device: boolean; maxSpreadPx: number }
   | ({ step: "verify"; calibration: Calibration; pairs: CalibrationPair[]; device: boolean; results: VerifyResult[] } & Recording)
-  | { step: "failed"; message: string; misses?: Miss[]; total?: number }
+  | { step: "failed"; message: string; misses?: Miss[]; total?: number; device?: boolean }
   | { step: "saved"; calibration: Calibration; device: boolean };
 
 export type CalibrationEvent =
@@ -139,7 +142,7 @@ export function calibrationStep(
       const maxSpreadPx = event.maxSpreadPx ?? DEFAULT_FIXATION.maxSpreadPx;
       if (event.targets.length === 0) return { step: "failed", message: "There are no points to show." };
       if (event.device) {
-        return { step: "device", stage: "starting", targets: event.targets, index: 0, startedMs: event.nowMs, added: false, rejected: 0, maxSpreadPx };
+        return { step: "device", stage: "starting", targets: event.targets, index: 0, startedMs: event.nowMs, added: false, rejected: 0, samples: 0, seen: 0, maxSpreadPx };
       }
       return { step: "point", targets: event.targets, index: 0, startedMs: event.nowMs, samples: [], pairs: [], misses: [], device: false, maxSpreadPx };
     }
@@ -158,7 +161,7 @@ export function calibrationStep(
 
     case "deviceFailed":
       if (state.step !== "device") return state;
-      return { step: "failed", message: `The tracker's calibration failed: ${event.message}` };
+      return { step: "failed", device: true, message: `The tracker's calibration failed: ${event.message}` };
 
     case "tick":
       return tick(state, event, deps);
@@ -190,6 +193,15 @@ export function calibrationStep(
   }
 }
 
+/** Why points were rejected, as far as the gaze during the dots tells. */
+function rejectionAdvice(seen: number, samples: number): string {
+  if (samples === 0) return "It sent no gaze data meanwhile. Unplug it, connect it again and retry.";
+  const share = Math.round((seen / samples) * 100);
+  return share < 50
+    ? `It saw your eyes only ${share} % of the time: sit 50 to 80 cm in front of it, check that nothing covers it, and try again.`
+    : `It saw your eyes ${share} % of the time, so they aren't the reason: the tracker refuses this step. You can calibrate without it.`;
+}
+
 function tick(
   state: CalibrationState,
   event: { nowMs: number; nowIso: string; samples?: TimedPoint[] },
@@ -197,6 +209,10 @@ function tick(
 ): CalibrationState {
   const { nowMs } = event;
   if (state.step === "device") {
+    if (state.stage === "point" && event.samples?.length) {
+      const seen = event.samples.filter((p) => !p.lost).length;
+      state = { ...state, samples: state.samples + event.samples.length, seen: state.seen + seen };
+    }
     if (state.stage !== "point" || !state.added || nowMs - state.startedMs < POINT_MS) return state;
     if (state.index + 1 < state.targets.length) {
       return { ...state, index: state.index + 1, startedMs: nowMs, added: false };
@@ -205,9 +221,8 @@ function tick(
     if (taken < minPairs(state.targets.length)) {
       return {
         step: "failed",
-        message:
-          `The tracker rejected ${state.rejected} of ${state.targets.length} points. ` +
-          "It probably didn't see your eyes: sit 50 to 80 cm in front of it, check that nothing covers it, and try again.",
+        device: true,
+        message: `The tracker rejected ${state.rejected} of ${state.targets.length} points. ${rejectionAdvice(state.seen, state.samples)}`,
       };
     }
     return { ...state, stage: "finishing" };

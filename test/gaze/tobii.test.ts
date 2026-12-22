@@ -18,7 +18,7 @@ import {
 import { areaFromSetup, saveArea } from "../../src/gaze/displayArea.ts";
 import type { StorageLike, TobiiSdk, UsbLike } from "../../src/gaze/tobii.ts";
 import type { GazeSample, GazeStatus } from "../../src/gaze/types.ts";
-import type { DisplayArea, GazeSample as SdkGazeSample, Source } from "../../vendor/tobiifree/sdk/src/index.ts";
+import type { DisplayArea, GazeSample as SdkGazeSample, Source, TtpFrame } from "../../vendor/tobiifree/sdk/src/index.ts";
 import { FakeClock } from "./fakes.ts";
 
 class FakeSdkSource implements Source {
@@ -60,10 +60,20 @@ class FakeSdkSource implements Source {
   /** the calibration the tracker holds before a new one */
   own: Uint8Array | undefined;
   rejectPoints = false;
+  frames = new Set<(f: TtpFrame) => void>();
+  onFrame(l: (f: TtpFrame) => void): () => void {
+    this.frames.add(l);
+    return () => this.frames.delete(l);
+  }
+  answer(op: number, status: number): void {
+    for (const l of this.frames) l({ magic: 0x52, seq: 1, op, status, payload: new Uint8Array() });
+  }
   async startCalibration(): Promise<void> {
     this.calls.push("start");
+    this.answer(0x3f2, 0);
   }
   async addCalibrationPoint(x: number, y: number): Promise<void> {
+    if (this.rejectPoints) this.answer(0x406, 0x20000502);
     if (this.rejectPoints) throw Object.assign(new Error("rejected"), { name: "TtpStatusError" });
     this.calls.push(`point ${x},${y}`);
   }
@@ -374,7 +384,14 @@ describe("createTobiiSource", () => {
     t.usb.devices = [DEVICE];
     await t.src.connect();
     t.fake.rejectPoints = true;
+    await t.src.deviceCalibration!.start();
     assert.equal(await t.src.deviceCalibration!.addPoint(0.5, 0.5), false);
+    const answers = t.src.deviceCalibration!.answers();
+    assert.match(answers[0]!, /0x3f2 {2}ok/);
+    assert.equal(answers[1], "point 0.500, 0.500");
+    assert.match(answers[2]!, /0x406 {2}0x20000502/);
+    assert.equal(await t.src.deviceCalibration!.rollback(), "unknown");
+    assert.equal(t.fake.frames.size, 0, "stops listening");
     t.src.disconnect();
     await assert.rejects(t.src.deviceCalibration!.addPoint(0.5, 0.5), /not connected/);
     assert.equal(await t.src.deviceCalibration!.rollback(), "unchanged");

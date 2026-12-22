@@ -230,7 +230,7 @@ export function CalibrationScreen() {
     if (recordingRef.current && !connected) dispatch({ type: "cancel", message: "The eye tracker disconnected." });
   }, [connected]);
 
-  const begin = async () => {
+  const begin = async (withDevice = useDevice) => {
     const el = rootRef.current;
     // read now: the last rendered status may be older
     if (!el || starting || gaze.source?.status().displayUnset) return;
@@ -261,7 +261,7 @@ export function CalibrationScreen() {
       targets: calibrationPoints(settled.width, settled.height).map(inViewport(settled)),
       maxSpreadPx: maxSpreadFor(settled.width),
       nowMs: performance.now(),
-      device: useDevice && deviceCal !== undefined,
+      device: withDevice && deviceCal !== undefined,
     });
   };
 
@@ -447,10 +447,29 @@ export function CalibrationScreen() {
                 </p>
                 <MissList misses={state.misses ?? []} />
                 {deviceNote && <p className="stp-small stp-muted stp-lh">{deviceNote}</p>}
+                {state.device && deviceCal && deviceCal.answers().length > 0 && (
+                  <details className="stp-small stp-muted">
+                    <summary>The tracker's answers (for a report)</summary>
+                    <pre className="stp-mono stp-calib-details">{deviceCal.answers().join("\n")}</pre>
+                  </details>
+                )}
                 <div className="stp-overlay-actions stp-calib-actions">
                   <button type="button" className="stp-btn stp-btn-orange" onClick={() => dispatch({ type: "retry" })}>
                     Retry
                   </button>
+                  {state.device && (
+                    <button
+                      type="button"
+                      className="stp-btn stp-btn-outline"
+                      disabled={!connected || status?.displayUnset}
+                      onClick={() => {
+                        setUseDevice(false);
+                        void begin(false);
+                      }}
+                    >
+                      Calibrate without this step
+                    </button>
+                  )}
                 </div>
               </>
             )}

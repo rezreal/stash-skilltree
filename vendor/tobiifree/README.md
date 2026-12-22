@@ -20,7 +20,7 @@ Changes for skilltree, all marked `skilltree:`:
   waits for the ack before reading it back (a get right behind a set returns
   the old area) and no longer swallows errors. A rejected calibration start is
   retried after stopping an open session. New `cancelCalibration()`.
-- `sdk/src/source.ts`: optional `cancelCalibration` and `calRetrieve`.
+- `sdk/src/source.ts`: optional `onFrame`, `cancelCalibration` and `calRetrieve`.
 - Removed the Node-only `nodeusb.ts` and `gusb.ts`.
 
 Update by copying `sdk/src` from a newer upstream commit and reapplying

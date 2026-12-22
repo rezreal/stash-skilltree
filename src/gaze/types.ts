@@ -107,6 +107,8 @@ export interface DeviceCalibration {
   /** false when the tracker rejected the point */
   addPoint(xNorm: number, yNorm: number): Promise<boolean>;
   finish(): Promise<void>;
+  /** the tracker's raw answers since start(), one line each, for a report */
+  answers(): string[];
   /** false when the browser blocked storage */
   commit(): Promise<boolean>;
   /** "unchanged": there was nothing to undo; "unknown": no previous calibration to go back to */
