@@ -88,11 +88,47 @@ describe("createStrokeTracker", () => {
     assert.equal(tr.hint, undefined);
   });
 
-  it("a calibration watches only its hand", () => {
-    const tr = createStrokeTracker({ v: 1, hand: "left", cx: 0.45, cy: 0.19, amplitude: 0.3, rateHz: 2, savedAt: "" });
+  it("after calibrating one hand, the other still counts", () => {
+    const tr = createStrokeTracker({ v: 1, hand: "left", cx: 0.2, cy: 0.1, amplitude: 0.3, rateHz: 2, savedAt: "" });
     let s = "";
     for (let t = 0; t < 2000; t += STEP) s = tr.push(t, stroke(t)); // the right hand strokes
-    assert.equal(s, "out");
+    assert.equal(s, "in");
+  });
+
+  const wave = (t: number, hz = 2) => Math.sin((2 * Math.PI * hz * t) / 1000);
+  const run = (f: (t: number) => NormPoint[]) => {
+    const tr = createStrokeTracker();
+    let s = "";
+    for (let t = 0; t < 2500; t += STEP) s = tr.push(t, f(t));
+    return s;
+  };
+
+  it("follows the body axis of someone lying across the picture", () => {
+    // head left, hips right; the body axis is the picture's x
+    const lying = (x: number, y: number) =>
+      at({ leftShoulder: [0.3, 0.4], rightShoulder: [0.3, 0.65], leftHip: [0.6, 0.45], rightHip: [0.6, 0.6], leftWrist: [0.45, 0.4], rightWrist: [x, y] });
+    assert.equal(run((t) => lying(0.62 + 0.04 * wave(t), 0.52)), "in", "along the body");
+    assert.equal(run((t) => lying(0.62, 0.52 + 0.05 * wave(t))), "out", "across it");
+  });
+
+  it("from the front, sideways movement at the lap is no stroke", () => {
+    assert.equal(run((t) => at({ rightWrist: [0.5 + 0.05 * wave(t), 0.72] })), "out");
+  });
+
+  // seen from the side: the shoulders nearly on top of each other, facing right
+  const profile = (x: number, y: number) =>
+    at({ leftShoulder: [0.41, 0.3], rightShoulder: [0.39, 0.3], leftHip: [0.41, 0.7], rightHip: [0.39, 0.7], leftWrist: [0.42, 0.5], rightWrist: [x, y] });
+
+  it("from the side, outward and up-and-down movement both count, near the crotch only", () => {
+    assert.equal(run((t) => profile(0.5 + 0.04 * wave(t), 0.7)), "in", "outward");
+    assert.equal(run((t) => profile(0.5, 0.7 + 0.05 * wave(t))), "in", "along the body");
+    assert.equal(run((t) => profile(0.5 + 0.04 * wave(t), 0.4)), "out", "at the chest");
+    assert.equal(run(() => profile(0.5, 0.7)), "out", "resting");
+  });
+
+  it("rocking the whole body is no stroke", () => {
+    const rock = (t: number) => at().map((p) => ({ ...p, y: p.y + 0.05 * wave(t, 1) }));
+    assert.equal(run(rock), "out");
   });
 });
 
@@ -114,11 +150,23 @@ describe("calibrateStroke", () => {
     assert.equal(s, "in");
   });
 
+  it("calibrates an outward stroke seen from the side", () => {
+    const f = (t: number) =>
+      at({ leftShoulder: [0.41, 0.3], rightShoulder: [0.39, 0.3], leftHip: [0.41, 0.7], rightHip: [0.39, 0.7], leftWrist: [0.42, 0.5], rightWrist: [0.5 + 0.04 * Math.sin((2 * Math.PI * 1.5 * t) / 1000), 0.7] });
+    const r = calibrateStroke(samples(0, 5000, f), samples(5000, 8000, () => f(0)), "");
+    assert.ok(r.ok, r.ok ? "" : r.problem);
+    assert.equal(r.calibration.hand, "right");
+    const tr = createStrokeTracker(r.calibration);
+    let s = "";
+    for (let t = 0; t < 3000; t += STEP) s = tr.push(t, f(t));
+    assert.equal(s, "in");
+  });
+
   it("says why it can't calibrate", () => {
     const noHips = (t: number) => pose({ ...SEATED, leftHip: [0.58, 0.7, 0.1], rightHip: [0.42, 0.7, 0.1], rightWrist: [0.5, 0.72 + 0.04 * Math.sin(t / 100)] });
     const cases: [PoseSample[], PoseSample[], RegExp][] = [
       [samples(0, 5000, noHips), rest, /didn't see your hand/],
-      [samples(0, 5000, (t) => stroke(t, 1.5, 0.008)), rest, /No clear up-and-down/],
+      [samples(0, 5000, (t) => stroke(t, 1.5, 0.008)), rest, /No clear back-and-forth/],
       [samples(0, 5000, (t) => stroke(t, 0.2)), rest, /too slow/],
       [samples(0, 5000, (t) => stroke(t, 1.5)), samples(5000, 8000, (t) => stroke(t, 1.5)), /moved almost as much while resting/],
       [samples(0, 300, (t) => stroke(t)), rest, /Too few camera frames/],

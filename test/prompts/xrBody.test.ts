@@ -182,10 +182,10 @@ describe("action checks from XR frames", () => {
     assert.equal(r.hint, "Keep your hands where the headset can see them");
   });
   it("stroking uses the XR calibration, not the camera's", () => {
-    const cal = { v: 1 as const, hand: "left" as const, cx: 0, cy: 0, amplitude: 0.3, rateHz: 1.5, savedAt: "" };
+    const cal = { v: 1 as const, hand: "right" as const, cx: 0, cy: 0, amplitude: 2, rateHz: 1.5, savedAt: "" };
     const c = createActionCheck(spec({ check: "action", action: "stroking", start: 0, end: 15 }), { xrStroke: cal });
     const b = createXRFrameBuilder();
-    // only the right hand strokes; the calibration watches the left
+    // the strokes are much smaller than the calibrated ones
     for (let t = 0; t <= 4000; t += 33) c.push(b.push(strokeAt(t)));
     assert.equal(c.result().passed, false);
   });

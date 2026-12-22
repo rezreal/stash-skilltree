@@ -1,19 +1,26 @@
-// Stroking seen by the webcam: a wrist moving up and down at the lap. Pure.
+// Stroking seen by the webcam: at least one wrist moving back and forth near
+// the crotch, along the body axis (shoulders to hips) or outward from it. Pure.
 //
-// Positions are body-relative: the origin is the hip midpoint and the unit
-// the shoulder width (x scaled by the frame aspect), so sitting a little
-// nearer or farther doesn't change them. That needs the shoulders and the
-// hips in view; without them a frame is "unknown" with a framing hint
-// (strokeFraming).
+// Positions are body-relative: the origin is the hip midpoint, y runs down the
+// body axis, x across it, and the unit is the shoulder width (x scaled by the
+// frame aspect), so leaning, lying down or sitting nearer doesn't change them.
+// That needs the shoulders and the hips in view; without them a frame is
+// "unknown" with a framing hint (strokeFraming).
 //
-// A swing is the wrist reversing after travelling at least `swingAmp` in y
+// The camera can't see depth. From the side, across the axis is outward from
+// the body, so swings in x count too. From the front it is only sideways
+// (typing, a mouse) and doesn't count; an outward stroke shows there as
+// movement along the axis, as far as the camera looks down or up at it.
+//
+// A swing is the wrist reversing after travelling at least `amp` in y or x
 // (hysteresis, like the nod detector, so jitter never counts). Stroking holds
 // while swings keep coming (the last one at most `gapMs` ago) with the wrist
 // in the stroke zone around the calibrated centre; hands_off is the opposite.
 //
 // The calibration (the stroke-camera page) picks the stroking hand, the zone
 // centre, the stroke size and the rate from 5 s of stroking and 3 s of rest.
-// Without one, both wrists are watched around the hips with default sizes.
+// Without one, default sizes around the hips. Either hand counts: the other
+// one is watched at the mirrored place.
 
 import { POSE } from "./types.ts";
 import type { NormPoint } from "./types.ts";
@@ -25,7 +32,7 @@ export interface StrokeCalibration {
   /** the wrist's centre while stroking, body-relative (hip midpoint, shoulder widths) */
   cx: number;
   cy: number;
-  /** stroke size: peak-to-peak of the wrist's y while stroking, shoulder widths */
+  /** stroke size: peak-to-peak of the wrist while stroking, shoulder widths */
   amplitude: number;
   /** strokes (up and down) per second while calibrating */
   rateHz: number;
@@ -43,6 +50,14 @@ export const STROKE = {
   /** the zone: this far from the centre (shoulder widths) still counts */
   zoneX: 0.6,
   zoneY: 0.6,
+  /** the zone across the axis from the side, where strokes reach outward */
+  sideZoneX: 0.9,
+  /** seen from the side: shoulders narrower than this share of the torso's length */
+  sideShare: 0.45,
+  /** from the side the unit is this share of the torso's length instead */
+  torsoUnit: 0.6,
+  /** a torso shorter than this many shoulder widths (foreshortened) has no direction: the picture's down is used */
+  minTorso: 0.5,
   /** a swing needs this share of the calibrated stroke size, at least minSwing */
   swingShare: 0.45,
   minSwing: 0.05,
@@ -62,8 +77,21 @@ export type StrokeState = "in" | "out" | "unknown";
 const visible = (p: NormPoint | undefined, min: number): p is NormPoint =>
   !!p && (p.visibility === undefined || p.visibility >= min);
 
-/** hip midpoint and shoulder width (aspect-scaled), or what's missing */
-function bodyFrame(pose: readonly NormPoint[] | undefined, aspect: number): { hx: number; hy: number; sw: number } | "shoulders" | "hips" {
+interface BodyFrame {
+  /** hip midpoint (aspect-scaled) */
+  hx: number;
+  hy: number;
+  /** the unit: shoulder width */
+  sw: number;
+  /** the body axis, shoulders to hips, unit length */
+  ax: number;
+  ay: number;
+  /** seen from the side */
+  side: boolean;
+}
+
+/** where the body is and how it lies in the picture, or what's missing */
+function bodyFrame(pose: readonly NormPoint[] | undefined, aspect: number): BodyFrame | "shoulders" | "hips" {
   const v = STROKE.bodyVisibility;
   const ls = pose?.[POSE.leftShoulder];
   const rs = pose?.[POSE.rightShoulder];
@@ -72,21 +100,30 @@ function bodyFrame(pose: readonly NormPoint[] | undefined, aspect: number): { hx
   const rh = pose?.[POSE.rightHip];
   if (!visible(lh, v) || !visible(rh, v)) return "hips";
   const sw = Math.hypot((ls.x - rs.x) * aspect, ls.y - rs.y);
-  if (!(sw > 0)) return "shoulders";
-  return { hx: ((lh.x + rh.x) / 2) * aspect, hy: (lh.y + rh.y) / 2, sw };
+  const hx = ((lh.x + rh.x) / 2) * aspect;
+  const hy = (lh.y + rh.y) / 2;
+  const tx = hx - ((ls.x + rs.x) / 2) * aspect;
+  const ty = hy - (ls.y + rs.y) / 2;
+  const torso = Math.hypot(tx, ty);
+  const unit = Math.max(sw, STROKE.torsoUnit * torso);
+  if (!(unit > 0)) return "shoulders";
+  const long = torso >= STROKE.minTorso * unit;
+  return { hx, hy, sw: unit, ax: long ? tx / torso : 0, ay: long ? ty / torso : 1, side: sw < STROKE.sideShare * torso };
 }
 
-/** a wrist body-relative (hip midpoint, shoulder widths; y down), undefined when it can't be placed */
+/** a wrist body-relative (hip midpoint, shoulder widths; y down the body axis, x across), undefined when it can't be placed */
 export function wristRel(
   pose: readonly NormPoint[] | undefined,
   hand: "left" | "right",
   aspect = 4 / 3,
-): { x: number; y: number } | undefined {
+): RelPoint | undefined {
   const b = bodyFrame(pose, aspect);
   if (typeof b === "string") return undefined;
   const w = pose?.[hand === "left" ? POSE.leftWrist : POSE.rightWrist];
   if (!visible(w, STROKE.wristVisibility)) return undefined;
-  return { x: (w.x * aspect - b.hx) / b.sw, y: (w.y - b.hy) / b.sw };
+  const dx = (w.x * aspect - b.hx) / b.sw;
+  const dy = (w.y - b.hy) / b.sw;
+  return { x: dx * b.ay - dy * b.ax, y: dx * b.ax + dy * b.ay, ...(b.side ? { side: true } : {}) };
 }
 
 export const FRAMING_HINTS = {
@@ -176,8 +213,15 @@ function createSwings(amp: number): Swings {
 
 // --- the per-frame tracker -------------------------------------------------------------
 
+/** a wrist in wristRel's units; `side`: seen from the side, so x is outward from the body */
+export interface RelPoint {
+  x: number;
+  y: number;
+  side?: boolean;
+}
+
 /** wrists body-relative (wristRel's units), by hand; a missing hand is not seen */
-export type RelHands = { left?: { x: number; y: number }; right?: { x: number; y: number } };
+export type RelHands = { left?: RelPoint; right?: RelPoint };
 
 export interface StrokeTracker {
   /** one webcam frame; returns whether the viewer is stroking right now */
@@ -208,18 +252,25 @@ export interface StrokeMeasure {
 
 export function createStrokeTracker(cal?: StrokeCalibration): StrokeTracker {
   const S = STROKE;
-  const hands: ("left" | "right")[] = cal ? [cal.hand] : ["left", "right"];
-  const cx = cal?.cx ?? 0;
+  const hands = ["left", "right"] as const;
   const cy = cal?.cy ?? S.defaultCy;
   const amplitude = cal?.amplitude ?? S.defaultAmplitude;
   const amp = Math.max(S.minSwing, S.swingShare * amplitude);
   // a calibrated slow stroke may leave more time between swings
   const gap = cal ? Math.min(S.maxGapMs, Math.max(S.gapMs, 1000 / cal.rateHz)) : S.gapMs;
-  const swings = new Map(hands.map((h) => [h, createSwings(amp)] as const));
+  const swings = {
+    left: { along: createSwings(amp), outward: createSwings(amp) },
+    right: { along: createSwings(amp), outward: createSwings(amp) },
+  };
+  const all = [swings.left.along, swings.left.outward, swings.right.along, swings.right.outward];
   let hint: string | undefined;
   let measure: StrokeMeasure | undefined;
 
-  const inZone = (p: { x: number; y: number }) => Math.abs(p.x - cx) <= S.zoneX && Math.abs(p.y - cy) <= S.zoneY;
+  const inZone = (h: "left" | "right", p: RelPoint) => {
+    // the other hand strokes at the mirrored place; from the side both are in front
+    const cx = cal ? (h === cal.hand || p.side ? cal.cx : -cal.cx) : 0;
+    return Math.abs(p.x - cx) <= (p.side ? S.sideZoneX : S.zoneX) && Math.abs(p.y - cy) <= S.zoneY;
+  };
 
   function judge(t: number, placed: RelHands, framing: () => string): StrokeState {
     let seen = false;
@@ -229,17 +280,20 @@ export function createStrokeTracker(cal?: StrokeCalibration): StrokeTracker {
       const p = placed[h];
       if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
       seen = true;
-      const sw = swings.get(h)!;
-      if (!inZone(p)) {
+      if (!inZone(h, p)) {
         measure ??= { inZone: false, travel: 0, swing: amp };
         continue;
       }
-      sw.push(t, p.y);
-      if (!measure?.inZone || sw.travel > measure.travel) measure = { inZone: true, travel: sw.travel, swing: amp };
-      // the last two swings close together, the last one recent
-      const last = sw.times[sw.times.length - 1];
-      const prev = sw.times[sw.times.length - 2];
-      if (last !== undefined && prev !== undefined && t - last <= gap && last - prev <= 2 * gap) stroking = true;
+      const { along, outward } = swings[h];
+      along.push(t, p.y);
+      if (p.side) outward.push(t, p.x);
+      for (const sw of p.side ? [along, outward] : [along]) {
+        if (!measure?.inZone || sw.travel > measure.travel) measure = { inZone: true, travel: sw.travel, swing: amp };
+        // the last two swings close together, the last one recent
+        const last = sw.times[sw.times.length - 1];
+        const prev = sw.times[sw.times.length - 2];
+        if (last !== undefined && prev !== undefined && t - last <= gap && last - prev <= 2 * gap) stroking = true;
+      }
     }
     if (!seen) {
       hint = framing();
@@ -263,7 +317,7 @@ export function createStrokeTracker(cal?: StrokeCalibration): StrokeTracker {
     },
     ratePerMin(t) {
       let best: number | undefined;
-      for (const sw of swings.values()) {
+      for (const sw of all) {
         const recent = sw.times.filter((x) => t - x <= 4000);
         if (recent.length < 2) continue;
         const span = Math.max(recent[recent.length - 1]! - recent[0]!, 1);
@@ -280,7 +334,7 @@ export function createStrokeTracker(cal?: StrokeCalibration): StrokeTracker {
       return measure;
     },
     reset() {
-      for (const sw of swings.values()) sw.reset();
+      for (const sw of all) sw.reset();
       hint = undefined;
       measure = undefined;
     },
@@ -305,7 +359,8 @@ const spread = (xs: number[]): number => (xs.length < 2 ? 0 : quantile(xs, 0.9) 
 
 /**
  * A calibration from samples while stroking and while resting, or why not.
- * The stroking hand is the wrist whose y moved most; it must be seen in at
+ * The stroking hand is the wrist that moved most along the body axis (or
+ * outward, seen from the side); it must be seen in at
  * least minCoverage of the stroking frames, move at least minAmplitude at
  * minRateHz or faster, and move clearly less while resting.
  */
@@ -350,27 +405,30 @@ export function calibrateStrokeRel(
 ): { ok: true; calibration: StrokeCalibration } | { ok: false; problem: string } {
   const S = STROKE;
   if (stroking.length < 10) return { ok: false, problem: words.frames };
-  let best: { hand: "left" | "right"; pts: { t: number; x: number; y: number }[]; amp: number } | undefined;
+  let best: { hand: "left" | "right"; pts: { t: number; x: number; y: number }[]; axis: "x" | "y"; amp: number } | undefined;
   for (const hand of ["left", "right"] as const) {
     const pts = stroking.flatMap((s) => {
       const p = s[hand];
       return p ? [{ t: s.t, ...p }] : [];
     });
-    const amp = spread(pts.map((p) => p.y));
-    if (!best || amp > best.amp) best = { hand, pts, amp };
+    const side = pts.filter((p) => p.side).length > pts.length / 2;
+    for (const axis of side ? (["y", "x"] as const) : (["y"] as const)) {
+      const amp = spread(pts.map((p) => p[axis]));
+      if (!best || amp > best.amp) best = { hand, pts, axis, amp };
+    }
   }
   if (!best || best.pts.length < S.minCoverage * stroking.length) {
     return { ok: false, problem: `${words.unseen} ${words.framing()}.` };
   }
-  if (best.amp < S.minAmplitude) return { ok: false, problem: "No clear up-and-down movement. Stroke with longer movements, then try again." };
+  if (best.amp < S.minAmplitude) return { ok: false, problem: "No clear back-and-forth movement. Stroke with longer movements, then try again." };
   const sw = createSwings(Math.max(S.minSwing, S.swingShare * best.amp));
-  for (const p of best.pts) sw.push(p.t, p.y);
+  for (const p of best.pts) sw.push(p.t, p[best.axis]);
   const span = (stroking[stroking.length - 1]!.t - stroking[0]!.t) / 1000;
   const rateHz = span > 0 ? sw.times.length / 2 / span : 0;
   if (rateHz < S.minRateHz) return { ok: false, problem: "That was too slow to tell from resting. Stroke at your usual pace, then try again." };
   const rest = resting.flatMap((s) => {
     const p = s[best.hand];
-    return p ? [p.y] : [];
+    return p ? [p[best.axis]] : [];
   });
   if (rest.length >= 5 && spread(rest) > S.maxRestShare * best.amp) {
     return { ok: false, problem: "Your hand moved almost as much while resting. Keep it still during the rest, then try again." };

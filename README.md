@@ -70,6 +70,11 @@ and in a clip's sensors panel. Press **Turn on the camera** and try the actions:
 - **The groups** at the top show only some checks. If the analysis is slow, pick
   a group other than Hands: finding single fingers takes extra time.
 
+**Stroke** needs at least one hand moving back and forth near the crotch, along
+your body or, when the camera sees you from the side, outward from it. From the
+front, a hand moving sideways doesn't count. Your shoulders and hips have to be
+in the picture.
+
 The checks, limits and stroke camera calibration are the ones clips use. The
 pictures stay in your browser, and nothing is recorded or saved. Prompts
 answered by voice, an eye tracker or Toy Sync's sensor are not part of this page.

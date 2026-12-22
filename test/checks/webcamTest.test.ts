@@ -310,9 +310,9 @@ describe("why something isn't recognised", () => {
   });
 
   it("a stroke camera calibration is used", () => {
-    const stroke = { v: 1, hand: "left", cx: 0, cy: 0.1, amplitude: 0.3, rateHz: 2, savedAt: "" } as const;
+    const stroke = { v: 1, hand: "right", cx: 0, cy: 0.1, amplitude: 2, rateHz: 2, savedAt: "" } as const;
     const t = createWebcamTester({ stroke });
-    const now = feed(t, 0, 3000, ACTS.stroking.on); // the right hand
+    const now = feed(t, 0, 3000, ACTS.stroking.on); // much smaller strokes than calibrated
     assert.equal(t.row("stroking", now).count, 0);
   });
 
