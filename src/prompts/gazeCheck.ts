@@ -61,6 +61,9 @@ export { isSustained, LONG_WINDOW_SEC, SUSTAINED_MIN_SHARE } from "./hold.ts";
 /** a region target's last sample describes the moment for this long, ms */
 export const GAZE_STALE_MS = 400;
 
+/** a video time that stays the same this long means the clip is paused, ms */
+const STILL_MS = 250;
+
 /** The per-moment state of a gaze prompt: following it, not, or no evidence. */
 export type GazeMoment = "on" | "off" | "unknown";
 
@@ -186,17 +189,12 @@ export function createGazeTargetCheck(spec: PromptSpec, opts?: GazeCheckOptions)
     lostSince ??= t;
     return t - lostSince > DEFAULT_GAZE_ATTENTION.blinkMs ? "in" : (last?.state ?? "unknown");
   };
-  const video = createVideoClock();
-  const add = (t: number, state: HoldState): void => {
-    hold.push(t, state);
-    share.push(t, state);
-  };
+  const scored = createPlayGate(hold, share);
   return {
     spec,
     push(i) {
       if (!inWindow(spec, i.videoTime)) {
-        hold.cut();
-        share.cut();
+        scored.cut();
         last = undefined;
         lostSince = undefined;
         return;
@@ -212,17 +210,13 @@ export function createGazeTargetCheck(spec: PromptSpec, opts?: GazeCheckOptions)
               : "out";
       if (Number.isFinite(i.t)) last = { t: i.t, state };
       // a paused clip asks nothing: only time the video moves on counts
-      if (video.advanced(i.videoTime)) add(i.t, state);
-      else {
-        hold.cut();
-        share.cut();
-      }
+      scored.push(i.t, state, i.videoTime);
     },
     pushViewer() {
       // region targets don't use the webcam
     },
     idle(t) {
-      add(t, "unknown");
+      scored.push(t, "unknown");
       last = undefined;
       lostSince = undefined;
     },
@@ -235,6 +229,7 @@ export function createGazeTargetCheck(spec: PromptSpec, opts?: GazeCheckOptions)
     reset() {
       hold.reset();
       share.reset();
+      scored.cut();
       last = undefined;
       lostSince = undefined;
     },
@@ -242,18 +237,52 @@ export function createGazeTargetCheck(spec: PromptSpec, opts?: GazeCheckOptions)
 }
 
 /**
- * Tells whether the video moved on since the previous sample. Paused or
- * buffering video keeps its time; a seek moves it either way and counts as
- * moving (the window check handles leaving the window).
+ * Scores only the time the video moves on: paused or buffering video keeps its
+ * time. The runner reads the video's time about 10 times a second and the
+ * gaze comes more often, so several samples in a row carry the same time.
+ * They wait until it moves (then they count) or has stood still for
+ * STILL_MS (then they don't). A seek moves it either way and counts as moving
+ * (the window check handles leaving the window).
  */
-function createVideoClock(): { advanced(videoTime: number): boolean } {
-  let prev: number | undefined;
+function createPlayGate(hold: HoldTracker, share: ShareTracker) {
+  let videoTime: number | undefined;
+  /** when the video time last moved, and when it was last told */
+  let movedAt = -Infinity;
+  let toldAt = -Infinity;
+  let paused = false;
+  let waiting: { t: number; state: HoldState }[] = [];
+  const add = (t: number, state: HoldState): void => {
+    for (const w of [...waiting, { t, state }]) {
+      hold.push(w.t, w.state);
+      share.push(w.t, w.state);
+    }
+    waiting = [];
+  };
+  const cut = (): void => {
+    waiting = [];
+    hold.cut();
+    share.cut();
+  };
   return {
-    advanced(videoTime) {
-      const moved = prev === undefined || Math.abs(videoTime - prev) > 1e-4;
-      prev = videoTime;
-      return moved;
+    /** without a video time (webcam frames, idle) it goes by the last one told */
+    push(t: number, state: HoldState, vt?: number): void {
+      if (vt !== undefined) {
+        toldAt = t;
+        if (videoTime === undefined || Math.abs(vt - videoTime) > 1e-4) {
+          videoTime = vt;
+          movedAt = t;
+          paused = false;
+          add(t, state);
+          return;
+        }
+      }
+      if (!paused && t - toldAt > STILL_MS) add(t, state); // nobody tells the time: assume it plays
+      else if (paused || t - movedAt > STILL_MS) {
+        paused = true;
+        cut();
+      } else waiting.push({ t, state });
     },
+    cut,
   };
 }
 
@@ -274,21 +303,17 @@ function createEyesClosedCheck(spec: PromptSpec, opts?: GazeCheckOptions): GazeT
   let webcam: { t: number; eyes: Eyes } | undefined;
   /** last time pushed into the hold (the two streams interleave) */
   let lastT = -Infinity;
-  const video = createVideoClock();
-  let playing = true;
+  const scored = createPlayGate(hold, share);
 
   const fresh = (e: { t: number; eyes: Eyes } | undefined, t: number): Eyes =>
     e !== undefined && t - e.t <= EYES_CLOSED_GAZE.staleMs ? e.eyes : "unknown";
   const moment = (t: number): HoldState => combineEyes(fresh(tracker, t), fresh(webcam, t));
 
-  function step(t: number): void {
+  function step(t: number, videoTime?: number): void {
     // streams may be slightly out of order: never step the hold backwards
     const at = Math.max(t, lastT);
     lastT = at;
-    if (!playing) return;
-    const state = moment(at);
-    hold.push(at, state);
-    share.push(at, state);
+    scored.push(at, moment(at), videoTime);
   }
 
   function forget(): void {
@@ -302,21 +327,14 @@ function createEyesClosedCheck(spec: PromptSpec, opts?: GazeCheckOptions): GazeT
     push(i) {
       if (!Number.isFinite(i.t)) return;
       if (!inWindow(spec, i.videoTime)) {
-        hold.cut();
-        share.cut();
+        scored.cut();
         forget();
         return;
       }
       tracker = { t: i.t, eyes: trackerEyes(i) };
       // a paused clip asks nothing: only time the video moves on counts,
       // but the current state keeps following the eyes so the clip resumes
-      playing = video.advanced(i.videoTime);
-      if (!playing) {
-        hold.cut();
-        share.cut();
-        lastT = -Infinity;
-      }
-      step(i.t);
+      step(i.t, i.videoTime);
     },
     pushViewer(f) {
       if (!Number.isFinite(f.t)) return;
@@ -338,6 +356,7 @@ function createEyesClosedCheck(spec: PromptSpec, opts?: GazeCheckOptions): GazeT
     reset() {
       hold.reset();
       share.reset();
+      scored.cut();
       forget();
     },
   };

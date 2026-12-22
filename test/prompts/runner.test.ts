@@ -48,6 +48,30 @@ describe("createPromptRunner", () => {
     assert.equal(phase(r).phase, "passed");
   });
 
+  it("gaze samples come more often than the video time is read, and all count", () => {
+    for (const hz of [30, 60, 90]) {
+      const r = createPromptRunner([GAZE]);
+      r.setVideoBox(BOX);
+      let nextTick = 0;
+      for (let t = 0; t < 4000; t += 1000 / hz) {
+        if (t >= nextTick) {
+          r.update({ videoTime: 10 + t / 1000, nowMs: t });
+          nextTick += 100;
+        }
+        centre(r)(0, t);
+      }
+      assert.equal(phase(r).progress, 1, `${hz} Hz`);
+      // paused: a full window of looking adds nothing
+      const p = createPromptRunner([GAZE]);
+      p.setVideoBox(BOX);
+      for (let t = 0; t < 4000; t += 1000 / hz) {
+        p.update({ videoTime: 11, nowMs: t });
+        centre(p)(0, t);
+      }
+      assert.ok(phase(p).progress < 0.05, `paused, ${hz} Hz: ${phase(p).progress}`);
+    }
+  });
+
   it("failing asks for one replay, then fails for good", () => {
     const r = createPromptRunner([GAZE]);
     r.setVideoBox(BOX);
