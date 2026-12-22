@@ -10,8 +10,8 @@
 import type { ViewerFrame } from "../prompts/types.ts";
 import { PerceptionError } from "./errors.ts";
 import { clampRate, nextDelay } from "./time.ts";
-import { createVision } from "./vision.ts";
-import type { ViewerAnalyzer, Vision, VisionOptions } from "./vision.ts";
+import { createViewerAnalyzer } from "./vision.ts";
+import type { Delegate, ViewerAnalyzer } from "./vision.ts";
 import { createDarkMonitor, meanBrightness } from "./light.ts";
 import { allowLongExposure, openWebcam, stopStream } from "./webcam.ts";
 import type { WebcamOptions } from "./webcam.ts";
@@ -24,9 +24,8 @@ export const VIEWER_RATE = { idle: 2, action: 15 } as const;
 export interface ViewerSessionOptions {
   /** analysis rate in Hz (default VIEWER_RATE.idle) */
   rateHz?: number;
-  /** reuse a Vision instance (it is not disposed on stop); default: a new one */
-  vision?: Vision;
-  visionOptions?: VisionOptions;
+  /** preferred delegate for the models (default GPU) */
+  delegate?: Delegate;
   webcam?: WebcamOptions;
   /** a <video> to show the webcam in (preview); default a detached one */
   video?: HTMLVideoElement;
@@ -81,14 +80,11 @@ function createBrightnessReader(video: HTMLVideoElement): () => number | undefin
 export async function startViewer(opts: ViewerSessionOptions = {}): Promise<ViewerSession> {
   const now = opts.now ?? (() => performance.now());
   const stream = await openWebcam(opts.webcam);
-  let vision: Vision | undefined;
   let analyzer: ViewerAnalyzer;
   try {
-    vision = opts.vision ?? (await createVision(opts.visionOptions));
-    analyzer = await vision.viewerAnalyzer(stream, { video: opts.video });
+    analyzer = await createViewerAnalyzer(stream, { video: opts.video, delegate: opts.delegate });
   } catch (err) {
     stopStream(stream);
-    if (!opts.vision) vision?.dispose();
     throw err instanceof PerceptionError ? err : new PerceptionError("model-failed", String(err), err);
   }
 
@@ -111,11 +107,13 @@ export async function startViewer(opts: ViewerSessionOptions = {}): Promise<View
     for (const cb of errorCbs) cb(e);
   };
 
-  const tick = (): void => {
+  // the next picture is taken only after this one is done, so a slow computer drops pictures instead of queueing them
+  const tick = async (): Promise<void> => {
     timer = undefined;
     if (!running) return;
     const started = now();
-    const frame = analyzer.analyze(started, hands ? { hands } : undefined);
+    const frame = await analyzer.analyze(started, hands ? { hands } : undefined);
+    if (!running) return;
     if (frame) {
       failures = 0;
       failureReported = false;
@@ -137,8 +135,10 @@ export async function startViewer(opts: ViewerSessionOptions = {}): Promise<View
       failureReported = true;
       emitError(new PerceptionError("model-failed", `Webcam analysis keeps failing: ${String(analyzer.lastError)}`, analyzer.lastError));
     }
-    if (running) timer = setTimeout(tick, nextDelay(rate, started, now()));
+    if (running) timer = setTimeout(run, nextDelay(rate, started, now()));
   };
+
+  const run = (): void => void tick();
 
   const onEnded = (): void => {
     if (running) emitError(new PerceptionError("device-busy", "The webcam stopped (unplugged or access revoked)."));
@@ -170,7 +170,7 @@ export async function startViewer(opts: ViewerSessionOptions = {}): Promise<View
       // apply right away instead of after a long idle delay
       if (running && timer !== undefined) {
         clearTimeout(timer);
-        timer = setTimeout(tick, 0);
+        timer = setTimeout(run, 0);
       }
     },
     setHands(on) {
@@ -184,12 +184,11 @@ export async function startViewer(opts: ViewerSessionOptions = {}): Promise<View
       for (const t of stream.getVideoTracks()) t.removeEventListener("ended", onEnded);
       analyzer.dispose();
       stopStream(stream);
-      if (!opts.vision) vision?.dispose();
       frameCbs.clear();
       errorCbs.clear();
     },
   };
-  timer = setTimeout(tick, 0);
+  timer = setTimeout(run, 0);
   return session;
 }
 

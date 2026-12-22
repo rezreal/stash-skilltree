@@ -7,7 +7,7 @@
 // vision_bundle.js, global `Vision`); its wasm loader is injected by MediaPipe
 // as a same-origin <script>, the wasm and .task models are fetched same-origin
 // (connect-src 'self'), and WebAssembly compiles under stash's 'unsafe-eval'.
-// No workers are created.
+// This part runs on the page; the webcam's models run in workers (viewerEngine.ts).
 //
 // detectForVideo takes the <video> element directly (ImageSource =
 // TexImageSource); stash streams are same-origin so the frame upload isn't
@@ -21,6 +21,7 @@ import { loadScriptGlobal } from "./loader.ts";
 import { mapPersonFrame } from "./personFrame.ts";
 import type { PersonResults } from "./personFrame.ts";
 import { createMonotonic } from "./time.ts";
+import { modelUrls, startDetector, type ViewerDetector } from "./viewerEngine.ts";
 import { createViewerFrameMapper } from "./viewerFrame.ts";
 
 export type Delegate = "GPU" | "CPU";
@@ -62,6 +63,8 @@ export interface PersonAnalyzer {
 export interface ViewerAnalyzerOptions {
   /** a <video> to play the stream in (e.g. a visible preview); default a detached one */
   video?: HTMLVideoElement;
+  delegate?: Delegate;
+  baseUrl?: string;
 }
 
 export interface ViewerAnalyzer {
@@ -70,10 +73,12 @@ export interface ViewerAnalyzer {
   /**
    * Analyses the current webcam frame; null before the first frame or on
    * failure. hands: also run the hand model (created on the first such call,
-   * so frames carry hands only once it has loaded).
+   * so frames carry hands only once it has loaded). One call at a time.
    */
-  analyze(nowMs: number, opts?: { hands?: boolean }): ViewerFrame | null;
+  analyze(nowMs: number, opts?: { hands?: boolean }): Promise<ViewerFrame | null>;
   readonly delegates: { face?: Delegate; pose?: Delegate };
+  /** the models run in a worker, or on the page where that can't start */
+  readonly where: "worker" | "page";
   readonly lastError: unknown;
   /** Closes the models and detaches the stream. Does NOT stop the stream's tracks. */
   dispose(): void;
@@ -82,7 +87,6 @@ export interface ViewerAnalyzer {
 export interface Vision {
   readonly lib: VisionLib;
   personAnalyzer(video: HTMLVideoElement, parts?: PersonParts): Promise<PersonAnalyzer>;
-  viewerAnalyzer(stream: MediaStream, opts?: ViewerAnalyzerOptions): Promise<ViewerAnalyzer>;
   /** closes every analyzer created from this instance */
   dispose(): void;
 }
@@ -222,108 +226,64 @@ export async function createVision(opts: VisionOptions = {}): Promise<Vision> {
     return analyzer;
   }
 
-  async function viewerAnalyzer(stream: MediaStream, vopts: ViewerAnalyzerOptions = {}): Promise<ViewerAnalyzer> {
-    const t = await settle({
-      face: create("viewer face", (delegate) =>
-        lib.FaceLandmarker.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: model(ASSETS.faceModel), delegate },
-          runningMode: "VIDEO",
-          numFaces: 1,
-          outputFaceBlendshapes: true,
-          outputFacialTransformationMatrixes: true,
-        }),
-      ),
-      pose: create("viewer pose", pose(ASSETS.poseLiteModel, 1)),
-    });
-    const video = vopts.video ?? document.createElement("video");
-    try {
-      video.muted = true;
-      video.playsInline = true;
-      video.autoplay = true;
-      video.srcObject = stream;
-      await video.play();
-    } catch (err) {
-      closeAll([t.face.task, t.pose.task]);
-      video.srcObject = null;
-      throw new PerceptionError("device-busy", `The webcam stream could not be played: ${String(err)}`, err);
-    }
-    const ts = createMonotonic();
-    const mapper = createViewerFrameMapper();
-    let lastError: unknown;
-    let disposed = false;
-    // the hand model only loads once a prompt asks for the viewer's hands (fist, sniff)
-    let hands: { task: MP.HandLandmarker } | "loading" | "failed" | undefined;
-    const loadHands = (): void => {
-      hands = "loading";
-      create("viewer hands", (delegate) =>
-        lib.HandLandmarker.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: model(ASSETS.handModel), delegate },
-          runningMode: "VIDEO",
-          numHands: 2,
-        }),
-      ).then(
-        (h) => {
-          if (disposed) closeAll([h.task]);
-          else hands = { task: h.task };
-        },
-        (err: unknown) => {
-          console.warn("[skilltree] viewer hand model failed", err);
-          hands = "failed";
-        },
-      );
-    };
-    const analyzer: ViewerAnalyzer = {
-      video,
-      delegates: { face: t.face.delegate, pose: t.pose.delegate },
-      get lastError() {
-        return lastError;
-      },
-      analyze(nowMs, aopts) {
-        if (disposed || !hasFrame(video)) return null;
-        if (aopts?.hands && hands === undefined) loadHands();
-        const stamp = ts(nowMs);
-        try {
-          const f = t.face.task.detectForVideo(video, stamp);
-          const p = t.pose.task.detectForVideo(video, stamp);
-          const h = aopts?.hands && typeof hands === "object" ? hands.task.detectForVideo(video, stamp).landmarks : undefined;
-          lastError = undefined;
-          return mapper.map(nowMs, {
-            faces: f.faceLandmarks,
-            blendshapes: f.faceBlendshapes,
-            matrices: f.facialTransformationMatrixes,
-            poses: p.landmarks,
-            worldPoses: p.worldLandmarks,
-            ...(h ? { hands: h } : {}),
-            aspect: video.videoWidth / video.videoHeight,
-          });
-        } catch (err) {
-          lastError = err;
-          return null;
-        }
-      },
-      dispose() {
-        if (disposed) return;
-        disposed = true;
-        live.delete(analyzer);
-        closeAll([t.face.task, t.pose.task, typeof hands === "object" ? hands.task : undefined]);
-        try {
-          video.pause();
-        } catch {
-          // ignore
-        }
-        video.srcObject = null;
-      },
-    };
-    live.add(analyzer);
-    return analyzer;
-  }
-
   return {
     lib,
     personAnalyzer,
-    viewerAnalyzer,
     dispose() {
       for (const a of [...live]) a.dispose();
+    },
+  };
+}
+
+/** Plays the stream and analyses it with the webcam's models, in a worker of its own where possible. */
+export async function createViewerAnalyzer(stream: MediaStream, opts: ViewerAnalyzerOptions = {}): Promise<ViewerAnalyzer> {
+  const detector: ViewerDetector = await startDetector(() => loadVisionLib(opts.baseUrl), modelUrls(opts.baseUrl), (opts.delegate ?? "GPU") === "GPU");
+  const video = opts.video ?? document.createElement("video");
+  try {
+    video.muted = true;
+    video.playsInline = true;
+    video.autoplay = true;
+    video.srcObject = stream;
+    await video.play();
+  } catch (err) {
+    detector.close();
+    video.srcObject = null;
+    throw new PerceptionError("device-busy", `The webcam stream could not be played: ${String(err)}`, err);
+  }
+  const ts = createMonotonic();
+  const mapper = createViewerFrameMapper();
+  let lastError: unknown;
+  let disposed = false;
+  return {
+    video,
+    delegates: detector.delegates,
+    where: detector.where,
+    get lastError() {
+      return lastError;
+    },
+    async analyze(nowMs, aopts) {
+      if (disposed || !hasFrame(video)) return null;
+      const aspect = video.videoWidth / video.videoHeight;
+      try {
+        const results = await detector.detect(video, ts(nowMs), !!aopts?.hands);
+        if (disposed) return null;
+        lastError = undefined;
+        return mapper.map(nowMs, { ...results, aspect });
+      } catch (err) {
+        lastError = err;
+        return null;
+      }
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      detector.close();
+      try {
+        video.pause();
+      } catch {
+        // ignore
+      }
+      video.srcObject = null;
     },
   };
 }

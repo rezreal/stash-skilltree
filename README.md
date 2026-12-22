@@ -70,7 +70,7 @@ and in a clip's sensors panel. Press **Turn on the camera** and try the actions:
 - **Two cameras:** connect a second one, for example at your side, and switch on
   **Camera 2**. Each check then goes by the camera that sees you more clearly,
   in clips too. Camera 1 should face you. Two cameras take twice the work, so
-  watch the analysis rate; you can switch either one off.
+  watch the analysis rate (each is analysed in the background, beside the page); you can switch either one off.
 - **3D pose:** with two cameras Skilltree also works out where your body is in
   space, and draws it from the front and the side. Nothing to calibrate: it
   lines the cameras up on your body in about a second, and again if you move

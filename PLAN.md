@@ -463,6 +463,15 @@ result, measured value and limit.
   calibration stays the first camera's.
 - `hands_off` needs both hands seen and away from the crotch and the breasts
   (`HANDS_OFF`, in torso lengths), not just no stroking.
+- The webcam's models run in a worker, one per camera (`src/perception/viewerEngine.ts`),
+  so video and page stay smooth and two cameras are analysed side by side. The
+  worker is a blob made of the functions' own source, which stash's CSP allows
+  (`worker-src blob:`); without one the same code runs on the page. The page only
+  grabs the picture and does the maths. One picture at a time, so a slow computer
+  drops pictures. The first picture may take long while the graphics card
+  prepares the models. Measured with two (fake) cameras on a Mac: page blocked 2 %
+  of the time instead of 68 %. The models on the person in the VIDEO still run on
+  the page.
 - The camera starts on a click and stops with Stop or on leaving. Nothing is
   recorded, stored, sent or paid.
 
