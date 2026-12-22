@@ -31,7 +31,7 @@ import type { NormPoint, ViewerFrame } from "../prompts/types.ts";
 import { usePluginSettings } from "../ui/pluginApi.ts";
 import { router } from "./api.ts";
 import { PLAY_ROUTE, STROKE_CAMERA_ROUTE } from "./common.tsx";
-import { loadStrokeCalibration, loadWideCamera, saveWideCamera } from "./storage.ts";
+import { loadCameras, loadStrokeCalibration, loadWideCamera, saveCameras, saveWideCamera, type CamerasChoice } from "./storage.ts";
 import { useTicker } from "./useTrack.ts";
 
 /** detections named in large type under the picture */
@@ -50,8 +50,8 @@ export function WebcamTestScreen() {
   const hands = groupsNeedHands(groups);
   const [stroke] = React.useState(() => loadStrokeCalibration());
   const [tester] = React.useState(() => createWebcamTester(stroke ? { stroke } : {}));
-  const latest = React.useRef<ViewerFrame | undefined>(undefined);
-  const videoRef = React.useRef<HTMLVideoElement | null>(null);
+  /** the newest frame of each camera */
+  const latest = React.useRef<[ViewerFrame?, ViewerFrame?]>([]);
   useTicker(on, 200);
   const [, redraw] = React.useState(0);
   const reset = () => {
@@ -60,26 +60,36 @@ export function WebcamTestScreen() {
   };
 
   const [wide, setWide] = React.useState(() => loadWideCamera());
-  const chooseWide = (next: boolean) => {
-    saveWideCamera(next);
-    setWide(next);
-    // the picture's shape is asked for when the camera opens
+  // which cameras, and the picture's shape, are asked for when they open
+  const restart = () => {
     const m = cameraManager();
     m.stopNow();
     m.retry();
   };
+  const chooseWide = (next: boolean) => {
+    saveWideCamera(next);
+    setWide(next);
+    restart();
+  };
+  const [chosen, setChosen] = React.useState(() => loadCameras());
+  const chooseCameras = (next: CamerasChoice) => {
+    saveCameras(next);
+    setChosen(next);
+    restart();
+  };
+  const devices = useCameraDevices(on);
 
   // the rate of an action prompt while the page is open; idle after
   React.useEffect(() => {
     if (!on) return;
     viewer.setRate(VIEWER_RATE.action);
     const off = viewer.subscribe((f) => {
-      latest.current = f;
+      latest.current[f.camera ?? 0] = f;
       tester.push(f);
     });
     return () => {
       off();
-      latest.current = undefined;
+      latest.current = [];
       viewer.setRate(VIEWER_RATE.idle);
     };
   }, [on, viewer, tester]);
@@ -90,19 +100,9 @@ export function WebcamTestScreen() {
     return () => viewer.setHands(false);
   }, [on, viewer, hands]);
 
-  React.useEffect(() => {
-    const el = videoRef.current;
-    const stream = on ? viewer.stream() : null;
-    if (!el || !stream) return;
-    el.srcObject = stream;
-    void el.play().catch(() => undefined);
-    return () => {
-      el.srcObject = null;
-    };
-  }, [on, viewer]);
-
   const now = performance.now();
-  const frame = latest.current;
+  const cameras = on ? viewer.cameras() : [];
+  const two = cameras.filter((c) => c.stream).length === 2;
   const basis = tester.basis(now);
   // of the shown groups, the newest first: eyes open or hands off are detected most of the time
   const detected = (on ? groups.flatMap(webcamActionsIn) : [])
@@ -148,17 +148,25 @@ export function WebcamTestScreen() {
             </div>
           </div>
         ) : (
+          <>
+          <div className="stp-camtest-setup">
+            <CameraChoices chosen={chosen} devices={devices} problems={cameras.map((c) => c.problem?.message)} onChange={chooseCameras} />
+            <label className="stp-toggle stp-small" title="Shows more to the sides with most cameras, but less above and below with some">
+              <input type="checkbox" checked={wide} onChange={(e) => chooseWide(e.currentTarget.checked)} />
+              Wide picture
+            </label>
+          </div>
           <div className="stp-camtest">
             <div className="stp-camtest-side">
-              <div className="stp-stroke-view stp-camtest-view" style={{ aspectRatio: String(frame?.aspect ?? 4 / 3) }}>
-                <video ref={videoRef} muted playsInline autoPlay aria-label="Your camera" />
-                <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
-                  {frame?.pose && <Points points={frame.pose} aspect={frame.aspect} minVisibility={0.5} />}
-                  {frame?.hands?.map((h, i) => <Points key={i} points={h} aspect={frame.aspect} hand />)}
-                </svg>
+              <div className="stp-camtest-views">
+                {two ? (
+                  cameras.map((c, i) => <Picture key={i} stream={c.stream} frame={latest.current[i]} label={`Camera ${i + 1}`} caption />)
+                ) : (
+                  <Picture stream={cameras.find((c) => c.stream)?.stream} frame={latest.current[0]} label="Your camera" />
+                )}
               </div>
               <div className="stp-camtest-info">
-                {on ? <Basis basis={basis} /> : <p className="stp-muted">Starting the camera… allow it if the browser asks.</p>}
+                {on ? <Basis basis={basis} two={two} /> : <p className="stp-muted">Starting the camera… allow it if the browser asks.</p>}
                 <div className="stp-row-gap">
                   <button type="button" className="stp-btn stp-btn-outline stp-btn-sm" onClick={() => setCamOn(false)}>
                     Stop
@@ -167,10 +175,6 @@ export function WebcamTestScreen() {
                     Reset counts
                   </button>
                 </div>
-                <label className="stp-toggle stp-small" title="Shows more to the sides with most cameras, but less above and below with some">
-                  <input type="checkbox" checked={wide} onChange={(e) => chooseWide(e.currentTarget.checked)} />
-                  Wide picture
-                </label>
                 {on && basis.dark && (
                   <p className="stp-small stp-orange" role="status">
                     The picture is too dark, so points may jump. Turn on a light in front of you.
@@ -196,6 +200,7 @@ export function WebcamTestScreen() {
               {on && isSlowRate(basis.rate, VIEWER_RATE.action) && (
                 <p className="stp-small stp-orange">
                   The analysis is slow, so quick movements may be missed.
+                  {two ? " Two cameras take twice the work: switch one off if you don't need both." : ""}
                   {hands ? " Pick a group other than Hands: finding single fingers takes the most time." : ""}
                 </p>
               )}
@@ -219,6 +224,7 @@ export function WebcamTestScreen() {
               ))}
             </div>
           </div>
+          </>
         )}
       </div>
     </div>
@@ -233,7 +239,107 @@ function GroupButton(props: { label: string; on: boolean; onClick: () => void })
   );
 }
 
-function Basis(props: { basis: WebcamBasis }) {
+/** one camera's mirrored picture with the points found in it */
+function Picture(props: { stream: MediaStream | undefined; frame: ViewerFrame | undefined; label: string; caption?: boolean }) {
+  const { stream, frame } = props;
+  const videoRef = React.useRef<HTMLVideoElement | null>(null);
+  React.useEffect(() => {
+    const el = videoRef.current;
+    if (!el || !stream) return;
+    el.srcObject = stream;
+    void el.play().catch(() => undefined);
+    return () => {
+      el.srcObject = null;
+    };
+  }, [stream]);
+  return (
+    <div>
+      <div className="stp-stroke-view stp-camtest-view" style={{ aspectRatio: String(frame?.aspect ?? 4 / 3) }}>
+        <video ref={videoRef} muted playsInline autoPlay aria-label={props.label} />
+        <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+          {frame?.pose && <Points points={frame.pose} aspect={frame.aspect} minVisibility={0.5} />}
+          {frame?.hands?.map((h, i) => <Points key={i} points={h} aspect={frame.aspect} hand />)}
+        </svg>
+      </div>
+      {props.caption && <span className="stp-small stp-muted">{props.label}</span>}
+    </div>
+  );
+}
+
+/** the browser's cameras; their names need the permission, so only while one runs */
+function useCameraDevices(on: boolean): { id: string; label: string }[] {
+  const [devices, setDevices] = React.useState<{ id: string; label: string }[]>([]);
+  React.useEffect(() => {
+    const md = navigator.mediaDevices;
+    if (!on || !md?.enumerateDevices) return;
+    let live = true;
+    const read = () =>
+      void md.enumerateDevices().then(
+        (all) => {
+          if (!live) return;
+          const cams = all.filter((d) => d.kind === "videoinput" && d.deviceId);
+          setDevices(cams.map((d, i) => ({ id: d.deviceId, label: d.label || `Camera ${i + 1}` })));
+        },
+        () => undefined,
+      );
+    read();
+    md.addEventListener?.("devicechange", read);
+    return () => {
+      live = false;
+      md.removeEventListener?.("devicechange", read);
+    };
+  }, [on]);
+  return devices;
+}
+
+/** both cameras with a switch each; one always stays on */
+function CameraChoices(props: {
+  chosen: CamerasChoice;
+  devices: { id: string; label: string }[];
+  problems: (string | undefined)[];
+  onChange: (next: CamerasChoice) => void;
+}) {
+  const { chosen, devices } = props;
+  const firstId = chosen.first.id ?? devices[0]?.id;
+  const secondId = chosen.second.id ?? devices.find((d) => d.id !== firstId)?.id;
+  const row = (which: "first" | "second", name: string, id: string | undefined, problem: string | undefined) => {
+    const c = chosen[which];
+    const other = chosen[which === "first" ? "second" : "first"];
+    const set = (next: { on: boolean; id: string | undefined }) =>
+      props.onChange({ ...chosen, [which]: { on: next.on, ...(next.id ? { id: next.id } : {}) } });
+    return (
+      <div className="stp-camtest-camera">
+        <label className="stp-toggle stp-small">
+          <input type="checkbox" checked={c.on} disabled={c.on ? !other.on : !id} onChange={(e) => set({ on: e.currentTarget.checked, id })} />
+          {name}
+        </label>
+        {devices.length > 1 && (
+          <select aria-label={name} value={id ?? ""} onChange={(e) => set({ on: c.on, id: e.currentTarget.value })}>
+            {devices.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.label}
+              </option>
+            ))}
+          </select>
+        )}
+        {c.on && problem && (
+          <span className="stp-small stp-orange" role="alert">
+            {problem}
+          </span>
+        )}
+      </div>
+    );
+  };
+  return (
+    <div className="stp-camtest-cameras">
+      {row("first", "Camera 1, facing you", firstId, props.problems[0])}
+      {row("second", "Camera 2, from another side", secondId, props.problems[1])}
+      {devices.length === 1 && <span className="stp-small stp-muted">Connect another camera to use two.</span>}
+    </div>
+  );
+}
+
+function Basis(props: { basis: WebcamBasis; two: boolean }) {
   const { basis: b } = props;
   const found = (label: string, ok: boolean, text = ok ? "found" : "not found") => (
     <div className="stp-row">
@@ -250,11 +356,13 @@ function Basis(props: { basis: WebcamBasis }) {
       {found("Hands", b.hands > 0, b.hands > 0 ? `${b.hands} found` : "not found")}
       <div className="stp-row">
         <span className="stp-muted">Analysis</span>
-        <span className="stp-mono">{b.rate === undefined ? "–" : `${b.rate.toFixed(1)} / s`}</span>
+        <span className="stp-mono">{props.two ? b.rates.map(rateText).join(" + ") : rateText(b.rate)} / s</span>
       </div>
     </div>
   );
 }
+
+const rateText = (rate: number | undefined): string => (rate === undefined ? "–" : rate.toFixed(1));
 
 function CheckRow(props: { row: WebcamCheckRow; live: boolean; now: number }) {
   const { row, live } = props;
@@ -276,6 +384,7 @@ function CheckRow(props: { row: WebcamCheckRow; live: boolean; now: number }) {
       </div>
       <div className="stp-camtest-result">
         <span className="stp-camtest-state">{live ? webcamStateText(row) : "–"}</span>
+        {live && row.camera !== undefined && <span className="stp-small stp-muted">Camera {row.camera + 1}</span>}
         {count && <span className="stp-small stp-muted">{count}</span>}
       </div>
     </li>

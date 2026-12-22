@@ -73,6 +73,7 @@ export function StrokeCameraScreen() {
     if (!on) return;
     viewer.setRate(VIEWER_RATE.action);
     const off = viewer.subscribe((f) => {
+      if (f.camera === 1) return; // the calibration is the first camera's
       latest.current = f;
       const rec = recordingRef.current;
       if (rec) buffers.current[rec.phase].push({ t: f.t, ...(f.pose ? { pose: f.pose } : {}), ...(f.aspect ? { aspect: f.aspect } : {}) });

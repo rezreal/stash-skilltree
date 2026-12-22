@@ -8,6 +8,7 @@
 // viewer has let go for RELEASE_MS, so one long hold counts once.
 
 import { personPresent } from "../perception/viewerFrame.ts";
+import { cameraOf, type CameraId } from "../prompts/cameraPick.ts";
 import { createActionCheck, isMovementAction } from "../prompts/actionCheck.ts";
 import type { ActionCheck, ActionCheckOptions, ActionReading } from "../prompts/actionCheck.ts";
 import { createPresenceMonitor } from "../prompts/presence.ts";
@@ -134,6 +135,8 @@ export interface WebcamCheckRow {
   lastAt?: number;
   readings: ActionReading[];
   hint?: string;
+  /** with two cameras: the one it goes by */
+  camera?: CameraId;
   /** holding: how long so far, and how long it takes (ms) */
   heldMs?: number;
   needMs?: number;
@@ -148,8 +151,10 @@ export interface WebcamBasis {
   hands: number;
   /** the hand model runs */
   handModel: boolean;
-  /** the picture is too dark */
+  /** a picture is too dark */
   dark: boolean;
+  /** frames per second of the first and the second camera; `rate` is the slower one */
+  rates: [number | undefined, number | undefined];
   /** analysed frames per second; undefined before two frames or when they stopped */
   rate?: number;
 }
@@ -184,6 +189,14 @@ interface Verdict {
   hint: string | undefined;
 }
 
+/** frames per second, undefined without recent ones */
+function rateOf(times: readonly number[], nowMs: number): number | undefined {
+  const first = times[0];
+  const newest = times[times.length - 1];
+  if (first === undefined || newest === undefined || newest <= first || nowMs - newest > RATE_MS) return undefined;
+  return ((times.length - 1) * 1000) / (newest - first);
+}
+
 export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTester {
   const fresh = (action: ViewerAction): Entry => {
     const spec = webcamTestSpec(action);
@@ -204,7 +217,9 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
   const presence = createPresenceMonitor();
   let entries = all();
   let last: ViewerFrame | undefined;
-  let times: number[] = [];
+  /** frame times by camera */
+  let times: [number[], number[]] = [[], []];
+  let dark: [boolean, boolean] = [false, false];
   /** when each was last seen, and how many hands then */
   let found: { face?: number; body?: number; hands?: { t: number; n: number } } = {};
 
@@ -272,8 +287,10 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
       const wrists = [POSE.leftWrist, POSE.rightWrist].filter((i) => (f.pose?.[i]?.visibility ?? 0) >= 0.5).length;
       const n = f.hands?.length ?? wrists;
       if (n > 0 && (!found.hands || n >= found.hands.n || f.t - found.hands.t > FOUND_MS)) found.hands = { t: f.t, n };
-      times.push(f.t);
-      times = times.filter((t) => f.t - t <= RATE_MS);
+      const cam = cameraOf(f);
+      times[cam].push(f.t);
+      times = [times[0].filter((t) => f.t - t <= RATE_MS), times[1].filter((t) => f.t - t <= RATE_MS)];
+      dark[cam] = !!f.dark;
       for (const e of entries.values()) step(e, f);
     },
     row(action, nowMs) {
@@ -284,6 +301,7 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
       const readings = readingsOf(e);
       const row: WebcamCheckRow = { action, label: actionWords(action), state, count: e.count, readings };
       if (e.lastAt !== undefined) row.lastAt = e.lastAt;
+      if (live.camera !== undefined) row.camera = live.camera;
       if (state !== "detected" && e.shown?.hint !== undefined) row.hint = e.shown.hint;
       if (state === "holding" && live.heldMs !== undefined && live.needMs !== undefined) {
         row.heldMs = Math.min(live.heldMs, live.needMs);
@@ -299,13 +317,11 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
         body: seen(found.body),
         hands: seen(found.hands?.t) ? found.hands!.n : 0,
         handModel: last?.hands !== undefined,
-        dark: last?.dark ?? false,
+        dark: dark.some((d, i) => d && times[i]!.length > 0),
+        rates: [rateOf(times[0], nowMs), rateOf(times[1], nowMs)],
       };
-      const first = times[0];
-      const newest = times[times.length - 1];
-      if (first !== undefined && newest !== undefined && newest > first && nowMs - newest <= RATE_MS) {
-        b.rate = ((times.length - 1) * 1000) / (newest - first);
-      }
+      const rates = b.rates.filter((r) => r !== undefined);
+      if (rates.length > 0) b.rate = Math.min(...rates);
       return b;
     },
     reset() {

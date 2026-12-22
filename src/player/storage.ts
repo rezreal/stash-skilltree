@@ -184,3 +184,40 @@ export function saveWideCamera(on: boolean, store: StorageLike | undefined = sto
     // storage blocked: the choice lasts until the page is left
   }
 }
+
+export const CAMERAS_KEY = "skilltree.cameras";
+
+export interface CameraChoice {
+  on: boolean;
+  /** the browser's id of the camera; absent: its default one */
+  id?: string;
+}
+export interface CamerasChoice {
+  first: CameraChoice;
+  second: CameraChoice;
+}
+
+/** which webcams are used (webcam test page); per browser. The first is on unless only the second is. */
+export function loadCameras(store: StorageLike | undefined = storage()): CamerasChoice {
+  const one = (v: unknown, on: boolean): CameraChoice => {
+    const c = (v && typeof v === "object" ? v : {}) as { on?: unknown; id?: unknown };
+    return { on: typeof c.on === "boolean" ? c.on : on, ...(typeof c.id === "string" && c.id ? { id: c.id } : {}) };
+  };
+  let raw: { first?: unknown; second?: unknown } = {};
+  try {
+    raw = (JSON.parse(store?.getItem(CAMERAS_KEY) ?? "{}") as typeof raw) ?? {};
+  } catch {
+    // unreadable or blocked: the default
+  }
+  const c = { first: one(raw.first, true), second: one(raw.second, false) };
+  if (!c.first.on && !(c.second.on && c.second.id)) c.first.on = true;
+  return c;
+}
+
+export function saveCameras(c: CamerasChoice, store: StorageLike | undefined = storage()): void {
+  try {
+    store?.setItem(CAMERAS_KEY, JSON.stringify(c));
+  } catch {
+    // storage blocked: nothing to remember
+  }
+}

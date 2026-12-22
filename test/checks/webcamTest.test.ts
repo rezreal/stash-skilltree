@@ -345,7 +345,7 @@ describe("why something isn't recognised", () => {
 describe("what the camera sees", () => {
   it("face, body, hands, presence and the measured rate", () => {
     const t = createWebcamTester();
-    assert.deepEqual(t.basis(0), { presence: { present: false, reason: "no-frames" }, face: false, body: false, hands: 0, handModel: false, dark: false });
+    assert.deepEqual(t.basis(0), { presence: { present: false, reason: "no-frames" }, face: false, body: false, hands: 0, handModel: false, dark: false, rates: [undefined, undefined] });
     let now = feed(t, 0, 3000, () => ({ hands: [FIST] }));
     const b = t.basis(now);
     assert.deepEqual([b.presence.present, b.face, b.body, b.hands], [true, true, true, 1]);

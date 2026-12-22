@@ -224,6 +224,8 @@ export interface ViewerFrame {
   facePresent: boolean;
   /** a face OR a body pose was detected */
   personPresent: boolean;
+  /** 1: from the second webcam (checks/twoCameras.ts); absent or 0: the first or only one */
+  camera?: 0 | 1;
   /** 33-point BlazePose landmarks of the viewer, normalized to the webcam frame, with visibility */
   pose?: NormPoint[];
   /** the webcam picture is too dark to find the points well (perception/light.ts) */

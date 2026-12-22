@@ -420,6 +420,15 @@ result, measured value and limit.
   too dark: the camera may then drop to 15 pictures per second, so that its
   automatic exposure can be longer, and the page says so. "Wide picture" asks
   for 16:9 (per browser, clips too); browsers have no control for a fisheye.
+- Two webcams can run together, chosen on this page (`skilltree.cameras`, per
+  browser) and used by clips too (`src/checks/twoCameras.ts`). Each is analysed
+  by itself; the second one's frames carry `camera: 1`. An action check runs
+  once per camera and answers from the clearer one (`src/prompts/cameraPick.ts`:
+  visibility of the parts the action needs, a face turned to the camera, with a
+  margin and a dwell time), because positions from two pictures can't be mixed.
+  Actions towards or away from the camera, and the stroke calibration, stay with
+  the first. If one camera fails, the other goes on. Not built: a 3D pose from
+  both (MediaPipe's `worldLandmarks` per camera, lined up on the body).
 - The camera starts on a click and stops with Stop or on leaving. Nothing is
   recorded, stored, sent or paid.
 

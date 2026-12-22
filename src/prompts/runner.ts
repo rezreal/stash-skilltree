@@ -41,6 +41,7 @@ import { createGazeTargetCheck } from "./gazeCheck.ts";
 import { isSustained } from "./hold.ts";
 import { targetRegion } from "./regions.ts";
 import { createSpeechCheck } from "./speechCheck.ts";
+import { cameraOf, createCameraPicker, faceClear } from "./cameraPick.ts";
 import { createToyCheck, type ToyCheck } from "./toyCheck.ts";
 import type { ActionCheck, ActionCheckOptions } from "./actionCheck.ts";
 import type { GazeCheckOptions, GazeMoment, GazeTargetCheck } from "./gazeCheck.ts";
@@ -139,6 +140,7 @@ export function createPromptRunner(specs: PromptSpec[], opts?: PromptRunnerOptio
     .sort((a, b) => a.start - b.start || a.end - b.end)
     .map((spec) => ({ spec, phase: "upcoming" as PromptPhase, replays: 0 }));
   let videoTime = NaN;
+  const faces = createCameraPicker();
   let person: PersonFrame | undefined;
   let box: VideoBox | undefined;
 
@@ -291,10 +293,13 @@ export function createPromptRunner(specs: PromptSpec[], opts?: PromptRunnerOptio
 
     feedViewer(frame) {
       const lead = leadGaze();
+      faces.push(cameraOf(frame), frame.t, faceClear(frame));
       for (const e of entries) {
         if (e.phase !== "active") continue;
         if (e.check?.kind === "action" || e.check?.kind === "toy") e.check.c.push(frame);
         else if (e.check?.kind === "gaze" && e.spec.target === "eyes_closed") {
+          // of two webcams, the one that sees the eyes better
+          if (e === lead && faces.active !== cameraOf(frame)) continue;
           if (e === lead) e.check.c.pushViewer(frame);
           else e.check.c.idle(frame.t);
         }

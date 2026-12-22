@@ -26,7 +26,15 @@ export interface CameraSessionLike {
   setRate(hz: number): void;
   /** track the viewer's hands too (optional for test doubles) */
   setHands?(on: boolean): void;
+  /** the first and the second camera (twoCameras.ts) */
+  cameras?(): CameraView[];
   stop(): void;
+}
+
+/** One of the two cameras: its picture while it runs, why it doesn't when it failed. */
+export interface CameraView {
+  stream?: MediaStream;
+  problem?: PerceptionError;
 }
 
 export interface CameraManagerOptions {
@@ -54,6 +62,8 @@ export interface CameraManager {
   present(nowMs?: number): PresenceInfo;
   latest(): ViewerFrame | null;
   stream(): MediaStream | null;
+  /** the first and the second camera; empty unless on */
+  cameras(): CameraView[];
   setRate(hz: number): void;
   /** track the viewer's hands too (kept across camera restarts) */
   setHands(on: boolean): void;
@@ -226,6 +236,7 @@ export function createCameraManager(opts: CameraManagerOptions): CameraManager {
     },
     latest: () => session?.latest() ?? null,
     stream: () => session?.stream ?? null,
+    cameras: () => session?.cameras?.() ?? (session ? [{ stream: session.stream }] : []),
     setRate(hz) {
       if (!Number.isFinite(hz) || hz <= 0) return;
       rate = hz;

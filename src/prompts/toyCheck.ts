@@ -19,6 +19,7 @@
 
 import { createHoldTracker } from "./hold.ts";
 import { POSTURE_HINTS } from "./posture.ts";
+import { cameraOf, createCameraPicker, strokeClear } from "./cameraPick.ts";
 import { createStrokeTracker, type StrokeCalibration } from "./stroke.ts";
 import { XR_HINTS } from "./xrBody.ts";
 import type { HoldState } from "./hold.ts";
@@ -75,6 +76,9 @@ export function createToyCheck(spec: PromptSpec, action: ToyAction, opts?: ToyCh
 
   // edge: the hands after it
   let camera = createStrokeTracker(opts?.stroke);
+  /** the second webcam's; the clearer of the two counts */
+  let camera2 = createStrokeTracker();
+  const picker = createCameraPicker();
   let xr: ReturnType<typeof createStrokeTracker> | undefined;
   const handsOff = createHoldTracker({ needMs: T.edgeHandsOffSec * 1000, maxDtMs: 500 });
   let prevFrame: { t: number; stroking: boolean } | undefined;
@@ -97,7 +101,13 @@ export function createToyCheck(spec: PromptSpec, action: ToyAction, opts?: ToyCh
     if (f.xr) {
       tracker = xr ??= createStrokeTracker(opts?.xrStroke);
       state = tracker.pushRel(f.t, f.xr.hands, f.xr.hint ?? XR_HINTS.hands);
-    } else state = camera.push(f.t, f.pose, f.aspect);
+    } else {
+      const id = cameraOf(f);
+      tracker = id === 0 ? camera : camera2;
+      state = tracker.push(f.t, f.pose, f.aspect);
+      picker.push(id, f.t, state === "unknown" ? 0 : strokeClear(f));
+      if (picker.active !== id) return;
+    }
     // the tracker always runs (it needs the swings before the edge); only time after the grace counts
     if (edgedAt === undefined || f.t < edgedAt + T.edgeGraceMs) {
       prevFrame = undefined;
@@ -189,6 +199,8 @@ export function createToyCheck(spec: PromptSpec, action: ToyAction, opts?: ToyCh
       sensorMs = bestShare = strokeMs = 0;
       came = cameAllowed = judged = false;
       camera = createStrokeTracker(opts?.stroke);
+      camera2 = createStrokeTracker();
+      picker.reset();
       xr = undefined;
       handsOff.reset();
     },

@@ -4,10 +4,11 @@
 // unmounts. Presence runs on every frame (createPresenceMonitor).
 import type { PerceptionError } from "../perception/errors.ts";
 import { startViewer, VIEWER_RATE } from "../perception/viewer.ts";
-import { loadWideCamera } from "../player/storage.ts";
+import { loadCameras, loadWideCamera } from "../player/storage.ts";
 import type { ViewerFrame } from "../prompts/types.ts";
 import type { PresenceInfo } from "./attention.ts";
-import { createCameraManager, type CameraManager, type CameraState } from "./camera.ts";
+import { createCameraManager, toPerceptionError, type CameraManager, type CameraState, type CameraView } from "./camera.ts";
+import { startCameras } from "./twoCameras.ts";
 
 export interface ViewerPresence {
   state: CameraState;
@@ -19,6 +20,8 @@ export interface ViewerPresence {
   latest(): ViewerFrame | null;
   /** the camera stream (for a preview), null unless on */
   stream(): MediaStream | null;
+  /** the first and the second camera; empty unless on */
+  cameras(): CameraView[];
   /** analysis rate in Hz (VIEWER_RATE.idle / .action) */
   setRate(hz: number): void;
   /** track the viewer's hands too (fist and sniff prompts) */
@@ -35,7 +38,19 @@ let manager: CameraManager | undefined;
 export function cameraManager(): CameraManager {
   if (!manager) {
     const m = createCameraManager({
-      start: ({ rateHz }) => startViewer({ rateHz, webcam: { wide: loadWideCamera() } }),
+      start: ({ rateHz }) => {
+        const c = loadCameras();
+        const wide = loadWideCamera();
+        const open = (deviceId?: string) => startViewer({ rateHz, webcam: { wide, ...(deviceId ? { deviceId } : {}) } });
+        const first = () =>
+          open(c.first.id).catch((err: unknown) => {
+            // the chosen camera is unplugged: the browser's default one
+            if (c.first.id && toPerceptionError(err).code === "no-device") return open();
+            throw err;
+          });
+        const second = c.second.on && c.second.id ? () => open(c.second.id) : undefined;
+        return startCameras(c.first.on || !second ? first : undefined, second);
+      },
       rateHz: VIEWER_RATE.idle,
     });
     manager = m;
@@ -67,6 +82,7 @@ export function useViewerPresence(opts: { enabled: boolean }): ViewerPresence {
       present: (nowMs?: number) => m.present(nowMs),
       latest: () => m.latest(),
       stream: () => m.stream(),
+      cameras: () => m.cameras(),
       setRate: (hz: number) => m.setRate(hz),
       setHands: (on: boolean) => m.setHands(on),
       subscribe: (cb: (f: ViewerFrame) => void) => m.subscribe(cb),

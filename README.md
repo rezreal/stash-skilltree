@@ -67,6 +67,10 @@ and in a clip's sensors panel. Press **Turn on the camera** and try the actions:
 - **Wide picture** asks the camera for a 16:9 picture, in clips too. Most webcams
   then show more to the sides. If your camera has a wide-angle or fisheye
   setting, choose it in the camera's own software.
+- **Two cameras:** connect a second one, for example at your side, and switch on
+  **Camera 2**. Each check then goes by the camera that sees you more clearly,
+  in clips too. Camera 1 should face you. Two cameras take twice the work, so
+  watch the analysis rate; you can switch either one off.
 - **The groups** at the top show only some checks. If the analysis is slow, pick
   a group other than Hands: finding single fingers takes extra time.
 

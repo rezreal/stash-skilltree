@@ -49,6 +49,7 @@
 
 import { createHoldTracker, createShareTracker, isSustained, sharePercentText, SUSTAINED_MIN_SHARE } from "./hold.ts";
 import { assessPosture, isPoseAction, POSTURE_HINTS } from "./posture.ts";
+import { cameraOf, clearFor, createCameraPicker, type CameraId } from "./cameraPick.ts";
 import { createStrokeTracker, type StrokeCalibration } from "./stroke.ts";
 import type { PostureVerdict } from "./posture.ts";
 import type { HoldState } from "./hold.ts";
@@ -158,7 +159,7 @@ const isStrokeAction = (action: PromptAction | undefined): boolean => action ===
 
 export interface ActionCheckOptions {
   /** the viewer's stroke-camera calibration (stroking / hands_off) */
-  stroke?: StrokeCalibration;
+  stroke?: StrokeCalibration | undefined;
   /** the same for WebXR hand tracking (frames with ViewerFrame.xr) */
   xrStroke?: StrokeCalibration;
   stillMotion?: number;
@@ -198,6 +199,8 @@ export interface ActionLive {
   needMs?: number;
   /** the check can't pass any more (no_blink after a blink) */
   spent?: boolean;
+  /** with two webcams: the one the check goes by */
+  camera?: CameraId;
 }
 
 export interface ActionCheck {
@@ -361,7 +364,45 @@ function createOscillation(amplitude: number, maxCycleMs: number, jitter: number
 
 // --- checks --------------------------------------------------------------------
 
+/**
+ * The check for an action. With two webcams it runs once per camera and
+ * answers from the one that sees what the action needs more clearly
+ * (cameraPick.ts); with one it is that camera's check, unchanged.
+ */
 export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionCheck {
+  const first = createCameraCheck(spec, opts);
+  let second: ActionCheck | undefined;
+  const picker = createCameraPicker();
+  /** passed on the camera it went by then; a later change of camera doesn't take it back */
+  let won: ActionCheck | undefined;
+  const active = () => won ?? (picker.active === 1 && second ? second : first);
+  return {
+    spec,
+    push(f) {
+      const camera = cameraOf(f);
+      // the stroke calibration's place and size are the first camera's
+      const check = camera === 0 ? first : (second ??= createCameraCheck(spec, { ...opts, stroke: undefined }));
+      check.push(f);
+      picker.push(camera, f.t, check.live().state === "unknown" ? 0 : clearFor(spec.action, f));
+      if (!won && picker.both) {
+        const r = active().result();
+        if (r.passed && r.share === undefined) won = active();
+      }
+    },
+    result: () => active().result(),
+    live() {
+      const r = active().live();
+      return picker.both ? { ...r, camera: active() === second ? 1 : 0 } : r;
+    },
+    reset() {
+      first.reset();
+      second = won = undefined;
+      picker.reset();
+    },
+  };
+}
+
+function createCameraCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionCheck {
   const T = ACTION_THRESHOLDS;
   const action = spec.action;
 
