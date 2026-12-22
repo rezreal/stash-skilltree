@@ -166,7 +166,8 @@ Watch policy = rules composed per scene from its tags:
   pose, standing forward fold, happy baby, savasana, upward salute, warrior II, tree, cobra, butterfly, shoulder stand;
   mouth open / closed from the face's jawOpen, a hand at the mouth or (sniff)
   at the nose from the pose - the nose zone reaches down past the mouth, since
-  the two are too close to tell apart, but not to the chin, and only the
+  the two are too close to tell apart, but not to the chin; the mouth zone reaches
+  about 8 cm further down, since the pose's finger points are the knuckles - and only the
   gesture is judged; stroking / hands off: at least one wrist moving back and forth
   near the crotch, along the body axis (shoulders to hips) or, seen from the
   side, outward from it (from the front, across the axis is only sideways, like
@@ -470,8 +471,18 @@ result, measured value and limit.
   grabs the picture and does the maths. One picture at a time, so a slow computer
   drops pictures. The first picture may take long while the graphics card
   prepares the models. Measured with two (fake) cameras on a Mac: page blocked 2 %
-  of the time instead of 68 %. The models on the person in the VIDEO still run on
-  the page.
+  of the time instead of 68 %.
+- The person in the VIDEO is found in a worker too, with the same engine. It is
+  warmed up before the vision status turns ready, and the runner's tick goes on
+  while a picture is analysed (the frame keeps its picture's video time, so an old
+  one after a seek is ignored). Measured on a Mac at 1080p: page blocked 3 % of
+  the time instead of 85 %, but about 7 pictures per second instead of 10; a smaller
+  picture didn't make it faster.
+- Gaze samples come more often than the video time is read: those with the same
+  time wait until it moves (`createPlayGate`), only a clip standing still for
+  250 ms is paused.
+- Stroke speed (`ratePerMin`) is measured over the last four strokes; the test page
+  shows its median over 1.5 s to the nearest 5.
 - The camera starts on a click and stops with Stop or on leaving. Nothing is
   recorded, stored, sent or paid.
 

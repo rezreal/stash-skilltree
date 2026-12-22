@@ -201,7 +201,10 @@ export function WebcamTestScreen() {
               ) : (
                 <ul className="stp-camtest-now" aria-label="Detected now">
                   {detected.map((r) => (
-                    <li key={r.action}>{r.label}</li>
+                    <li key={r.action}>
+                      {r.label}
+                      {r.strokesPerMin !== undefined && ` · ${r.strokesPerMin}/min`}
+                    </li>
                   ))}
                 </ul>
               )}
@@ -454,6 +457,7 @@ function CheckRow(props: { row: WebcamCheckRow; live: boolean; now: number }) {
               </span>
             );
           })}
+        {live && row.strokesPerMin !== undefined && <span className="stp-small stp-blue">about {row.strokesPerMin} strokes per minute</span>}
         {live && row.hint && <span className="stp-small stp-orange">{row.hint}</span>}
       </div>
       <div className="stp-camtest-result">

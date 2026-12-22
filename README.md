@@ -62,6 +62,9 @@ and in a clip's sensors panel. Press **Turn on the camera** and try the actions:
   needs 1.0× or less" (1× is as far away as still counts). Held actions show how
   long you have to hold them. Every detection is counted; **Reset counts**
   starts over.
+- **Stroke speed:** while it detects stroking, the page shows about how many
+  strokes per minute you make (there and back is one). Fast strokes need a high
+  analysis rate: at 15 pictures per second it can tell up to about 240 a minute.
 - **Too dark:** in a dark picture the points jump. The camera is then allowed to
   expose longer, and the page asks for more light, which helps most.
 - **Wide picture** asks the camera for a 16:9 picture, in clips too. Most webcams

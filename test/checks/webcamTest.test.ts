@@ -303,6 +303,15 @@ describe("why something isn't recognised", () => {
     }
   });
 
+  it("shows a steady stroke speed while stroking, and none at rest", () => {
+    const t = createWebcamTester();
+    let now = feed(t, 0, 4000, ACTS.stroking.on); // 2 strokes a second
+    assert.equal(t.row("stroking", now).strokesPerMin, 120);
+    now = feed(t, now, now + 4000, ACTS.stroking.off!);
+    assert.equal(t.row("stroking", now).strokesPerMin, undefined);
+    assert.equal(t.row("hands_off", now).strokesPerMin, undefined);
+  });
+
   it("a small stroke shows its size, a hand away from the lap a hint", () => {
     const t = createWebcamTester();
     let now = feed(t, 0, 3000, (at) => ({ pose: lapHand(at, 0.008) }));

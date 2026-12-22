@@ -208,6 +208,8 @@ export interface ActionLive {
   camera?: CameraId;
   /** decided by the 3D body combined from both webcams */
   combined?: boolean;
+  /** stroking: strokes (there and back) per minute */
+  strokesPerMin?: number;
 }
 
 export interface ActionCheck {
@@ -474,6 +476,7 @@ function createCameraCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionC
   let liveHint: (f: ViewerFrame) => string | undefined = () => hints?.latest;
   let hints: HintTracker | undefined;
   let absentResets = false;
+  let speed: (t: number) => number | undefined = () => undefined;
   /** the 3D body decided the last frame */
   let combined = false;
   let label: string;
@@ -677,6 +680,7 @@ function createCameraCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionC
         return { state: "in" };
       };
       label = off ? "hands off" : "stroking";
+      if (!off) speed = (t) => judged.ratePerMin(t);
       classify = (f) => {
         let stroke = camera;
         let s: ReturnType<typeof camera.push>;
@@ -778,6 +782,8 @@ function createCameraCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionC
         r.readings = measure(last.frame).filter((m): m is ActionReading => m !== undefined);
         const hint = liveHint(last.frame);
         if (hint !== undefined) r.hint = hint;
+        const perMin = last.state === "in" ? speed(last.frame.t) : undefined;
+        if (perMin !== undefined) r.strokesPerMin = perMin;
       }
       return r;
     },

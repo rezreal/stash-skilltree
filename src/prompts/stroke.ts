@@ -73,6 +73,8 @@ export const STROKE = {
   /** stroking holds while the last swing is at most this old (ms); slower calibrated rates stretch it */
   gapMs: 1200,
   maxGapMs: 2500,
+  /** the speed is measured over at most this long (ms) */
+  rateMs: 4000,
   /** calibration: the stroke must be at least this big and this fast, the hand seen this often */
   minAmplitude: 0.08,
   minRateHz: 0.5,
@@ -305,7 +307,7 @@ export interface StrokeTracker {
    * xrBody.ts); `hint` says why neither hand is there
    */
   pushRel(t: number, hands: RelHands, hint?: string): StrokeState;
-  /** strokes per minute over the last few seconds, undefined before two swings */
+  /** strokes (there and back) per minute over the last few seconds, undefined before three swings */
   ratePerMin(t: number): number | undefined;
   /** what keeps the camera from judging (framing), when the last frame was unknown */
   readonly hint: string | undefined;
@@ -410,17 +412,19 @@ export function createStrokeTracker(cal?: StrokeCalibration, inSpaceOnly = false
       return judge(t, placed, () => why ?? FRAMING_HINTS.hands);
     },
     ratePerMin(t) {
+      // seen only in space: the picture's swings are something else
+      if (inSpace) return space?.tracker.ratePerMin(t);
       let best: number | undefined;
       for (const sw of all) {
-        const recent = sw.times.filter((x) => t - x <= 4000);
-        if (recent.length < 2) continue;
+        // the last four strokes at most, so it follows a change of pace
+        const recent = sw.times.filter((x) => t - x <= S.rateMs).slice(-9);
+        if (recent.length < 3) continue;
         const span = Math.max(recent[recent.length - 1]! - recent[0]!, 1);
         // two swings per stroke
         const perMin = ((recent.length - 1) / 2 / span) * 60_000;
         best = best === undefined ? perMin : Math.max(best, perMin);
       }
-      const other = space?.tracker.ratePerMin(t);
-      return other === undefined ? best : Math.max(best ?? 0, other);
+      return best;
     },
     get hint() {
       return hint;

@@ -72,6 +72,12 @@ export const HAND_TO_MOUTH = {
   fingerReach: 0.3,
   /** or the wrist this close (a cupped hand or palm at the lips), in shoulder widths */
   wristReach: 0.45,
+  /**
+   * both reach this much further down the face, in shoulder widths (about
+   * 8 cm): the pose model's finger points are the knuckles, and a hand at the
+   * lips has those below the chin
+   */
+  below: 0.2,
   /** visibility hand points and the mouth need */
   minVisibility: 0.3,
   /** visibility the shoulders need for the scale */
@@ -81,8 +87,9 @@ export const HAND_TO_MOUTH = {
 /**
  * Is a hand at the mouth? Distances are measured in shoulder widths, with x
  * scaled by the frame aspect so they mean the same horizontally and
- * vertically. The mouth is the midpoint of the mouth corners, or the nose
- * when they're hidden (a hand in front of the mouth often hides them).
+ * vertically, from the line between the mouth and HAND_TO_MOUTH.below it, along
+ * the face's own "down". The mouth is the midpoint of the mouth corners, or a
+ * bit below the nose when they're hidden (a hand in front often hides them).
  * undefined when the shoulders or the mouth can't be seen, or no hand point
  * is visible: neither yes nor no.
  */
@@ -91,7 +98,7 @@ export function handToMouth(pose: readonly NormPoint[] | undefined, aspect = 4 /
   return reach === undefined ? undefined : reach <= 1;
 }
 
-/** handToMouth's measure: the nearest hand point's distance to the mouth, in shares of its reach (at most 1 = at the mouth). */
+/** handToMouth's measure: the nearest hand point's distance to the mouth (or the line below it), in shares of its reach (at most 1 = at the mouth). */
 export function handToMouthReach(pose: readonly NormPoint[] | undefined, aspect = 4 / 3): number | undefined {
   if (!pose) return undefined;
   const H = HAND_TO_MOUTH;
@@ -105,9 +112,24 @@ export function handToMouthReach(pose: readonly NormPoint[] | undefined, aspect 
   const mr = pose[POSE.mouthRight];
   const nose = pose[POSE.nose];
   let mouth: NormPoint;
-  if (visible(ml, H.minVisibility) && visible(mr, H.minVisibility)) mouth = { x: (ml.x + mr.x) / 2, y: (ml.y + mr.y) / 2 };
-  else if (visible(nose, H.minVisibility)) mouth = nose;
+  /** the face's "down", in frame heights */
+  let down = { x: 0, y: 1 };
+  if (visible(ml, H.minVisibility) && visible(mr, H.minVisibility)) {
+    mouth = { x: (ml.x + mr.x) / 2, y: (ml.y + mr.y) / 2 };
+    if (visible(nose, H.minVisibility)) {
+      const d = dist(nose, mouth);
+      // shorter: the face points up or down at the camera and the direction is noise
+      if (d >= (HAND_TO_NOSE.noseToMouthMin / 2) * sw) down = { x: ((mouth.x - nose.x) * aspect) / d, y: (mouth.y - nose.y) / d };
+    }
+  } else if (visible(nose, H.minVisibility)) mouth = { x: nose.x, y: nose.y + HAND_TO_NOSE.noseToMouth * sw };
   else return undefined;
+  /** distance to the line from the mouth down */
+  const toMouth = (p: NormPoint): number => {
+    const x = (p.x - mouth.x) * aspect;
+    const y = p.y - mouth.y;
+    const along = Math.min(H.below * sw, Math.max(0, x * down.x + y * down.y));
+    return Math.hypot(x - along * down.x, y - along * down.y);
+  };
   const fingers = [POSE.leftPinky, POSE.rightPinky, POSE.leftIndex, POSE.rightIndex, POSE.leftThumb, POSE.rightThumb];
   const wrists = [POSE.leftWrist, POSE.rightWrist];
   let best: number | undefined;
@@ -118,7 +140,7 @@ export function handToMouthReach(pose: readonly NormPoint[] | undefined, aspect 
     for (const i of points) {
       const p = pose[i];
       if (!visible(p, H.minVisibility)) continue;
-      const d = dist(p, mouth) / (reach * sw);
+      const d = toMouth(p) / (reach * sw);
       if (best === undefined || d < best) best = d;
     }
   }

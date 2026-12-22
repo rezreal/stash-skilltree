@@ -65,7 +65,18 @@ describe("handToMouth", () => {
   it("a fingertip at the mouth counts, hands in the lap don't", () => {
     assert.equal(handToMouth(body(head)), false);
     assert.equal(handToMouth(body({ ...head, leftIndex: { x: 0.51, y: 0.44, visibility: 0.9 } })), true);
-    assert.equal(handToMouth(body({ ...head, rightThumb: { x: 0.5, y: 0.55, visibility: 0.9 } })), false, "a chin's length below");
+    assert.equal(handToMouth(body({ ...head, rightIndex: { x: 0.5, y: 0.54, visibility: 0.9 } })), true, "the knuckles of a hand at the lips are below the chin");
+    assert.equal(handToMouth(body({ ...head, rightIndex: { x: 0.5, y: 0.6, visibility: 0.9 } })), false, "at the collarbones");
+    assert.equal(handToMouth(body({ ...head, rightIndex: { x: 0.5, y: 0.3, visibility: 0.9 } })), false, "at the forehead");
+    assert.equal(handToMouth(body({ ...head, rightIndex: { x: 0.6, y: 0.5, visibility: 0.9 } })), false, "beside the jaw");
+  });
+
+  it("the reach below the mouth follows a tilted head", () => {
+    // the head leans: mouth to the right of and below the nose
+    const tilted = { nose: { x: 0.47, y: 0.38, visibility: 0.9 }, mouthLeft: { x: 0.49, y: 0.4, visibility: 0.9 }, mouthRight: { x: 0.51, y: 0.42, visibility: 0.9 } };
+    const at = (x: number, y: number) => handToMouth(body({ ...tilted, leftIndex: { x, y, visibility: 0.9 } }));
+    assert.equal(at(0.58, 0.47), true, "down the face");
+    assert.equal(at(0.42, 0.47), false, "the other way");
   });
 
   it("a wrist reaches further (palm or cupped hand at the lips)", () => {
@@ -80,7 +91,7 @@ describe("handToMouth", () => {
   });
 
   it("measures in the frame's aspect: shoulder width is horizontal, so a vertical offset counts less in a wide frame", () => {
-    const below = body({ ...head, leftIndex: { x: 0.5, y: 0.49, visibility: 0.9 } });
+    const below = body({ ...head, leftIndex: { x: 0.5, y: 0.54, visibility: 0.9 } });
     assert.equal(handToMouth(below, 4 / 3), true);
     assert.equal(handToMouth(below, 1), false);
   });

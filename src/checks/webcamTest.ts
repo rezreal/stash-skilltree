@@ -112,6 +112,9 @@ export const PEAK_MS = 2000;
 export const SETTLE_MS = 400;
 /** other readings show their mean over this long (ms) */
 export const MEAN_MS = 600;
+/** the stroke speed is the median over this long (ms), to the nearest SPEED_STEP */
+export const SPEED_MS = 1500;
+export const SPEED_STEP = 5;
 /** face, body and hands count as found this long after they were last seen (ms) */
 export const FOUND_MS = 500;
 /** the analysis rate is measured over this long (ms) */
@@ -142,6 +145,8 @@ export interface WebcamCheckRow {
   /** holding: how long so far, and how long it takes (ms) */
   heldMs?: number;
   needMs?: number;
+  /** stroking: strokes per minute, steadied and rounded */
+  strokesPerMin?: number;
 }
 
 /** What the camera sees at all, and how often it is analysed. */
@@ -181,6 +186,8 @@ interface Entry {
   awaySince: number | undefined;
   /** recent readings, for the peak or the mean */
   recent: { t: number; readings: ActionReading[] }[];
+  /** recent stroke speeds */
+  speeds: { t: number; perMin: number }[];
   /** what the row says, and what it would change to since when */
   shown: Verdict | undefined;
   next: { verdict: Verdict; since: number } | undefined;
@@ -211,6 +218,7 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
       counted: false,
       awaySince: undefined,
       recent: [],
+      speeds: [],
       shown: undefined,
       next: undefined,
     };
@@ -230,6 +238,8 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
     const live = e.check.live();
     e.recent = e.recent.filter((p) => f.t - p.t <= PEAK_MS);
     if (live.readings.length > 0) e.recent.push({ t: f.t, readings: live.readings });
+    e.speeds = e.speeds.filter((p) => f.t - p.t <= SPEED_MS);
+    if (live.strokesPerMin !== undefined) e.speeds.push({ t: f.t, perMin: live.strokesPerMin });
     if (!e.counted && e.check.result().passed) {
       e.counted = true;
       e.count++;
@@ -305,6 +315,10 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
       if (e.lastAt !== undefined) row.lastAt = e.lastAt;
       if (live.camera !== undefined) row.camera = live.camera;
       if (live.combined) row.combined = true;
+      if ((state === "detected" || state === "holding") && e.speeds.length > 0) {
+        const sorted = e.speeds.map((p) => p.perMin).sort((a, b) => a - b);
+        row.strokesPerMin = SPEED_STEP * Math.round(sorted[sorted.length >> 1]! / SPEED_STEP);
+      }
       if (state !== "detected" && e.shown?.hint !== undefined) row.hint = e.shown.hint;
       if (state === "holding" && live.heldMs !== undefined && live.needMs !== undefined) {
         row.heldMs = Math.min(live.heldMs, live.needMs);

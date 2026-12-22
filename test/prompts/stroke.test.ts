@@ -68,6 +68,40 @@ describe("createStrokeTracker", () => {
     assert.equal(s, "out", "1.5 s without a swing");
   });
 
+  it("tells the speed from slow to fast, with jittery points", () => {
+    // the same noise every run
+    let seed = 1;
+    const noise = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 0.012;
+    for (const [fps, speeds] of [
+      [15, [0.7, 1, 1.5, 2, 3, 4]],
+      [8, [0.7, 1, 1.5, 2]],
+    ] as const) {
+      for (const hz of speeds) {
+        const tr = createStrokeTracker();
+        const seen: number[] = [];
+        for (let t = 0; t < 10_000; t += 1000 / fps) {
+          const y = 0.72 + 0.05 * Math.sin((2 * Math.PI * hz * t) / 1000) + noise();
+          tr.push(t, at({ rightWrist: [0.5 + noise(), y] }));
+          if (t > 5000) seen.push(tr.ratePerMin(t) ?? 0);
+        }
+        const mid = seen.sort((a, b) => a - b)[seen.length >> 1]!;
+        assert.ok(Math.abs(mid - 60 * hz) <= 0.08 * 60 * hz, `${fps} fps, ${60 * hz}/min: ${mid.toFixed(0)}`);
+      }
+    }
+  });
+
+  it("the speed follows a change of pace, and needs a stroke and a half", () => {
+    const tr = createStrokeTracker();
+    tr.push(0, at());
+    assert.equal(tr.ratePerMin(0), undefined);
+    let phase = 0;
+    for (let t = 0; t < 9000; t += STEP) {
+      phase += (2 * Math.PI * (t < 6000 ? 1 : 2.5) * STEP) / 1000;
+      tr.push(t, at({ rightWrist: [0.5, 0.72 + 0.05 * Math.sin(phase)] }));
+    }
+    assert.ok(Math.abs(tr.ratePerMin(9000)! - 150) < 15, `3 s after speeding up: ${tr.ratePerMin(9000)}`);
+  });
+
   it("a hand moving outside the lap zone isn't stroking", () => {
     const tr = createStrokeTracker();
     let s = "";
