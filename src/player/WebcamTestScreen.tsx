@@ -37,9 +37,6 @@ import { PLAY_ROUTE, STROKE_CAMERA_ROUTE } from "./common.tsx";
 import { loadCameras, loadStrokeCalibration, loadWideCamera, saveCameras, saveWideCamera, type CamerasChoice } from "./storage.ts";
 import { useTicker } from "./useTrack.ts";
 
-/** detections named in large type under the picture */
-const NOW_MAX = 3;
-
 const ALL_GROUPS = WEBCAM_GROUPS.map((g) => g.id);
 
 export function WebcamTestScreen() {
@@ -109,11 +106,10 @@ export function WebcamTestScreen() {
   const basis = tester.basis(now);
   const newest = two ? latest.current.reduce((a, f) => (f && (!a || f.t > a.t) ? f : a), undefined as ViewerFrame | undefined) : undefined;
   const combining = two && chosen.combine !== false;
-  // of the shown groups, the newest first: eyes open or hands off are detected most of the time
+  // of the shown groups, in the list's order, so a badge keeps its place among the others
   const detected = (on ? groups.flatMap(webcamActionsIn) : [])
     .map((a) => tester.row(a, now))
-    .filter((r) => r.state === "detected")
-    .sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));
+    .filter((r) => r.state === "detected");
 
   return (
     <div className="skilltree-play">
@@ -200,13 +196,15 @@ export function WebcamTestScreen() {
                   </p>
                 )}
               </div>
-              <p className="stp-camtest-now">
-                {detected.length === 0 && <span className="stp-muted">Nothing detected</span>}
-                {detected.slice(0, NOW_MAX).map((r) => (
-                  <span key={r.action}>{r.label}</span>
-                ))}
-                {detected.length > NOW_MAX && <span className="stp-small stp-muted">and {detected.length - NOW_MAX} more</span>}
-              </p>
+              {detected.length === 0 ? (
+                <p className="stp-camtest-now stp-muted">Nothing detected</p>
+              ) : (
+                <ul className="stp-camtest-now" aria-label="Detected now">
+                  {detected.map((r) => (
+                    <li key={r.action}>{r.label}</li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             <div className="stp-camtest-list">
