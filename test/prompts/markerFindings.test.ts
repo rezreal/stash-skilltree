@@ -299,6 +299,7 @@ describe("prompt specs from titles", () => {
     assert.equal(scheduleChecks([{ spec: say, phase: "active" }], 12).mic, true);
     const fist = spec({ check: "action", action: "fist", start: 10, end: 15 });
     assert.equal(scheduleChecks([{ spec: fist, phase: "active" }], 12).viewerHands, true);
+    assert.equal(scheduleChecks([{ spec: { ...fist, action: "sniff" }, phase: "active" }], 12).viewerHands, true);
     assert.equal(scheduleChecks([{ spec: fist, phase: "passed" }], 12).viewerHands, false);
     const sel = selectSpecs([say], { speechEnabled: false, videoAnalysis: true });
     assert.equal(sel.skipped.length, 1);

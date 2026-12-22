@@ -135,6 +135,26 @@ describe("handToNose", () => {
     assert.equal(handToNose(body({ ...face, leftWrist: pt(0, 0.1) })), false);
   });
 
+  it("reaches with the fingertip, not the knuckle the pose model marks", () => {
+    // fingertip under the nose: the knuckle a finger's length lower, the wrist below it
+    const point = (knuckle: number) => ({ leftWrist: pt(0, knuckle + 0.25), leftIndex: pt(0, knuckle) });
+    const seen = (k: number) => handToNose(body({ ...face, ...point(k) }));
+    assert.equal(seen(0.25), true, "tip at the mouth's height or above");
+    assert.equal(seen(0.3), true);
+    assert.equal(seen(0.4), false, "tip below the chin");
+  });
+
+  it("uses the hand model's fingertips for the hand it found", () => {
+    const pose = body({ ...face, leftWrist: pt(0, 0.45), leftIndex: pt(0, 0.2) });
+    const hand = (tip: number) => Array.from({ length: 21 }, (_, i) => (i === 0 ? pt(0, 0.45) : [4, 8, 12, 16, 20].includes(i) ? pt(0, tip) : pt(0, 0.25)));
+    assert.equal(handToNose(pose, 4 / 3, [hand(0.05)]), true, "just below the nose");
+    assert.equal(handToNose(pose, 4 / 3, [hand(-0.13)]), false, "between the eyes");
+    assert.equal(handToNose(pose, 4 / 3, [hand(0.24)]), false, "a fist under the chin");
+    // only the other hand found, in the lap: this one is still judged by the pose
+    const lap = hand(0).map(() => pt(0.5, 1.9));
+    assert.equal(handToNose(pose, 4 / 3, [lap]), true);
+  });
+
   it("follows a tilted head", () => {
     // head tipped 90 degrees: the mouth is beside the nose in the image
     const tipped = { mouthLeft: pt(0.1, 0.07), mouthRight: pt(0.1, -0.07) };

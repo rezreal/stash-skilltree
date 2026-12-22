@@ -251,7 +251,7 @@ export async function createVision(opts: VisionOptions = {}): Promise<Vision> {
     const mapper = createViewerFrameMapper();
     let lastError: unknown;
     let disposed = false;
-    // the hand model only loads once a prompt asks for the viewer's hands (fist)
+    // the hand model only loads once a prompt asks for the viewer's hands (fist, sniff)
     let hands: { task: MP.HandLandmarker } | "loading" | "failed" | undefined;
     const loadHands = (): void => {
       hands = "loading";

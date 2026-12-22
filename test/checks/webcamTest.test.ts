@@ -161,7 +161,7 @@ describe("the list of checks", () => {
     assert.deepEqual([s.check, s.action, s.start, s.end, s.holdSec], ["action", "kneel", 0, 5, 2]);
   });
 
-  it("the hand model is only needed where fist is shown", () => {
+  it("the hand model is only needed where fist and sniff are shown", () => {
     assert.equal(groupsNeedHands(["hands"]), true);
     assert.equal(groupsNeedHands(WEBCAM_GROUPS.map((g) => g.id)), true);
     assert.equal(groupsNeedHands(["face", "head", "stroke", "body", "yoga"]), false);
@@ -288,7 +288,7 @@ describe("why something isn't recognised", () => {
     const nod = t.row("nod", now).readings[0]!;
     assert.ok(nod.value > 10 && nod.value <= 12.01, `${nod.value}`); // +-6 degrees
     const stroke = t.row("stroking", now).readings[0]!;
-    assert.ok(stroke.value > 0.3 && stroke.value < 0.38, `${stroke.value}`); // +-0.05 of the height, 0.267 per shoulder width
+    assert.ok(stroke.value > 0.42 && stroke.value < 0.5, `${stroke.value}`); // 0.1 of the height, the torso 0.32
     now = feed(t, now, now + 3000, (at) => ({ pitch: at % 132 ? 0.2 : 0, pose: lapHand(0, 0) }));
     assert.ok(t.row("nod", now).readings[0]!.value < 6.5);
     assert.ok(t.row("hands_off", now).readings[0]!.value < 0.09);

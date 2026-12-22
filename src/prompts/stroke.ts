@@ -2,8 +2,8 @@
 // the crotch, along the body axis (shoulders to hips) or outward from it. Pure.
 //
 // Positions are body-relative: the origin is the hip midpoint, y runs down the
-// body axis, x across it, and the unit is the shoulder width (x scaled by the
-// frame aspect), so leaning, lying down or sitting nearer doesn't change them.
+// body axis, x across it, and the unit is 0.65 torso lengths (about 38 cm; x
+// scaled by the frame aspect), so leaning, lying down or sitting nearer doesn't change them.
 // That needs the shoulders and the hips in view; without them a frame is
 // "unknown" with a framing hint (strokeFraming).
 //
@@ -29,10 +29,10 @@ export interface StrokeCalibration {
   v: 1;
   /** the stroking wrist (POSE side, as seen by the camera model) */
   hand: "left" | "right";
-  /** the wrist's centre while stroking, body-relative (hip midpoint, shoulder widths) */
+  /** the wrist's centre while stroking, body-relative (hip midpoint, units above) */
   cx: number;
   cy: number;
-  /** stroke size: peak-to-peak of the wrist while stroking, shoulder widths */
+  /** stroke size: peak-to-peak of the wrist while stroking, in the same unit */
   amplitude: number;
   /** strokes (up and down) per second while calibrating */
   rateHz: number;
@@ -47,16 +47,18 @@ export const STROKE = {
   /** without a calibration: zone centre below the hip midpoint and stroke size */
   defaultCy: 0.1,
   defaultAmplitude: 0.2,
-  /** the zone: this far from the centre (shoulder widths) still counts */
+  /** the zone: this far from the centre still counts */
   zoneX: 0.6,
   zoneY: 0.6,
   /** the zone across the axis from the side, where strokes reach outward */
   sideZoneX: 0.9,
-  /** seen from the side: shoulders narrower than this share of the torso's length */
-  sideShare: 0.45,
-  /** from the side the unit is this share of the torso's length instead */
-  torsoUnit: 0.6,
-  /** a torso shorter than this many shoulder widths (foreshortened) has no direction: the picture's down is used */
+  /** the unit: this share of the torso's length (shoulders to hips) */
+  torsoUnit: 0.65,
+  /** seen from the side: hips narrower than this share of the torso's length */
+  sideHips: 0.25,
+  /** a torso can't be shorter than this many hip widths; if it looks so, it points at the camera */
+  torsoMinHips: 1.5,
+  /** below this share of that length it has no direction: the picture's down is used */
   minTorso: 0.5,
   /** a swing needs this share of the calibrated stroke size, at least minSwing */
   swingShare: 0.45,
@@ -81,8 +83,8 @@ interface BodyFrame {
   /** hip midpoint (aspect-scaled) */
   hx: number;
   hy: number;
-  /** the unit: shoulder width */
-  sw: number;
+  /** the unit, in frame heights */
+  unit: number;
   /** the body axis, shoulders to hips, unit length */
   ax: number;
   ay: number;
@@ -99,19 +101,19 @@ function bodyFrame(pose: readonly NormPoint[] | undefined, aspect: number): Body
   const lh = pose?.[POSE.leftHip];
   const rh = pose?.[POSE.rightHip];
   if (!visible(lh, v) || !visible(rh, v)) return "hips";
-  const sw = Math.hypot((ls.x - rs.x) * aspect, ls.y - rs.y);
+  const hips = Math.hypot((lh.x - rh.x) * aspect, lh.y - rh.y);
   const hx = ((lh.x + rh.x) / 2) * aspect;
   const hy = (lh.y + rh.y) / 2;
   const tx = hx - ((ls.x + rs.x) / 2) * aspect;
   const ty = hy - (ls.y + rs.y) / 2;
   const torso = Math.hypot(tx, ty);
-  const unit = Math.max(sw, STROKE.torsoUnit * torso);
-  if (!(unit > 0)) return "shoulders";
-  const long = torso >= STROKE.minTorso * unit;
-  return { hx, hy, sw: unit, ax: long ? tx / torso : 0, ay: long ? ty / torso : 1, side: sw < STROKE.sideShare * torso };
+  const length = Math.max(torso, STROKE.torsoMinHips * hips);
+  if (!(length > 0)) return "hips";
+  const long = torso >= STROKE.minTorso * length;
+  return { hx, hy, unit: STROKE.torsoUnit * length, ax: long ? tx / torso : 0, ay: long ? ty / torso : 1, side: hips < STROKE.sideHips * torso };
 }
 
-/** a wrist body-relative (hip midpoint, shoulder widths; y down the body axis, x across), undefined when it can't be placed */
+/** a wrist body-relative (hip midpoint, 0.65 torso lengths; y down the body axis, x across), undefined when it can't be placed */
 export function wristRel(
   pose: readonly NormPoint[] | undefined,
   hand: "left" | "right",
@@ -121,8 +123,8 @@ export function wristRel(
   if (typeof b === "string") return undefined;
   const w = pose?.[hand === "left" ? POSE.leftWrist : POSE.rightWrist];
   if (!visible(w, STROKE.wristVisibility)) return undefined;
-  const dx = (w.x * aspect - b.hx) / b.sw;
-  const dy = (w.y - b.hy) / b.sw;
+  const dx = (w.x * aspect - b.hx) / b.unit;
+  const dy = (w.y - b.hy) / b.unit;
   return { x: dx * b.ay - dy * b.ax, y: dx * b.ax + dy * b.ay, ...(b.side ? { side: true } : {}) };
 }
 
@@ -240,7 +242,7 @@ export interface StrokeTracker {
   reset(): void;
 }
 
-/** The hand nearest to stroking on one frame, in shoulder widths. */
+/** The hand nearest to stroking on one frame, in wristRel's unit. */
 export interface StrokeMeasure {
   /** in the zone around the lap where strokes count */
   inZone: boolean;

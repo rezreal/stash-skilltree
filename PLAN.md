@@ -150,7 +150,7 @@ Watch policy = rules composed per scene from its tags:
   gesture is judged; stroking / hands off: at least one wrist moving back and forth
   near the crotch, along the body axis (shoulders to hips) or, seen from the
   side, outward from it (from the front, across the axis is only sideways, like
-  typing, and doesn't count), placed from the hips in shoulder widths, with a per-browser stroke-camera calibration
+  typing, and doesn't count), placed from the hips in shares of the torso's length, with a per-browser stroke-camera calibration
   at /skilltree/stroke-camera (framing, 5 s stroke, 3 s rest); windows over
   10 s score poses, mouth closed, still, stroking and hands off by the share
   of time in them; in a VR headset, while a WebXR session tracks hands,
@@ -408,7 +408,7 @@ result, measured value and limit.
 - When a checker passes, that is one detection, and a fresh one takes over: at
   once for movements (nod, head shake, blink), after 0.5 s of letting go for
   held actions, so one long hold counts once.
-- The hand model runs only while a group with a check that needs it (fist) is
+- The hand model runs only while a group with a check that needs it (fist, sniff) is
   shown, as in a session. If the analysis falls below 70 % of the action rate,
   the page says so and suggests another group.
 - Pose and hand points are steadied before anything is measured on them, in

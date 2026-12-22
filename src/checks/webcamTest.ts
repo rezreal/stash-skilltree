@@ -13,6 +13,7 @@ import type { ActionCheck, ActionCheckOptions, ActionReading } from "../prompts/
 import { createPresenceMonitor } from "../prompts/presence.ts";
 import type { PresenceState } from "../prompts/presence.ts";
 import { promptSpecs } from "../prompts/specs.ts";
+import { STROKE } from "../prompts/stroke.ts";
 import { isToyAction, POSE, PROMPT_ACTIONS } from "../prompts/types.ts";
 import type { PromptSpec, ViewerAction, ViewerFrame } from "../prompts/types.ts";
 import { needsViewerHands } from "./schedule.ts";
@@ -90,7 +91,7 @@ export const webcamGroupOf = (action: ViewerAction): WebcamGroup => GROUP_OF[act
 
 export const webcamActionsIn = (group: WebcamGroup): ViewerAction[] => WEBCAM_ACTIONS.filter((a) => GROUP_OF[a] === group);
 
-/** The shown groups include a check that needs the hand model, as fist prompts do in a session. */
+/** The shown groups include a check that needs the hand model, as fist and sniff prompts do in a session. */
 export const groupsNeedHands = (groups: readonly WebcamGroup[]): boolean =>
   WEBCAM_ACTIONS.some((a) => needsViewerHands(a) && groups.includes(GROUP_OF[a]));
 
@@ -321,7 +322,7 @@ const UNITS: Readonly<Record<ActionReading["unit"], { scale: number; digits: num
   score: { scale: 1, digits: 2, suffix: "" },
   deg: { scale: 1, digits: 0, suffix: "°" },
   frame: { scale: 100, digits: 1, suffix: "% of the picture" },
-  shoulders: { scale: 1, digits: 2, suffix: " shoulder widths" },
+  body: { scale: 100 * STROKE.torsoUnit, digits: 0, suffix: "% of your torso" },
   reach: { scale: 1, digits: 1, suffix: "×" },
   count: { scale: 1, digits: 0, suffix: "" },
 };

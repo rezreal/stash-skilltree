@@ -57,7 +57,7 @@ export function usesWebcam(spec: Pick<PromptSpec, "check" | "target"> & { action
 
 /** The action is judged from the viewer's hand landmarks (ViewerSession.setHands). */
 export function needsViewerHands(action: PromptSpec["action"]): boolean {
-  return action === "fist";
+  return action === "fist" || action === "sniff";
 }
 
 /** The MediaPipe models a set of targets needs (pose always: it finds the person). */
@@ -199,7 +199,7 @@ export interface CheckSchedule {
   parts: PersonParts;
   /** the webcam should run at the action rate (action or eyes_closed gaze windows) */
   actionRate: boolean;
-  /** the webcam analysis should track the viewer's hands (fist windows) */
+  /** the webcam analysis should track the viewer's hands (fist and sniff windows) */
   viewerHands: boolean;
   /**
    * what to tell Toy Sync about release while sensor windows are active:

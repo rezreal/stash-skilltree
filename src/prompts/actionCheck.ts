@@ -169,10 +169,10 @@ export interface ActionCheckOptions {
 
 /**
  * How a reading's number is meant: a 0..1 model score, degrees, a share of
- * the frame's size, shoulder widths, a reach (1 = as far as still counts) or
+ * the frame's size, stroke.ts's body unit, a reach (1 = as far as still counts) or
  * a plain count.
  */
-export type ReadingUnit = "score" | "deg" | "frame" | "shoulders" | "reach" | "count";
+export type ReadingUnit = "score" | "deg" | "frame" | "body" | "reach" | "count";
 
 /** One measured value and the limit it is held against. */
 export interface ActionReading {
@@ -620,7 +620,7 @@ export function createActionCheck(spec: PromptSpec, opts?: ActionCheckOptions): 
       };
       measure = () => {
         const m = judged.measure;
-        const r = m?.inZone ? reading("Hand movement", m.travel, off ? "max" : "min", m.swing, "shoulders") : undefined;
+        const r = m?.inZone ? reading("Hand movement", m.travel, off ? "max" : "min", m.swing, "body") : undefined;
         return [r && { ...r, swing: true }];
       };
       liveHint = () => tracker.latest ?? (!off && judged.measure?.inZone === false ? LIVE_HINTS.handToLap : undefined);

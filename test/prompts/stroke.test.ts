@@ -44,8 +44,8 @@ describe("framing and body-relative wrists", () => {
     assert.deepEqual(strokeFraming(at()), { ok: true });
   });
 
-  it("places a wrist relative to the hips, in shoulder widths", () => {
-    const p = wristRel(at({ rightWrist: [0.5, 0.7 + 0.2667 / 2] }), "right")!;
+  it("places a wrist relative to the hips, in 0.65 torso lengths", () => {
+    const p = wristRel(at({ rightWrist: [0.5, 0.7 + (0.65 * 0.4) / 2] }), "right")!;
     assert.ok(Math.abs(p.x) < 1e-3 && Math.abs(p.y - 0.5) < 1e-3, JSON.stringify(p));
     assert.equal(wristRel(at({ leftHip: [0.58, 0.7, 0.1] }), "right"), undefined);
   });
@@ -124,6 +124,14 @@ describe("createStrokeTracker", () => {
     assert.equal(run((t) => profile(0.5, 0.7 + 0.05 * wave(t))), "in", "along the body");
     assert.equal(run((t) => profile(0.5 + 0.04 * wave(t), 0.4)), "out", "at the chest");
     assert.equal(run(() => profile(0.5, 0.7)), "out", "resting");
+  });
+
+  it("has nothing to do with the shoulders' width", () => {
+    const hunched = { leftShoulder: [0.53, 0.3], rightShoulder: [0.47, 0.3] } as const;
+    const broad = { leftShoulder: [0.7, 0.3], rightShoulder: [0.3, 0.3] } as const;
+    const rel = [hunched, broad].map((s) => wristRel(at(s), "right"));
+    assert.deepEqual(rel[0], rel[1]);
+    for (const s of [hunched, broad]) assert.equal(run((t) => at({ ...s, rightWrist: [0.5, 0.72 + 0.04 * wave(t)] })), "in");
   });
 
   it("rocking the whole body is no stroke", () => {

@@ -147,22 +147,35 @@ export const HAND_TO_NOSE = {
   noseToMouthMax: 0.16,
   /** eyes to nose tip, to place a nose the hand hides */
   eyesToNose: 0.12,
+  /** pose finger points are knuckles: the fingertip is this share of wrist-to-knuckle further on */
+  tipShare: 0.6,
+  /** wrist to knuckle is at most this long; longer is a misplaced point */
+  maxPalm: 0.45,
+  /** a hand-model hand belongs to the pose hand whose wrist is this near */
+  sameWrist: 0.5,
 } as const;
 
+/** fingertips of the hand model */
+const HAND_TIPS = [4, 8, 12, 16, 20] as const;
+
 /**
- * Is a hand at the nose? A finger point (pinky, index, thumb) inside the
- * HAND_TO_NOSE zone, which follows the head's tilt (nose to mouth). The wrist
+ * Is a hand at the nose? A fingertip inside the HAND_TO_NOSE zone, which
+ * follows the head's tilt (nose to mouth). The tips come from the hand model
+ * when it found that hand, else from the pose: its finger points, and the
+ * index fingertip estimated beyond its knuckle. The wrist
  * doesn't count: at the nose it is as low as it is for fingers on the chin.
  * undefined when the shoulders, the nose (and the eyes in its place) or every
  * finger point can't be seen.
  */
-export function handToNose(pose: readonly NormPoint[] | undefined, aspect = 4 / 3): boolean | undefined {
-  const reach = handToNoseReach(pose, aspect);
+export function handToNose(pose: readonly NormPoint[] | undefined, aspect = 4 / 3, hands?: Hands): boolean | undefined {
+  const reach = handToNoseReach(pose, aspect, hands);
   return reach === undefined ? undefined : reach <= 1;
 }
 
-/** handToNose's measure: the nearest finger point's distance, 1 = the edge of the HAND_TO_NOSE zone. */
-export function handToNoseReach(pose: readonly NormPoint[] | undefined, aspect = 4 / 3): number | undefined {
+type Hands = readonly (readonly NormPoint[])[];
+
+/** handToNose's measure: the nearest fingertip's distance, 1 = the edge of the HAND_TO_NOSE zone. */
+export function handToNoseReach(pose: readonly NormPoint[] | undefined, aspect = 4 / 3, hands: Hands = []): number | undefined {
   if (!pose) return undefined;
   const { minVisibility, shoulderVisibility } = HAND_TO_MOUTH;
   const N = HAND_TO_NOSE;
@@ -196,11 +209,28 @@ export function handToNoseReach(pose: readonly NormPoint[] | undefined, aspect =
     toMouth = Math.min(N.noseToMouthMax, Math.max(N.noseToMouthMin, d));
   }
 
+  const tips = hands.flatMap((h) => HAND_TIPS.flatMap((i) => (h[i] ? [at(h[i])] : [])));
+  for (const [w, index, pinky, thumb] of [
+    [POSE.leftWrist, POSE.leftIndex, POSE.leftPinky, POSE.leftThumb],
+    [POSE.rightWrist, POSE.rightIndex, POSE.rightPinky, POSE.rightThumb],
+  ] as const) {
+    const pw = pose[w];
+    const wrist = visible(pw, minVisibility) ? at(pw) : undefined;
+    if (wrist && hands.some((h) => h[0] && Math.hypot(at(h[0]).x - wrist.x, at(h[0]).y - wrist.y) <= N.sameWrist)) continue;
+    for (const i of [index, pinky, thumb]) {
+      const p = pose[i];
+      if (!visible(p, minVisibility)) continue;
+      const q = at(p);
+      tips.push(q);
+      if (i !== index || !wrist) continue;
+      const x = q.x - wrist.x;
+      const y = q.y - wrist.y;
+      if (Math.hypot(x, y) <= N.maxPalm) tips.push({ x: q.x + N.tipShare * x, y: q.y + N.tipShare * y });
+    }
+  }
+
   let best: number | undefined;
-  for (const i of [POSE.leftPinky, POSE.rightPinky, POSE.leftIndex, POSE.rightIndex, POSE.leftThumb, POSE.rightThumb]) {
-    const p = pose[i];
-    if (!visible(p, minVisibility)) continue;
-    const q = at(p);
+  for (const q of tips) {
     const dx = q.x - nose.x;
     const dy = q.y - nose.y;
     const v = dx * down.x + dy * down.y;
@@ -323,7 +353,7 @@ export function createViewerFrameMapper(): ViewerFrameMapper {
         frame.handToMouth = mouthReach <= 1;
         frame.handToMouthReach = mouthReach;
       }
-      const noseReach = handToNoseReach(pose, frame.aspect);
+      const noseReach = handToNoseReach(pose, frame.aspect, frame.hands);
       if (noseReach !== undefined) {
         frame.handToNose = noseReach <= 1;
         frame.handToNoseReach = noseReach;

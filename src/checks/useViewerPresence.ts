@@ -21,7 +21,7 @@ export interface ViewerPresence {
   stream(): MediaStream | null;
   /** analysis rate in Hz (VIEWER_RATE.idle / .action) */
   setRate(hz: number): void;
-  /** track the viewer's hands too (fist prompts) */
+  /** track the viewer's hands too (fist and sniff prompts) */
   setHands(on: boolean): void;
   /** every analysed frame; returns an unsubscribe */
   subscribe(cb: (f: ViewerFrame) => void): () => void;

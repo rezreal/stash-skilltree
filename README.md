@@ -201,7 +201,7 @@ and swing logic judges them:
 For stroking, the hips aren't tracked. They are estimated 50 cm below a neck
 point under and behind the eyes, smoothed over about 2 s so a nod doesn't
 move them. Wrists are placed relative to that point in the webcam's units
-(nominal 0.38 m shoulder widths, y down), so `stroke.ts`'s hysteresis
+(units of 0.38 m, y down), so `stroke.ts`'s hysteresis
 detector runs unchanged. Its calibration is separate from the camera's and
 kept in this browser (`skilltree.xrStrokeCalibration`). On
 `/skilltree/stroke-camera`, **Calibrate in VR** arms the recording. You then
