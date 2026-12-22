@@ -24,6 +24,26 @@ function storage(): StorageLike | undefined {
   }
 }
 
+const MARKS_KEY = "skilltree.tobiiMarksMm";
+
+/** the measured distance between the tracker's marks, "" when never entered */
+export function loadMarksMm(store: StorageLike | undefined = storage()): string {
+  try {
+    const v = Number(store?.getItem(MARKS_KEY));
+    return v > 0 && Number.isFinite(v) ? String(v) : "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveMarksMm(mm: number, store: StorageLike | undefined = storage()): void {
+  try {
+    store?.setItem(MARKS_KEY, String(Math.round(mm * 10) / 10));
+  } catch {
+    // asked again next time
+  }
+}
+
 /** localStorage, undefined when the browser blocks it */
 export function browserStorage(): StorageLike | undefined {
   return storage();

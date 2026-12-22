@@ -1085,6 +1085,14 @@
 .skilltree-play .stp-calib-measured { fill: var(--st-open); }
 .skilltree-play .stp-calib-miss { stroke: var(--st-open); stroke-opacity: 0.6; stroke-width: 1.5; }
 .skilltree-play .stp-calib-label { fill: var(--st-muted); font-family: var(--stp-mono); font-size: 12px; }
+.skilltree-play .stp-mark-align { align-items: center; background: #000; display: flex; inset: 0; justify-content: center; position: fixed; z-index: 3; }
+.skilltree-play .stp-mark-card { background: var(--stp-card-2); border: 1px solid var(--st-border); border-radius: 14px; display: flex; flex-direction: column; gap: 12px; margin-bottom: 25vh; max-width: 480px; padding: 20px; }
+/* a wide grip around a 2 px line that ends in an arrow at the picture's lower edge */
+.skilltree-play .stp-mark-line { bottom: 0; cursor: ew-resize; height: 40%; margin-left: -20px; outline: none; position: absolute; touch-action: none; width: 40px; }
+.skilltree-play .stp-mark-line::before { background: #fff; bottom: 0; content: ""; left: 19px; position: absolute; top: 0; width: 2px; }
+.skilltree-play .stp-mark-line::after { border: 9px solid transparent; border-bottom: 0; border-top: 16px solid #fff; bottom: 0; content: ""; left: 11px; position: absolute; }
+.skilltree-play .stp-mark-line:focus::before { background: var(--st-open); }
+.skilltree-play .stp-mark-line:focus::after { border-top-color: var(--st-open); }
 .skilltree-play .stp-calib-misses { margin: 0; padding-left: 18px; }
 .skilltree-play .stp-calib-details { color: inherit; margin: 0; user-select: text; white-space: pre-wrap; }
 

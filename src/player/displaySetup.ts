@@ -36,6 +36,55 @@ export function withDiagonal(f: SetupFields, diagonalIn: string, display: Size):
   return { ...f, diagonalIn, widthMm: show(widthMm), heightMm: show(heightMm) };
 }
 
+// --- lining up with the marks on the tracker ---------------------------------------
+
+/** the two lines, 0..1 across the picture; in any order */
+export interface MarkLines {
+  a: number;
+  b: number;
+}
+
+/** The one length that has to be known: between the tracker's marks, or the picture's width. */
+export interface KnownLength {
+  of: "marks" | "width";
+  mm: string;
+}
+
+export interface LinedUp {
+  marksMm: number;
+  widthMm: number;
+  heightMm: number;
+  /** the tracker's middle right of the picture's middle */
+  offsetMm: number;
+}
+
+/**
+ * The picture's size and the tracker's place under it from two lines put
+ * over the tracker's marks: the lines give the marks' distance as a share of
+ * the width, the display's pixels its shape. Undefined while the length is
+ * missing or the lines are on top of each other. There is no built-in mark
+ * distance: none is published for the 4C, and a wrong one scales everything.
+ */
+export function linedUp(lines: MarkLines, known: KnownLength, display: Size): LinedUp | undefined {
+  const share = Math.abs(lines.b - lines.a);
+  const mm = num(known.mm);
+  if (!(share > 0.02 && mm > 0)) return undefined;
+  const widthMm = known.of === "width" ? mm : mm / share;
+  return {
+    marksMm: widthMm * share,
+    widthMm,
+    heightMm: (widthMm * display.height) / display.width,
+    offsetMm: ((lines.a + lines.b) / 2 - 0.5) * widthMm,
+  };
+}
+
+export function withLinedUp(f: SetupFields, l: LinedUp): SetupFields {
+  return { ...f, diagonalIn: "", widthMm: show(l.widthMm), heightMm: show(l.heightMm), offsetMm: show(l.offsetMm + 0) };
+}
+
+/** "184.5" */
+export const mmText = show;
+
 export type SetupResult = { corners: DisplayCorners; warning?: string } | { error: string };
 
 export function readSetup(f: SetupFields, display: Size): SetupResult {

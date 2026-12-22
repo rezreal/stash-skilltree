@@ -2,6 +2,8 @@
 // resolves before the window has its new size (macOS animates it for up to a
 // second), so a size read too early is the old window's.
 
+import { windowDisplay } from "../gaze/index.ts";
+
 export interface SettleOptions<T> {
   read: () => T;
   same: (a: T, b: T) => boolean;
@@ -74,4 +76,19 @@ export function fillsDisplay(s: Stage, outer: { width: number; height: number })
   if (!(s.width > 0 && s.height > 0)) return false;
   const shape = s.width / s.height / (s.display.width / s.display.height);
   return Math.abs(shape - 1) < 0.01 && Math.abs(outer.width - s.display.width) <= 2 && Math.abs(outer.height - s.display.height) <= 2;
+}
+
+export function readStage(el: Element): Stage {
+  const { left, top, width, height } = el.getBoundingClientRect();
+  return { left, top, width, height, display: windowDisplay() };
+}
+
+/** Where `el` ends up after requestFullscreen(), or where it is without fullscreen. */
+export function settleStage(el: Element): Promise<Stage | undefined> {
+  const fullscreen = document.fullscreenElement !== null;
+  return waitUntilSettled({
+    read: () => readStage(el),
+    same: sameStage,
+    expected: (s) => !fullscreen || fillsDisplay(s, { width: window.outerWidth, height: window.outerHeight }),
+  });
 }

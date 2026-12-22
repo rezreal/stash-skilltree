@@ -6,7 +6,8 @@
 import type { DisplayCorners } from "../gaze/types.ts";
 import { loadArea, sameArea, saveArea, windowDisplay } from "../gaze/index.ts";
 import { errorText as messageOf } from "./common.tsx";
-import { cornersText, initialFields, readSetup, sizeText, withDiagonal, writeFailure, type SetupFields } from "./displaySetup.ts";
+import { cornersText, initialFields, readSetup, sizeText, withDiagonal, withLinedUp, writeFailure, type SetupFields } from "./displaySetup.ts";
+import { MarkAlign } from "./MarkAlign.tsx";
 import { browserStorage } from "./storage.ts";
 import { useGaze } from "./useGaze.ts";
 
@@ -15,6 +16,7 @@ export function TrackerSetup() {
   const display = windowDisplay();
   const held = status?.displayArea;
   const [fields, setFields] = React.useState<SetupFields>(() => initialFields(held, display));
+  const [aligning, setAligning] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState<{ text: string; ok: boolean; raw?: string } | undefined>(undefined);
   if (!source?.setDisplayArea) return null;
@@ -79,8 +81,19 @@ export function TrackerSetup() {
       <details className="stp-small" open={status?.displayUnset && !saved ? true : undefined}>
         <summary>Set the tracker up for this display</summary>
         <div className="stp-col stp-gap-sm">
+          <button
+            type="button"
+            className="stp-btn stp-btn-orange stp-btn-sm stp-self-start"
+            disabled={busy}
+            onClick={() => {
+              setNote(undefined);
+              setAligning(true);
+            }}
+          >
+            Line up with the marks on the tracker
+          </button>
           <p className="stp-muted stp-lh">
-            Measure the lit picture with a ruler, without the frame, to the nearest mm. Or enter the diagonal the display is
+            This fills in the size and the position below; nothing is written yet. Or enter them yourself: measure the lit picture with a ruler, without the frame, to the nearest mm. Or enter the diagonal the display is
             sold with and both are filled in.
           </p>
           <div className="stp-form-grid">
@@ -122,6 +135,19 @@ export function TrackerSetup() {
           </button>
         </div>
       </details>
+      {aligning && (
+        <MarkAlign
+          widthMm={fields.widthMm}
+          onUse={(l) => {
+            setFields((f) => withLinedUp(f, l));
+            setAligning(false);
+          }}
+          onClose={(text) => {
+            setAligning(false);
+            if (text) setNote({ ok: false, text });
+          }}
+        />
+      )}
       {note && (
         <p className={`stp-small stp-lh ${note.ok ? "stp-soft" : "stp-orange"}`} role={note.ok ? "status" : "alert"}>
           {note.text}

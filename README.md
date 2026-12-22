@@ -39,9 +39,12 @@ The tracker can be on any display, and no Tobii software is needed, so this
 works on a Mac too. Move the browser window there and open
 `/skilltree/calibrate`. The tracker has to know the size and position of its
 display, and it forgets both when it is unplugged. Without them the page says
-that the tracker isn't set up and doesn't start a calibration. Enter the
-picture's width and height in mm (or its diagonal in inches) under **Set the
-tracker up for this display**, correct the tracker's position if it isn't
+that the tracker isn't set up and doesn't start a calibration. Under **Set the
+tracker up for this display**, press **Line up with the marks on the tracker**
+and drag the two lines above the tracker's marks. Fill in the distance between
+the marks (it is remembered) or the picture's width; the rest follows from the
+display's pixels. Or enter the
+picture's width and height in mm (or its diagonal in inches), correct the tracker's position if it isn't
 centred at the picture's lower edge, and press **Write this to the tracker**. This
 changes the setup stored in the tracker itself, so it happens only on that
 click. The values are kept in the browser for each display and written back on

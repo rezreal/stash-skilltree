@@ -32,18 +32,13 @@ import { dateLabel } from "./format.ts";
 import { deviceTarget, distancePx, monitorSize } from "./gazeGeometry.ts";
 import { gazeChipView, sourceTitle } from "./gazeView.ts";
 import { GazeSourcePicker } from "./GazeSourcePicker.tsx";
-import { fillsDisplay, sameStage, waitUntilSettled, type Stage } from "./settle.ts";
+import { readStage, sameStage, settleStage, type Stage } from "./settle.ts";
 import { TrackerSetup } from "./TrackerSetup.tsx";
 import { setCalibrating, useGaze } from "./useGaze.ts";
 
 const TICK_MS = 50;
 
 const reducer = (s: CalibrationState, e: CalibrationEvent) => calibrationStep(s, e);
-
-function readStage(el: HTMLElement): Stage {
-  const { left, top, width, height } = el.getBoundingClientRect();
-  return { left, top, width, height, display: windowDisplay() };
-}
 
 /** a point of the stage's own coordinates in the viewport */
 const inViewport = (stage: Stage) => (p: ViewportPoint) => ({ x: p.x + stage.left, y: p.y + stage.top });
@@ -251,11 +246,7 @@ export function CalibrationScreen() {
       }
     }
     const fullscreen = document.fullscreenElement !== null;
-    const settled = await waitUntilSettled({
-      read: () => readStage(el),
-      same: sameStage,
-      expected: (s) => !fullscreen || fillsDisplay(s, { width: window.outerWidth, height: window.outerHeight }),
-    });
+    const settled = await settleStage(el);
     if (!mounted.current) return;
     setStarting(false);
     if (fullscreen && document.fullscreenElement === null) return; // left again meanwhile

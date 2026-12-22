@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TOBII_AREAS_KEY, areaFromSetup, areaSize, loadArea, plausibleArea, sameArea, saveArea, sizeFromDiagonal } from "../../src/gaze/displayArea.ts";
 import { maxSpreadFor } from "../../src/gaze/calibration.ts";
-import { initialFields, readSetup, sizeText, withDiagonal, writeFailure } from "../../src/player/displaySetup.ts";
+import { initialFields, linedUp, readSetup, sizeText, withDiagonal, withLinedUp, writeFailure } from "../../src/player/displaySetup.ts";
 
 const UHD = { x: -3840, y: 0, width: 3840, height: 2160 };
 const area = areaFromSetup({ widthMm: 600, heightMm: 337.5, gapMm: 10, offsetMm: 0 });
@@ -80,6 +80,28 @@ test("a 599×340 mm display at -2560,-320, 2560×1440 points", () => {
   assert.match(report, /^Tracker: EyeChip$/m);
   assert.match(report, /^Written: 599×340 mm, top left -299\.5, 350, 0 /m);
   assert.match(report, /^Now held: 4×4 mm, top left -2, 4, 0 /m);
+});
+
+test("two lines over the marks and one known length give the size and the position", () => {
+  const lg = { width: 2560, height: 1440 };
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.05, `${a} != ${b}`);
+  // marks 180 mm apart on a 600 mm wide picture, the tracker 30 mm right of its middle
+  const lines = { a: 0.4, b: 0.7 };
+  for (const known of [{ of: "marks", mm: "180" }, { of: "width", mm: "600" }] as const) {
+    const l = linedUp(lines, known, lg)!;
+    near(l.marksMm, 180);
+    near(l.widthMm, 600);
+    near(l.heightMm, 337.5);
+    near(l.offsetMm, 30);
+    assert.deepEqual(linedUp({ a: lines.b, b: lines.a }, known, lg), l, "the lines may be swapped");
+    const r = readSetup(withLinedUp(initialFields(undefined, lg), l), lg);
+    assert.ok("corners" in r && r.warning === undefined);
+    near(r.corners.tl.x, -330);
+    near(r.corners.tr.x, 270);
+    near(r.corners.bl.y, 10);
+  }
+  assert.equal(linedUp(lines, { of: "marks", mm: "" }, lg), undefined);
+  assert.equal(linedUp({ a: 0.5, b: 0.5 }, { of: "marks", mm: "180" }, lg), undefined);
 });
 
 test("the allowed scatter grows with the display's CSS width", () => {
