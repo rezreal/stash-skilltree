@@ -23,7 +23,8 @@
 //   (releaseFor): orgasm allows it, edge and no_orgasm deny it.
 
 import type { Id } from "../core/types.ts";
-import type { PersonParts } from "../perception/vision.ts";
+import type { PersonParts, ViewerNeeds } from "../perception/vision.ts";
+import { modelsFor } from "../prompts/cameraPick.ts";
 import { xrCanJudge } from "../prompts/xrBody.ts";
 import { isToyAction } from "../prompts/types.ts";
 import type { GazeTarget, PromptEvents, PromptPhase, PromptSpec } from "../prompts/types.ts";
@@ -201,6 +202,8 @@ export interface CheckSchedule {
   actionRate: boolean;
   /** the webcam analysis should track the viewer's hands (fist and sniff windows) */
   viewerHands: boolean;
+  /** the webcam models those windows need, together; undefined without one */
+  viewerNeeds: ViewerNeeds | undefined;
   /**
    * what to tell Toy Sync about release while sensor windows are active:
    * true (an orgasm window), false (edge / no_orgasm), undefined (none: withdraw)
@@ -231,12 +234,17 @@ export function scheduleChecks(
     parts: { pose: false, face: false, hands: false },
     actionRate: false,
     viewerHands: false,
+    viewerNeeds: undefined,
     release: undefined,
     gazeActive: false,
     active: [],
   };
   if (!Number.isFinite(videoTime)) return out;
   const targets: GazeTarget[] = [];
+  const need = (n: ViewerNeeds): void => {
+    out.actionRate = true;
+    out.viewerNeeds = { face: n.face || !!out.viewerNeeds?.face, pose: n.pose || !!out.viewerNeeds?.pose };
+  };
   for (const e of entries) {
     if (e.phase === "active") out.active.push(e.spec);
     if (!isNear(e, videoTime, lead)) continue;
@@ -249,10 +257,10 @@ export function scheduleChecks(
       case "gaze":
         if (e.phase === "active") out.gazeActive = true;
         if (wantsAnalysis(e.spec.target)) targets.push(e.spec.target!);
-        if (usesWebcam(e.spec)) out.actionRate = true;
+        if (usesWebcam(e.spec)) need({ face: true, pose: false }); // eyes_closed
         break;
       case "action":
-        if (usesWebcam(e.spec)) out.actionRate = true;
+        if (usesWebcam(e.spec)) need(modelsFor(e.spec.action));
         if (needsViewerHands(e.spec.action)) out.viewerHands = true;
         break;
       default:

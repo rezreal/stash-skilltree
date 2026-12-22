@@ -402,6 +402,7 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
     let micFailedThisWindow = false;
     let actionRate = false;
     let viewerHands = false;
+    let viewerNeeds = "";
     let release: boolean | undefined;
     let binding = false;
     let analysing = false;
@@ -524,6 +525,11 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
           actionRate = sched.actionRate;
           viewerRef.current?.setRate(actionRate ? VIEWER_RATE.action : VIEWER_RATE.idle);
         }
+        const needs = JSON.stringify(sched.viewerNeeds ?? "");
+        if (rt.wantsViewer && needs !== viewerNeeds) {
+          viewerNeeds = needs;
+          viewerRef.current?.setNeeds(sched.viewerNeeds);
+        }
         if (rt.wantsViewer && sched.viewerHands !== viewerHands) {
           viewerHands = sched.viewerHands;
           viewerRef.current?.setHands(viewerHands);
@@ -552,6 +558,7 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
       micOpen = false;
       if (actionRate) viewerRef.current?.setRate(VIEWER_RATE.idle);
       if (viewerHands) viewerRef.current?.setHands(false);
+      if (viewerNeeds) viewerRef.current?.setNeeds(undefined);
       if (release !== undefined) sendRelease(null);
     };
   }, [live, rt, forward, patchStatus]);
@@ -568,6 +575,7 @@ export function usePromptChecks(input: PromptChecksInput): PromptChecks {
     if (runtime.wantsViewer) {
       viewerRef.current?.setRate(VIEWER_RATE.idle);
       viewerRef.current?.setHands(false);
+      viewerRef.current?.setNeeds(undefined);
     }
     activeRef.current = [];
     setActive([]);

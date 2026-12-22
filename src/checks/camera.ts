@@ -11,6 +11,7 @@
 
 import { PerceptionError } from "../perception/errors.ts";
 import { createPresenceMonitor } from "../prompts/presence.ts";
+import type { ViewerNeeds } from "../perception/vision.ts";
 import type { PresenceOptions } from "../prompts/presence.ts";
 import type { ViewerFrame } from "../prompts/types.ts";
 import type { PresenceInfo } from "./attention.ts";
@@ -26,6 +27,8 @@ export interface CameraSessionLike {
   setRate(hz: number): void;
   /** track the viewer's hands too (optional for test doubles) */
   setHands?(on: boolean): void;
+  /** the models the frames are needed for (viewer.ts) */
+  setNeeds?(needs: ViewerNeeds | undefined): void;
   /** the first and the second camera (twoCameras.ts) */
   cameras?(): CameraView[];
   stop(): void;
@@ -41,7 +44,7 @@ export interface CameraManagerOptions {
   start: (opts: { rateHz: number }) => Promise<CameraSessionLike>;
   /** ms the camera stays on after the last release (default 1000) */
   lingerMs?: number;
-  /** initial analysis rate (default 2 Hz, VIEWER_RATE.idle) */
+  /** initial analysis rate (default 1 Hz, VIEWER_RATE.idle) */
   rateHz?: number;
   presence?: PresenceOptions;
   now?: () => number;
@@ -67,6 +70,8 @@ export interface CameraManager {
   setRate(hz: number): void;
   /** track the viewer's hands too (kept across camera restarts) */
   setHands(on: boolean): void;
+  /** the models the frames are needed for (kept across camera restarts) */
+  setNeeds(needs: ViewerNeeds | undefined): void;
   subscribe(cb: (f: ViewerFrame) => void): () => void;
   /** state / error changed */
   onChange(cb: () => void): () => void;
@@ -99,8 +104,9 @@ export function createCameraManager(opts: CameraManagerOptions): CameraManager {
   let session: CameraSessionLike | undefined;
   let offSession: (() => void)[] = [];
   let seq = 0;
-  let rate = opts.rateHz ?? 2;
+  let rate = opts.rateHz ?? 1;
   let hands = false;
+  let needs: ViewerNeeds | undefined;
   let linger: unknown;
 
   function setState(s: CameraState, e?: PerceptionError): void {
@@ -164,6 +170,7 @@ export function createCameraManager(opts: CameraManagerOptions): CameraManager {
         session = s;
         s.setRate(rate);
         s.setHands?.(hands);
+        s.setNeeds?.(needs);
         offSession = [
           s.onFrame(emitFrame),
           s.onError((e) => {
@@ -245,6 +252,10 @@ export function createCameraManager(opts: CameraManagerOptions): CameraManager {
     setHands(on) {
       hands = on;
       session?.setHands?.(on);
+    },
+    setNeeds(next) {
+      needs = next;
+      session?.setNeeds?.(next);
     },
     subscribe(cb) {
       frameCbs.add(cb);

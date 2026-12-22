@@ -4,6 +4,7 @@
 // unmounts. Presence runs on every frame (createPresenceMonitor).
 import type { PerceptionError } from "../perception/errors.ts";
 import { startViewer, VIEWER_RATE } from "../perception/viewer.ts";
+import type { ViewerNeeds } from "../perception/vision.ts";
 import { loadCameras, loadWideCamera } from "../player/storage.ts";
 import type { ViewerFrame } from "../prompts/types.ts";
 import type { PresenceInfo } from "./attention.ts";
@@ -26,6 +27,8 @@ export interface ViewerPresence {
   setRate(hz: number): void;
   /** track the viewer's hands too (fist and sniff prompts) */
   setHands(on: boolean): void;
+  /** the models the frames are needed for; undefined: the rate's default (viewer.ts) */
+  setNeeds(needs: ViewerNeeds | undefined): void;
   /** every analysed frame; returns an unsubscribe */
   subscribe(cb: (f: ViewerFrame) => void): () => void;
   /** starts again after an error */
@@ -85,6 +88,7 @@ export function useViewerPresence(opts: { enabled: boolean }): ViewerPresence {
       cameras: () => m.cameras(),
       setRate: (hz: number) => m.setRate(hz),
       setHands: (on: boolean) => m.setHands(on),
+      setNeeds: (needs) => m.setNeeds(needs),
       subscribe: (cb: (f: ViewerFrame) => void) => m.subscribe(cb),
       retry: () => m.retry(),
     };

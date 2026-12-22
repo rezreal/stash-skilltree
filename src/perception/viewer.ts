@@ -3,23 +3,24 @@
 // analysis loop at a configurable rate; stopViewer() stops the tracks so the
 // camera light goes off.
 //
-// Rates: VIEWER_RATE.idle (2 Hz) while no action prompt is active, .action
-// (15 Hz) during one - the caller switches with setRate(). The loop uses
+// Rates: VIEWER_RATE.idle (1 Hz) while no action prompt is active, .action
+// (15 Hz) during one - the caller switches with setRate(). Idle only looks for
+// a face, and for a body when there is none; during a prompt setNeeds() says
+// which of the two has to run at that rate. The loop uses
 // setTimeout, which browsers throttle to ~1 Hz in hidden tabs.
 
 import type { ViewerFrame } from "../prompts/types.ts";
 import { PerceptionError } from "./errors.ts";
 import { clampRate, nextDelay } from "./time.ts";
 import { createViewerAnalyzer } from "./vision.ts";
-import type { Delegate, ViewerAnalyzer } from "./vision.ts";
+import type { Delegate, ViewerAnalyzer, ViewerNeeds } from "./vision.ts";
 import { createDarkMonitor, meanBrightness } from "./light.ts";
 import { allowLongExposure, openWebcam, stopStream } from "./webcam.ts";
 import type { WebcamOptions } from "./webcam.ts";
 
-// idle only serves presence (DEFAULT_PRESENCE_STALE_MS 2 s, grace 1.5 s):
-// 2 Hz keeps well inside both, at well under half the main-thread cost of
-// the face / pose models per second
-export const VIEWER_RATE = { idle: 2, action: 15 } as const;
+// idle only serves presence (DEFAULT_PRESENCE_STALE_MS 3 s, grace 1.5 s) and
+// the choice between two cameras (CAMERA_PICK.staleMs)
+export const VIEWER_RATE = { idle: 1, action: 15 } as const;
 
 export interface ViewerSessionOptions {
   /** analysis rate in Hz (default VIEWER_RATE.idle) */
@@ -46,6 +47,8 @@ export interface ViewerSession {
   setRate(hz: number): void;
   /** also track the viewer's hands (ViewerFrame.hands; the hand model loads on first use) */
   setHands(on: boolean): void;
+  /** what the frames are for; undefined: presence at the idle rate, face and body above it */
+  setNeeds(needs: ViewerNeeds | undefined): void;
   /** same as stopViewer(session) */
   stop(): void;
 }
@@ -95,6 +98,7 @@ export async function startViewer(opts: ViewerSessionOptions = {}): Promise<View
   let failures = 0;
   let failureReported = false;
   let hands = false;
+  let needs: ViewerNeeds | undefined;
   const brightness = createBrightnessReader(analyzer.video);
   const isDark = createDarkMonitor();
   let dark = false;
@@ -112,7 +116,7 @@ export async function startViewer(opts: ViewerSessionOptions = {}): Promise<View
     timer = undefined;
     if (!running) return;
     const started = now();
-    const frame = await analyzer.analyze(started, hands ? { hands } : undefined);
+    const frame = await analyzer.analyze(started, { hands, needs: needs ?? { face: true, pose: rate > VIEWER_RATE.idle } });
     if (!running) return;
     if (frame) {
       failures = 0;
@@ -175,6 +179,9 @@ export async function startViewer(opts: ViewerSessionOptions = {}): Promise<View
     },
     setHands(on) {
       hands = on;
+    },
+    setNeeds(next) {
+      needs = next;
     },
     stop() {
       if (!running) return;

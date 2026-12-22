@@ -3,6 +3,7 @@
 // once per camera and its answer comes from the one that sees what it needs
 // more clearly. Pure.
 
+import { isPoseAction } from "./posture.ts";
 import { POSE } from "./types.ts";
 import type { NormPoint, PromptAction, ViewerFrame } from "./types.ts";
 
@@ -19,7 +20,7 @@ export const CAMERA_PICK = {
   dwellMs: 1000,
   /** a camera that sees this little is left at once */
   blind: 0.05,
-  /** without a frame for this long a camera is out, ms (the idle rate is 2 Hz) */
+  /** without a frame for this long a camera is out, ms (the idle rate is 1 Hz) */
   staleMs: 1500,
 } as const;
 
@@ -80,7 +81,17 @@ const WHOLE = [...STROKE_PARTS, POSE.leftKnee, POSE.rightKnee, POSE.leftAnkle, P
 /** these ask for something towards or away from the camera: the first one, which faces the viewer */
 const FIRST_CAMERA: readonly PromptAction[] = ["turn_around", "lean_in", "head_down", "palms", "drink"];
 const FACE: readonly PromptAction[] = ["nod", "shake_head", "eyes_closed", "eyes_open", "still", "mouth_open", "mouth_closed", "blink", "no_blink", "smile"];
+/** besides the body poses; hand_raised only counts with a face */
+const BODY_ONLY: readonly PromptAction[] = ["stroking", "hands_off", "edge", "hand_to_mouth", "sniff", "fist"];
 const UPPER_ACTIONS: readonly PromptAction[] = ["hand_raised", "hand_to_mouth", "sniff", "fist", "salute", "arms_up", "hands_on_head", "hands_together"];
+
+/** which of the webcam's models the action's check (and its choice of camera) goes by */
+export function modelsFor(action: PromptAction | undefined): { face: boolean; pose: boolean } {
+  // still compares the body when there is one, else the face
+  if (action !== undefined && action !== "still" && FACE.includes(action)) return { face: true, pose: false };
+  if (isPoseAction(action) || BODY_ONLY.includes(action!)) return { face: false, pose: true };
+  return { face: true, pose: true };
+}
 
 /** mean visibility of these pose points */
 function visibility(pose: readonly NormPoint[] | undefined, parts: readonly number[]): number {

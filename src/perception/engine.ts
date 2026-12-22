@@ -30,10 +30,10 @@ export interface ModelSetup {
   hands?: { model: string; count: number; later?: boolean };
 }
 
-/** Which of the created models to run on a picture. */
+/** Which of the created models to run on a picture; "spare": only when the other one finds nobody. */
 export interface Parts {
-  face: boolean;
-  pose: boolean;
+  face: boolean | "spare";
+  pose: boolean | "spare";
   hands: boolean;
 }
 
@@ -125,8 +125,12 @@ export async function createModels(lib: VisionLib, setup: ModelSetup, gpu: boole
           (err: unknown) => console.warn("[skilltree] hand model failed", err),
         );
       }
-      const f = parts.face ? face?.detectForVideo(image, stamp) : undefined;
-      const p = parts.pose ? pose?.detectForVideo(image, stamp) : undefined;
+      let f = parts.face === true ? face?.detectForVideo(image, stamp) : undefined;
+      let p = parts.pose === true ? pose?.detectForVideo(image, stamp) : undefined;
+      // a body counts as viewerFrame.ts personPresent has it: 8 points at visibility 0.5
+      const body = (p?.landmarks[0]?.filter((l) => l.visibility >= 0.5).length ?? 0) >= 8;
+      if (parts.face === "spare" && !body) f = face?.detectForVideo(image, stamp);
+      if (parts.pose === "spare" && !f?.faceLandmarks.length) p = pose?.detectForVideo(image, stamp);
       const h = parts.hands ? hands?.detectForVideo(image, stamp) : undefined;
       // only what the mappers read: the rest would be copied to the page for nothing
       return {

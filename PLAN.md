@@ -481,6 +481,11 @@ result, measured value and limit.
 - Gaze samples come more often than the video time is read: those with the same
   time wait until it moves (`createPlayGate`), only a clip standing still for
   250 ms is paused.
+- The webcam runs only what is needed. Between prompts it looks for a face once a
+  second, and for a body when there is none. During a prompt the model its check
+  goes by runs at 15 Hz (`modelsFor` in `cameraPick.ts`; both for hand_raised,
+  still, drink and the like), and the other one looks at most once a second, when
+  the first finds nobody. The test and calibration pages run both.
 - Stroke speed (`ratePerMin`) is measured over the last four strokes; the test page
   shows its median over 1.5 s to the nearest 5.
 - The camera starts on a click and stops with Stop or on leaving. Nothing is

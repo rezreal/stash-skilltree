@@ -163,6 +163,14 @@ describe("scheduleChecks", () => {
     assert.equal(scheduleChecks([entry(act)], 38).actionRate, false);
   });
 
+  it("overlapping windows need the models of all of them", () => {
+    const smile: PromptSpec = { ...act, markerId: "sm", action: "smile" };
+    const stroking: PromptSpec = { ...act, markerId: "st", action: "stroking" };
+    assert.deepEqual(scheduleChecks([entry(smile, "active")], 41).viewerNeeds, { face: true, pose: false });
+    assert.deepEqual(scheduleChecks([entry(stroking, "active")], 41).viewerNeeds, { face: false, pose: true });
+    assert.deepEqual(scheduleChecks([entry(smile, "active"), entry(stroking, "active")], 41).viewerNeeds, { face: true, pose: true });
+  });
+
   it("no video time: nothing runs", () => {
     const s = scheduleChecks([entry(rep, "active")], NaN);
     assert.equal(s.mic, false);
@@ -204,6 +212,8 @@ describe("gaze eyes_closed", () => {
     assert.equal(s.actionRate, true);
     assert.equal(s.gazeActive, true);
     assert.equal(s.analysis, false);
+    assert.deepEqual(s.viewerNeeds, { face: true, pose: false });
+    assert.equal(scheduleChecks([entry(ec)], 18).viewerNeeds, undefined);
     assert.equal(scheduleChecks([entry(ec)], 19.5).actionRate, true);
     assert.equal(scheduleChecks([entry(ec)], 18).actionRate, false);
     assert.equal(scheduleChecks([entry(ec, "passed")], 21).actionRate, false);

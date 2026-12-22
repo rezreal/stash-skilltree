@@ -9,8 +9,8 @@ describe("createPresenceMonitor", () => {
     const m = createPresenceMonitor();
     assert.deepEqual(m.present(0), { present: false, reason: "no-frames" });
     m.push(f(0, true));
-    assert.equal(m.present(1900).present, true);
-    assert.deepEqual(m.present(2100), { present: false, reason: "no-frames" });
+    assert.equal(m.present(2900).present, true);
+    assert.deepEqual(m.present(3100), { present: false, reason: "no-frames" });
   });
 
   it("absent only after graceMs without a person", () => {

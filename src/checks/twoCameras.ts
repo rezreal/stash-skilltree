@@ -80,6 +80,9 @@ export async function startCameras(first: StartCamera | undefined, second: Start
     setHands(on) {
       for (const s of running()) s.setHands?.(on);
     },
+    setNeeds(needs) {
+      for (const s of running()) s.setNeeds?.(needs);
+    },
     cameras: () =>
       slots.map((s): CameraView => ({ ...(s.session ? { stream: s.session.stream } : {}), ...(s.problem ? { problem: s.problem } : {}) })),
     stop() {

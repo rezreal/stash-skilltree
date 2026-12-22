@@ -51,15 +51,26 @@ export interface ViewerAnalyzerOptions {
   baseUrl?: string;
 }
 
+/** What the webcam's frames are for: the face, the body or both. */
+export interface ViewerNeeds {
+  face: boolean;
+  pose: boolean;
+}
+
+/** ms between looks of the model that isn't needed, a bit under the idle rate's second */
+const SPARE_MS = 900;
+
 export interface ViewerAnalyzer {
   /** the element the webcam stream plays in */
   readonly video: HTMLVideoElement;
   /**
    * Analyses the current webcam frame; null before the first frame or on
    * failure. hands: also run the hand model (created on the first such call,
-   * so frames carry hands only once it has loaded). One call at a time.
+   * so frames carry hands only once it has loaded). needs: the models to run
+   * every time (default both); the other one then looks at most once per
+   * SPARE_MS, when the needed one finds nobody. One call at a time.
    */
-  analyze(nowMs: number, opts?: { hands?: boolean }): Promise<ViewerFrame | null>;
+  analyze(nowMs: number, opts?: { hands?: boolean; needs?: ViewerNeeds }): Promise<ViewerFrame | null>;
   readonly delegates: ModelDelegates;
   /** the models run in a worker, or on the page where that can't start */
   readonly where: "worker" | "page";
@@ -142,6 +153,7 @@ export async function createViewerAnalyzer(stream: MediaStream, opts: ViewerAnal
   }
   const ts = createMonotonic();
   const mapper = createViewerFrameMapper();
+  let spareAt = -Infinity;
   let lastError: unknown;
   let disposed = false;
   return {
@@ -155,8 +167,11 @@ export async function createViewerAnalyzer(stream: MediaStream, opts: ViewerAnal
       if (disposed || !hasFrame(video)) return null;
       const aspect = video.videoWidth / video.videoHeight;
       try {
-        const results = await detector.detect(video, ts(nowMs), { face: true, pose: true, hands: !!aopts?.hands });
+        const needs = aopts?.needs ?? { face: true, pose: true };
+        const spare = nowMs - spareAt >= SPARE_MS && "spare";
+        const results = await detector.detect(video, ts(nowMs), { face: needs.face || spare, pose: needs.pose || spare, hands: !!aopts?.hands });
         if (disposed) return null;
+        if ((!needs.face && results.faces) || (!needs.pose && results.poses)) spareAt = nowMs;
         lastError = undefined;
         return mapper.map(nowMs, { ...results, aspect });
       } catch (err) {

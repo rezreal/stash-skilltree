@@ -17,6 +17,7 @@ import {
   type WebcamTester,
 } from "../../src/checks/webcamTest.ts";
 import { ACTION_HINTS, ACTION_THRESHOLDS, LIVE_HINTS, createActionCheck, isMovementAction } from "../../src/prompts/actionCheck.ts";
+import { modelsFor } from "../../src/prompts/cameraPick.ts";
 import { POSTURE_HINTS } from "../../src/prompts/posture.ts";
 import { PROMPT_ACTIONS, TOY_ACTIONS } from "../../src/prompts/types.ts";
 import type { NormPoint, ViewerAction, ViewerFrame } from "../../src/prompts/types.ts";
@@ -183,6 +184,23 @@ describe("frames to results", () => {
       assert.equal(after.state, "detected");
       assert.ok(isMovementAction(action) ? after.count >= 3 : after.count === 1, `count ${after.count}`);
       assert.ok(after.lastAt! > 3000);
+    });
+
+    it(`${action}: passes on frames with only the models a clip runs for it`, () => {
+      const needs = modelsFor(action);
+      const check = createActionCheck(webcamTestSpec(action));
+      const FACE = ["eyeBlinkLeft", "eyeBlinkRight", "jawOpen", "mouthSmile", "pitch", "yaw", "roll", "faceSize"] as const;
+      const BODY = ["pose", "world", "handRaised", "handRaise", "handToMouth", "handToMouthReach", "handToNose", "handToNoseReach"] as const;
+      for (let at = 0; at < 4000; at += STEP) {
+        const f: ViewerFrame = { t: at, facePresent: true, personPresent: true, pose: pose(STANDING), ...NEUTRAL, ...ACTS[action].on(at) };
+        if (!needs.pose) for (const k of BODY) delete f[k];
+        if (!needs.face) {
+          for (const k of FACE) delete f[k];
+          f.facePresent = false;
+        }
+        check.push(f);
+      }
+      assert.equal(check.result().passed, true);
     });
 
     it(`${action}: agrees with the check a clip runs`, () => {

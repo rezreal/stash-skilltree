@@ -315,7 +315,7 @@ export function faceSize(face: readonly LandmarkLike[] | undefined): number | un
   return hi > lo ? hi - lo : undefined;
 }
 
-/** What the viewer analyzer got from MediaPipe for one webcam frame. */
+/** What the viewer analyzer got from MediaPipe for one webcam frame; a model that didn't run leaves its fields out. */
 export interface ViewerResults {
   /** FaceLandmarkerResult.faceLandmarks (first face is used) */
   faces?: readonly (readonly LandmarkLike[])[];
@@ -367,12 +367,14 @@ export interface ViewerFrameMapper {
  */
 export function createViewerFrameMapper(): ViewerFrameMapper {
   let prev: { kind: "pose" | "face"; points: NormPoint[] } | undefined;
+  let present = false;
   const steadyPose = createPointSteadier();
   const steadyHands = createHandsSteadier();
   const steadyWorld = createWorldSteadier();
   return {
     reset() {
       prev = undefined;
+      present = false;
       steadyPose.reset();
       steadyHands.reset();
       steadyWorld.reset();
@@ -383,10 +385,13 @@ export function createViewerFrameMapper(): ViewerFrameMapper {
       const poseLms = r.poses?.[0];
       const aspect = r.aspect && Number.isFinite(r.aspect) ? r.aspect : undefined;
       const pose = steadyPose.push(t, poseLms && poseLms.length ? toNormPoints(poseLms, true) : undefined, aspect);
+      // nobody found, but only one model looked: as before
+      if (personPresent(facePresent, pose)) present = true;
+      else if (r.faces && r.poses) present = false;
       const frame: ViewerFrame = {
         t,
         facePresent,
-        personPresent: personPresent(facePresent, pose),
+        personPresent: present,
         handRaised: handRaised(pose),
       };
       if (pose) {

@@ -288,6 +288,15 @@ describe("createViewerFrameMapper", () => {
     assert.equal(m.map(400, { faces: [moved] }).motion, undefined);
   });
 
+  it("a model that didn't look doesn't make the person leave", () => {
+    const m = createViewerFrameMapper();
+    assert.equal(m.map(0, { faces: [], poses: [body()] }).personPresent, true);
+    assert.equal(m.map(60, { faces: [] }).personPresent, true, "the body wasn't looked for");
+    assert.equal(m.map(900, { faces: [], poses: [] }).personPresent, false);
+    assert.equal(m.map(960, { poses: [] }).personPresent, false);
+    assert.equal(m.map(1000, { poses: [body()] }).personPresent, true);
+  });
+
   it("reports nobody when nothing was found", () => {
     const f = createViewerFrameMapper().map(5, { faces: [], poses: [] });
     assert.deepEqual(f, { t: 5, facePresent: false, personPresent: false, handRaised: false });

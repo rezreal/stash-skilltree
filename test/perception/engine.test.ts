@@ -89,6 +89,21 @@ describe("the detection worker", () => {
     d.close();
   });
 
+  it("a spare model looks only when the other one finds nobody", async () => {
+    for (const [seen, runs] of [[true, false], [false, true]] as const) {
+      const lib = fakeLib();
+      const points = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: seen ? 0.9 : 0.1 }));
+      lib.PoseLandmarker = {
+        createFromOptions: async () => ({ detectForVideo: () => ({ landmarks: [points], worldLandmarks: [] }), close() {} }),
+      } as unknown as typeof lib.PoseLandmarker;
+      const d = await startWorkerDetector(URLS, { open: () => sandbox(lib).w, grab: async () => picture() as unknown as ImageBitmap });
+      assert.equal((await d.detect(video, 1, { face: "spare", pose: true, hands: false })).faces !== undefined, runs, "a body half out of the picture isn't enough");
+      // the face is always found here
+      assert.equal((await d.detect(video, 2, { face: true, pose: "spare", hands: false })).poses, undefined);
+      d.close();
+    }
+  });
+
   it("falls back to the CPU inside the worker", async () => {
     const d = await startWorkerDetector(URLS, { open: () => sandbox(fakeLib(["GPU"])).w });
     assert.deepEqual(d.delegates, { face: "CPU", pose: "CPU" });

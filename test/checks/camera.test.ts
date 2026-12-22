@@ -177,7 +177,7 @@ describe("createCameraManager", () => {
     s.frame(frame(200, false));
     s.frame(frame(2000, false));
     assert.deepEqual(m.present(2000), { present: false, reason: "absent" });
-    assert.deepEqual(m.present(5000), { present: false, reason: "no-frames" });
+    assert.deepEqual(m.present(6000), { present: false, reason: "no-frames" });
     off();
     s.frame(frame(2100, true));
     assert.deepEqual(seen, [100, 200, 2000]);

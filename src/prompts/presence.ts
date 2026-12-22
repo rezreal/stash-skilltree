@@ -4,7 +4,7 @@
 import type { ViewerFrame } from "./types.ts";
 
 export const DEFAULT_PRESENCE_GRACE_MS = 1500;
-export const DEFAULT_PRESENCE_STALE_MS = 2000;
+export const DEFAULT_PRESENCE_STALE_MS = 3000;
 
 export interface PresenceOptions {
   /** personPresent may be false this long before the viewer counts as absent */
