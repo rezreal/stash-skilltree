@@ -8,6 +8,7 @@ import type { NormPoint, ViewerFrame } from "../prompts/types.ts";
 import { headPoseFromMatrix } from "./headPose.ts";
 import { toNormPoints } from "./personFrame.ts";
 import type { LandmarkLike } from "./personFrame.ts";
+import { createHandsSteadier, createPointSteadier } from "./steady.ts";
 
 /** Structural subset of MediaPipe's Classifications / Category. */
 export interface BlendshapesLike {
@@ -287,18 +288,25 @@ export interface ViewerFrameMapper {
  * Turns per-frame results into ViewerFrames. motion compares with the previous
  * frame of the same kind: pose landmarks when a pose is visible, else the face
  * mesh; it is undefined on the first frame and after a switch of kind.
+ * Pose and hand points are steadied first (steady.ts), so everything measured
+ * on them is too.
  */
 export function createViewerFrameMapper(): ViewerFrameMapper {
   let prev: { kind: "pose" | "face"; points: NormPoint[] } | undefined;
+  const steadyPose = createPointSteadier();
+  const steadyHands = createHandsSteadier();
   return {
     reset() {
       prev = undefined;
+      steadyPose.reset();
+      steadyHands.reset();
     },
     map(t, r) {
       const face = r.faces?.[0];
       const facePresent = !!face && face.length > 0;
       const poseLms = r.poses?.[0];
-      const pose = poseLms && poseLms.length ? toNormPoints(poseLms, true) : undefined;
+      const aspect = r.aspect && Number.isFinite(r.aspect) ? r.aspect : undefined;
+      const pose = steadyPose.push(t, poseLms && poseLms.length ? toNormPoints(poseLms, true) : undefined, aspect);
       const frame: ViewerFrame = {
         t,
         facePresent,
@@ -306,8 +314,8 @@ export function createViewerFrameMapper(): ViewerFrameMapper {
         handRaised: handRaised(pose),
       };
       if (pose) frame.pose = pose;
-      if (r.hands) frame.hands = r.hands.filter((h) => h.length >= 21).map((h) => toNormPoints(h, false));
-      if (r.aspect && Number.isFinite(r.aspect)) frame.aspect = r.aspect;
+      if (r.hands) frame.hands = steadyHands.push(t, r.hands.filter((h) => h.length >= 21).map((h) => toNormPoints(h, false)), aspect);
+      if (aspect !== undefined) frame.aspect = aspect;
       const raise = handRaise(pose);
       if (raise !== undefined) frame.handRaise = raise;
       const mouthReach = handToMouthReach(pose, frame.aspect);

@@ -164,3 +164,23 @@ export function saveXRStrokeCalibration(cal: StrokeCalibration | undefined, stor
     return false;
   }
 }
+
+export const WIDE_CAMERA_KEY = "skilltree.wideCamera";
+
+/** the webcam is asked for a 16:9 picture (webcam test page); per browser, since it is about the camera */
+export function loadWideCamera(store: StorageLike | undefined = storage()): boolean {
+  try {
+    return store?.getItem(WIDE_CAMERA_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function saveWideCamera(on: boolean, store: StorageLike | undefined = storage()): void {
+  try {
+    if (on) store?.setItem(WIDE_CAMERA_KEY, "1");
+    else store?.removeItem(WIDE_CAMERA_KEY);
+  } catch {
+    // storage blocked: the choice lasts until the page is left
+  }
+}

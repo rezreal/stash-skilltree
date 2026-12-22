@@ -20,14 +20,32 @@ export interface WebcamOptions {
   /** ideal capture width (default 640; height follows the camera's aspect) */
   width?: number;
   deviceId?: string;
+  /** ask for a 16:9 picture: most webcams crop the sides for the usual 4:3 one */
+  wide?: boolean;
+}
+
+function videoConstraints(opts: WebcamOptions): MediaTrackConstraints {
+  const width = opts.width ?? 640;
+  return {
+    width: { ideal: width },
+    ...(opts.wide ? { height: { ideal: Math.round((width * 9) / 16) }, aspectRatio: { ideal: 16 / 9 } } : {}),
+    frameRate: { ideal: 30, max: 30 },
+  };
+}
+
+/**
+ * Lets the camera take fewer pictures per second, so that its
+ * automatic exposure can gather light longer in the dark. Brightness and
+ * exposure controls are left alone: cameras keep those for other apps.
+ */
+export async function allowLongExposure(stream: MediaStream, opts: WebcamOptions = {}): Promise<void> {
+  const video = { ...videoConstraints(opts), frameRate: { ideal: 15, max: 15 } };
+  await Promise.all(stream.getVideoTracks().map((t) => t.applyConstraints(video).catch(() => undefined)));
 }
 
 /** Front camera at ~640 px wide, no audio. */
 export function openWebcam(opts: WebcamOptions = {}): Promise<MediaStream> {
-  const video: MediaTrackConstraints = {
-    width: { ideal: opts.width ?? 640 },
-    frameRate: { ideal: 30, max: 30 },
-  };
+  const video = videoConstraints(opts);
   if (opts.deviceId) video.deviceId = { exact: opts.deviceId };
   else video.facingMode = "user";
   return getMedia({ video, audio: false }, "camera");

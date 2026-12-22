@@ -409,6 +409,15 @@ result, measured value and limit.
 - The hand model runs only while a group with a check that needs it (fist) is
   shown, as in a session. If the analysis falls below 70 % of the action rate,
   the page says so and suggests another group.
+- Pose and hand points are steadied before anything is measured on them, in
+  clips too (`src/perception/steady.ts`): a one-euro filter, strong at rest and
+  open during movement, and a resting point that jumps is held for one frame.
+  A median would erase fast strokes at low analysis rates. The page also shows
+  a changed result only once it lasted 0.4 s, and mean values.
+- A picture darker than 0.2 of full brightness for 3 s (`light.ts`) counts as
+  too dark: the camera may then drop to 15 pictures per second, so that its
+  automatic exposure can be longer, and the page says so. "Wide picture" asks
+  for 16:9 (per browser, clips too); browsers have no control for a fisheye.
 - The camera starts on a click and stops with Stop or on leaving. Nothing is
   recorded, stored, sent or paid.
 

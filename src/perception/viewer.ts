@@ -12,7 +12,8 @@ import { PerceptionError } from "./errors.ts";
 import { clampRate, nextDelay } from "./time.ts";
 import { createVision } from "./vision.ts";
 import type { ViewerAnalyzer, Vision, VisionOptions } from "./vision.ts";
-import { openWebcam, stopStream } from "./webcam.ts";
+import { createDarkMonitor, meanBrightness } from "./light.ts";
+import { allowLongExposure, openWebcam, stopStream } from "./webcam.ts";
 import type { WebcamOptions } from "./webcam.ts";
 
 // idle only serves presence (DEFAULT_PRESENCE_STALE_MS 2 s, grace 1.5 s):
@@ -53,6 +54,29 @@ export interface ViewerSession {
 /** Consecutive failed analyses before onError fires (once). */
 const MAX_FAILURES = 20;
 
+/** The brightness is measured this often, ms. */
+const LIGHT_EVERY_MS = 1000;
+
+/** Mean brightness of the current picture on a tiny canvas; undefined when it can't be read. */
+function createBrightnessReader(video: HTMLVideoElement): () => number | undefined {
+  let ctx: CanvasRenderingContext2D | null | undefined;
+  return () => {
+    try {
+      if (ctx === undefined) {
+        const c = document.createElement("canvas");
+        c.width = 32;
+        c.height = 24;
+        ctx = c.getContext("2d", { willReadFrequently: true });
+      }
+      if (!ctx) return undefined;
+      ctx.drawImage(video, 0, 0, 32, 24);
+      return meanBrightness(ctx.getImageData(0, 0, 32, 24).data);
+    } catch {
+      return undefined;
+    }
+  };
+}
+
 /** Opens the webcam and starts analysing it. Rejects with PerceptionError. */
 export async function startViewer(opts: ViewerSessionOptions = {}): Promise<ViewerSession> {
   const now = opts.now ?? (() => performance.now());
@@ -75,6 +99,11 @@ export async function startViewer(opts: ViewerSessionOptions = {}): Promise<View
   let failures = 0;
   let failureReported = false;
   let hands = false;
+  const brightness = createBrightnessReader(analyzer.video);
+  const isDark = createDarkMonitor();
+  let dark = false;
+  let lightAt = -Infinity;
+  let lowLight = false;
   const frameCbs = new Set<(f: ViewerFrame) => void>();
   const errorCbs = new Set<(e: PerceptionError) => void>();
 
@@ -90,6 +119,18 @@ export async function startViewer(opts: ViewerSessionOptions = {}): Promise<View
     if (frame) {
       failures = 0;
       failureReported = false;
+      if (started - lightAt >= LIGHT_EVERY_MS) {
+        lightAt = started;
+        const b = brightness();
+        const next = b === undefined ? dark : isDark(started, b);
+        // longer exposure from the first dark spell on; going back would only darken it again
+        if (next && !lowLight) {
+          lowLight = true;
+          void allowLongExposure(stream, opts.webcam);
+        }
+        dark = next;
+      }
+      if (dark) frame.dark = true;
       latest = frame;
       for (const cb of frameCbs) cb(frame);
     } else if (analyzer.lastError !== undefined && ++failures >= MAX_FAILURES && !failureReported) {

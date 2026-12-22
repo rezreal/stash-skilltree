@@ -345,7 +345,7 @@ describe("why something isn't recognised", () => {
 describe("what the camera sees", () => {
   it("face, body, hands, presence and the measured rate", () => {
     const t = createWebcamTester();
-    assert.deepEqual(t.basis(0), { presence: { present: false, reason: "no-frames" }, face: false, body: false, hands: 0, handModel: false });
+    assert.deepEqual(t.basis(0), { presence: { present: false, reason: "no-frames" }, face: false, body: false, hands: 0, handModel: false, dark: false });
     let now = feed(t, 0, 3000, () => ({ hands: [FIST] }));
     const b = t.basis(now);
     assert.deepEqual([b.presence.present, b.face, b.body, b.hands], [true, true, true, 1]);
@@ -359,5 +359,27 @@ describe("what the camera sees", () => {
     // pictures stopped
     assert.equal(t.basis(now + 5000).rate, undefined);
     assert.equal(t.basis(now + 5000).presence.reason, "no-frames");
+  });
+});
+
+describe("results don't flicker", () => {
+  it("a held check at its limit changes at most once", () => {
+    const t = createWebcamTester();
+    let now = feed(t, 0, 1000, () => ({ handRaised: false }));
+    const seen: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      now = feed(t, now, now + STEP, () => ({ handRaised: i % 2 === 0 }));
+      seen.push(t.row("hand_raised", now).state);
+    }
+    assert.ok(seen.filter((s, i) => i > 0 && s !== seen[i - 1]).length <= 1, seen.join(" "));
+  });
+
+  it("face, body and hands survive a missed frame, not a longer absence", () => {
+    const t = createWebcamTester();
+    let now = feed(t, 0, 1000, () => ({ hands: [FIST] }));
+    now = feed(t, now, now + STEP, () => ({ facePresent: false, pose: undefined, hands: [] }) as unknown as Partial<ViewerFrame>);
+    assert.deepEqual([t.basis(now).face, t.basis(now).body, t.basis(now).hands], [true, true, 1]);
+    now = feed(t, now, now + 1000, () => ({ facePresent: false, pose: undefined, hands: [] }) as unknown as Partial<ViewerFrame>);
+    assert.deepEqual([t.basis(now).face, t.basis(now).body, t.basis(now).hands], [false, false, 0]);
   });
 });

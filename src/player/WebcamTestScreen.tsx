@@ -11,7 +11,7 @@
 // analysis down.
 import { cameraErrorHelp } from "../checks/gate.ts";
 import { checksSettings } from "../checks/settings.ts";
-import { useViewerPresence } from "../checks/useViewerPresence.ts";
+import { cameraManager, useViewerPresence } from "../checks/useViewerPresence.ts";
 import {
   createWebcamTester,
   groupsNeedHands,
@@ -31,7 +31,7 @@ import type { NormPoint, ViewerFrame } from "../prompts/types.ts";
 import { usePluginSettings } from "../ui/pluginApi.ts";
 import { router } from "./api.ts";
 import { PLAY_ROUTE, STROKE_CAMERA_ROUTE } from "./common.tsx";
-import { loadStrokeCalibration } from "./storage.ts";
+import { loadStrokeCalibration, loadWideCamera, saveWideCamera } from "./storage.ts";
 import { useTicker } from "./useTrack.ts";
 
 /** detections named in large type under the picture */
@@ -52,11 +52,21 @@ export function WebcamTestScreen() {
   const [tester] = React.useState(() => createWebcamTester(stroke ? { stroke } : {}));
   const latest = React.useRef<ViewerFrame | undefined>(undefined);
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
-  useTicker(on, 150);
+  useTicker(on, 200);
   const [, redraw] = React.useState(0);
   const reset = () => {
     tester.reset();
     redraw((n) => n + 1);
+  };
+
+  const [wide, setWide] = React.useState(() => loadWideCamera());
+  const chooseWide = (next: boolean) => {
+    saveWideCamera(next);
+    setWide(next);
+    // the picture's shape is asked for when the camera opens
+    const m = cameraManager();
+    m.stopNow();
+    m.retry();
   };
 
   // the rate of an action prompt while the page is open; idle after
@@ -157,6 +167,15 @@ export function WebcamTestScreen() {
                     Reset counts
                   </button>
                 </div>
+                <label className="stp-toggle stp-small" title="Shows more to the sides with most cameras, but less above and below with some">
+                  <input type="checkbox" checked={wide} onChange={(e) => chooseWide(e.currentTarget.checked)} />
+                  Wide picture
+                </label>
+                {on && basis.dark && (
+                  <p className="stp-small stp-orange" role="status">
+                    The picture is too dark, so points may jump. Turn on a light in front of you.
+                  </p>
+                )}
               </div>
               <p className="stp-camtest-now">
                 {detected.length === 0 && <span className="stp-muted">Nothing detected</span>}

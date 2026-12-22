@@ -4,6 +4,7 @@
 // unmounts. Presence runs on every frame (createPresenceMonitor).
 import type { PerceptionError } from "../perception/errors.ts";
 import { startViewer, VIEWER_RATE } from "../perception/viewer.ts";
+import { loadWideCamera } from "../player/storage.ts";
 import type { ViewerFrame } from "../prompts/types.ts";
 import type { PresenceInfo } from "./attention.ts";
 import { createCameraManager, type CameraManager, type CameraState } from "./camera.ts";
@@ -34,7 +35,7 @@ let manager: CameraManager | undefined;
 export function cameraManager(): CameraManager {
   if (!manager) {
     const m = createCameraManager({
-      start: ({ rateHz }) => startViewer({ rateHz }),
+      start: ({ rateHz }) => startViewer({ rateHz, webcam: { wide: loadWideCamera() } }),
       rateHz: VIEWER_RATE.idle,
     });
     manager = m;

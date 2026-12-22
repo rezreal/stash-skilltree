@@ -248,7 +248,7 @@ describe("createViewerFrameMapper", () => {
     const p1 = p0.map((p) => ({ ...p, x: p.x + 0.02 }));
     m.map(0, { poses: [p0] });
     const f = m.map(100, { poses: [p1] });
-    assert.ok(Math.abs(f.motion! - 0.02) < 1e-9);
+    assert.ok(f.motion! > 0.005 && f.motion! < 0.02, `steadied points, ${f.motion}`);
     // switch to face only: no motion this frame, then face motion
     assert.equal(m.map(200, { faces: [face] }).motion, undefined);
     const moved = face.map((p) => ({ ...p, y: p.y + 0.01 }));

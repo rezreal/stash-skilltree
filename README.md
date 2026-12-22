@@ -62,6 +62,11 @@ and in a clip's sensors panel. Press **Turn on the camera** and try the actions:
   needs 1.0× or less" (1× is as far away as still counts). Held actions show how
   long you have to hold them. Every detection is counted; **Reset counts**
   starts over.
+- **Too dark:** in a dark picture the points jump. The camera is then allowed to
+  expose longer, and the page asks for more light, which helps most.
+- **Wide picture** asks the camera for a 16:9 picture, in clips too. Most webcams
+  then show more to the sides. If your camera has a wide-angle or fisheye
+  setting, choose it in the camera's own software.
 - **The groups** at the top show only some checks. If the analysis is slow, pick
   a group other than Hands: finding single fingers takes extra time.
 

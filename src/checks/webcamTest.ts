@@ -106,6 +106,12 @@ export const RELEASE_MS = 500;
 export const MOVEMENT_SHOW_MS = 1500;
 /** swing readings show their peak over this long (ms) */
 export const PEAK_MS = 2000;
+/** a result or hint shows once it lasted this long (ms), so one at its limit doesn't flicker */
+export const SETTLE_MS = 400;
+/** other readings show their mean over this long (ms) */
+export const MEAN_MS = 600;
+/** face, body and hands count as found this long after they were last seen (ms) */
+export const FOUND_MS = 500;
 /** the analysis rate is measured over this long (ms) */
 export const RATE_MS = 2000;
 
@@ -141,6 +147,8 @@ export interface WebcamBasis {
   hands: number;
   /** the hand model runs */
   handModel: boolean;
+  /** the picture is too dark */
+  dark: boolean;
   /** analysed frames per second; undefined before two frames or when they stopped */
   rate?: number;
 }
@@ -163,7 +171,16 @@ interface Entry {
   counted: boolean;
   /** first frame since the action was last recognised */
   awaySince: number | undefined;
-  peaks: { t: number; value: number }[];
+  /** recent readings, for the peak or the mean */
+  recent: { t: number; readings: ActionReading[] }[];
+  /** what the row says, and what it would change to since when */
+  shown: Verdict | undefined;
+  next: { verdict: Verdict; since: number } | undefined;
+}
+
+interface Verdict {
+  state: WebcamCheckState;
+  hint: string | undefined;
 }
 
 export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTester {
@@ -177,7 +194,9 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
       lastAt: undefined,
       counted: false,
       awaySince: undefined,
-      peaks: [],
+      recent: [],
+      shown: undefined,
+      next: undefined,
     };
   };
   const all = (): Map<ViewerAction, Entry> => new Map(WEBCAM_ACTIONS.map((a) => [a, fresh(a)]));
@@ -185,13 +204,14 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
   let entries = all();
   let last: ViewerFrame | undefined;
   let times: number[] = [];
+  /** when each was last seen, and how many hands then */
+  let found: { face?: number; body?: number; hands?: { t: number; n: number } } = {};
 
   function step(e: Entry, f: ViewerFrame): void {
     e.check.push(f);
     const live = e.check.live();
-    const swing = live.readings.find((r) => r.swing);
-    e.peaks = e.peaks.filter((p) => f.t - p.t <= PEAK_MS);
-    if (swing) e.peaks.push({ t: f.t, value: swing.value });
+    e.recent = e.recent.filter((p) => f.t - p.t <= PEAK_MS);
+    if (live.readings.length > 0) e.recent.push({ t: f.t, readings: live.readings });
     if (!e.counted && e.check.result().passed) {
       e.counted = true;
       e.count++;
@@ -206,13 +226,37 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
       e.counted = false;
       e.awaySince = undefined;
     }
+    settle(e, f.t, !!live.spent);
   }
 
-  function stateOf(e: Entry, live: ReturnType<ActionCheck["live"]>, nowMs: number): WebcamCheckState {
-    if (e.movement) {
-      if (e.lastAt !== undefined && nowMs - e.lastAt <= MOVEMENT_SHOW_MS) return "detected";
-      return live.state === "unknown" ? "unknown" : "no";
+  /** the row takes over a verdict once it lasted; a pass and a broken no_blink show at once */
+  function settle(e: Entry, t: number, now: boolean): void {
+    const live = e.check.live();
+    const verdict: Verdict = { state: stateOf(e, live), hint: live.hint };
+    if (e.shown && verdict.state === e.shown.state && verdict.hint === e.shown.hint) {
+      e.next = undefined;
+      return;
     }
+    if (!e.next || e.next.verdict.state !== verdict.state || e.next.verdict.hint !== verdict.hint) e.next = { verdict, since: t };
+    if (!e.shown || now || verdict.state === "detected" || t - e.next.since >= SETTLE_MS) {
+      e.shown = verdict;
+      e.next = undefined;
+    }
+  }
+
+  function readingsOf(e: Entry): ActionReading[] {
+    const newest = e.recent[e.recent.length - 1];
+    if (!newest || !last || last.t - newest.t > SETTLE_MS) return [];
+    return newest.readings.map((r) => {
+      const values = e.recent
+        .filter((p) => r.swing || newest.t - p.t <= MEAN_MS)
+        .flatMap((p) => p.readings.filter((q) => q.label === r.label).map((q) => q.value));
+      return { ...r, value: r.swing ? Math.max(...values) : values.reduce((a, b) => a + b, 0) / values.length };
+    });
+  }
+
+  function stateOf(e: Entry, live: ReturnType<ActionCheck["live"]>): WebcamCheckState {
+    if (e.movement) return live.state === "unknown" ? "unknown" : "no";
     // counted and not let go yet: a flicker doesn't end it, as in a session
     if (e.counted) return "detected";
     return live.state === "in" ? "holding" : live.state === "out" ? "no" : "unknown";
@@ -222,6 +266,11 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
     push(f) {
       last = f;
       presence.push(f);
+      if (f.facePresent) found.face = f.t;
+      if (personPresent(false, f.pose)) found.body = f.t;
+      const wrists = [POSE.leftWrist, POSE.rightWrist].filter((i) => (f.pose?.[i]?.visibility ?? 0) >= 0.5).length;
+      const n = f.hands?.length ?? wrists;
+      if (n > 0 && (!found.hands || n >= found.hands.n || f.t - found.hands.t > FOUND_MS)) found.hands = { t: f.t, n };
       times.push(f.t);
       times = times.filter((t) => f.t - t <= RATE_MS);
       for (const e of entries.values()) step(e, f);
@@ -229,13 +278,12 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
     row(action, nowMs) {
       const e = entries.get(action)!;
       const live = e.check.live();
-      const state = stateOf(e, live, nowMs);
-      const readings = live.readings.map((r) =>
-        r.swing ? { ...r, value: Math.max(r.value, ...e.peaks.map((p) => p.value)) } : r,
-      );
+      const moved = e.movement && e.lastAt !== undefined && nowMs - e.lastAt <= MOVEMENT_SHOW_MS;
+      const state = moved ? "detected" : (e.shown?.state ?? "unknown");
+      const readings = readingsOf(e);
       const row: WebcamCheckRow = { action, label: actionWords(action), state, count: e.count, readings };
       if (e.lastAt !== undefined) row.lastAt = e.lastAt;
-      if (state !== "detected" && live.hint !== undefined) row.hint = live.hint;
+      if (state !== "detected" && e.shown?.hint !== undefined) row.hint = e.shown.hint;
       if (state === "holding" && live.heldMs !== undefined && live.needMs !== undefined) {
         row.heldMs = Math.min(live.heldMs, live.needMs);
         row.needMs = live.needMs;
@@ -243,14 +291,14 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
       return row;
     },
     basis(nowMs) {
-      const pose = last?.pose;
-      const wrists = [POSE.leftWrist, POSE.rightWrist].filter((i) => (pose?.[i]?.visibility ?? 0) >= 0.5).length;
+      const seen = (t: number | undefined) => t !== undefined && last !== undefined && last.t - t <= FOUND_MS;
       const b: WebcamBasis = {
         presence: presence.present(nowMs),
-        face: last?.facePresent ?? false,
-        body: personPresent(false, pose),
-        hands: last?.hands?.length ?? wrists,
+        face: seen(found.face),
+        body: seen(found.body),
+        hands: seen(found.hands?.t) ? found.hands!.n : 0,
         handModel: last?.hands !== undefined,
+        dark: last?.dark ?? false,
       };
       const first = times[0];
       const newest = times[times.length - 1];

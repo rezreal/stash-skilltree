@@ -226,6 +226,8 @@ export interface ViewerFrame {
   personPresent: boolean;
   /** 33-point BlazePose landmarks of the viewer, normalized to the webcam frame, with visibility */
   pose?: NormPoint[];
+  /** the webcam picture is too dark to find the points well (perception/light.ts) */
+  dark?: boolean;
   /** webcam frame width / height, to measure pose angles undistorted (default 4/3) */
   aspect?: number;
   /** 0..1 from face blendshapes (eyeBlinkLeft/Right) */
