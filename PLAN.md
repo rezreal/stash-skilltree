@@ -136,6 +136,11 @@ Watch policy = rules composed per scene from its tags:
 
 - `attention` — gaze inside the video (with margin) for ≥ 90% of duration,
   attended intervals tracked (seeking is harmless). Grace → pause → abort.
+  **"Close your eyes" as a webcam action** lifts the gaze requirement while
+  its window runs (`eyesClosedLift`): lost eyes, looking elsewhere and a
+  spiral's centre don't matter, with any gaze source, and no nudges are sent.
+  A gaze or `eyes_open` prompt that starts later ends that. Presence still
+  ANDs in; the webcam scores the action.
   **Spirals narrow the field** (`src/integrations/spiralviz.ts`): while the
   Spiral Visualizer plugin draws a spiral over the scene (audio-only clips;
   `window.stashSpiralViz.status()` read on every tick: active, this scene,

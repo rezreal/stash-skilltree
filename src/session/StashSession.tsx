@@ -91,6 +91,7 @@ import {
   attentionTexts,
   calloutText,
   clipNeedsMic,
+  eyesClosedLift,
   needsCameraGate,
   presenceWanted,
   webcamRequiredHere,
@@ -359,14 +360,20 @@ function SessionOverlay(props: {
   const trackRef = React.useRef<TrackHandle | undefined>(undefined);
   const requiredRef = React.useRef(required);
   requiredRef.current = required;
+  // what replaces the gaze on the video: nothing to look at while the eyes
+  // are to be closed, else the leading gaze prompt
+  const gazeVerdict = React.useCallback(() => {
+    const c = checksRef.current;
+    return c && (eyesClosedLift(c.specs, c.videoTime()) ?? c.promptAttention());
+  }, []);
   const adjustAttention = React.useMemo(
     () =>
       sessionAdjuster(() => ({
         presence: viewerRef.current?.present(),
         required: requiredRef.current,
-        prompt: checksRef.current?.promptAttention(),
+        prompt: gazeVerdict(),
       })),
-    [],
+    [gazeVerdict],
   );
   const lastTrackRef = React.useRef<number | undefined>(undefined);
   const reportTrackRef = React.useRef<(score: number) => void>(() => undefined);
@@ -522,8 +529,9 @@ function SessionOverlay(props: {
   const dimOpacity = eyesClosedDimOpacity(rawSettings.eyesClosedDim);
   const dimOn = !finished && dimOpacity > 0 && prompt?.spec.target === "eyes_closed";
   const focusSpec = !finished && wantsFocusBlur(prompt?.spec) ? prompt?.spec : undefined;
-  const texts = attentionTexts(attention.reading, presence, required, prompt);
-  const attendingNow = sessionAttending(attention.reading, presence, { required, prompt });
+  const verdict = gazeVerdict();
+  const texts = attentionTexts(attention.reading, presence, required, verdict);
+  const attendingNow = sessionAttending(attention.reading, presence, { required, prompt: verdict });
 
   // nudges (Toy Sync, e-stim): the gaze isn't followed, or the track is far
   // off, for a second - then every few seconds while it lasts. Only while the
@@ -542,13 +550,13 @@ function SessionOverlay(props: {
       const st = nudgeState.current;
       const live =
         !st.answering && (st.phase === "playing" || st.phase === "grace" || (st.phase === "paused" && st.pausedBy === "inattention"));
-      const gazeOff = live && gazeNotFollowed({ prompt: checksRef.current?.promptAttention(), reading: st.reading });
+      const gazeOff = live && gazeNotFollowed({ prompt: gazeVerdict(), reading: st.reading });
       if (nudgeGaze && gazeTimer.update(gazeOff, now)) sendToyNudge("gaze");
       const trackOff = live && st.phase !== "paused" && isPlaying() && (mismatchRef.current ?? 0) >= TRACK_NUDGE_MISMATCH;
       if (nudgeTrack && trackTimer.update(trackOff, now)) sendToyNudge("track");
     }, 250);
     return () => window.clearInterval(id);
-  }, [nudgeGaze, nudgeTrack, isPlaying]);
+  }, [nudgeGaze, nudgeTrack, isPlaying, gazeVerdict]);
 
   const hold = openSpend ? "spend" : s.mailHeld ? "mail" : undefined;
   const phase = phaseView(session.phase, policy, viewPauseCause(hold, session.pausedBy));

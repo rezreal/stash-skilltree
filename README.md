@@ -132,6 +132,9 @@ you spend coins or write a mail, in track clips, with MilkDrop visuals, and
 when you switch the visuals off. Without an eye tracker, and with a headset's
 head gaze, nothing changes. Spirals inside a video file aren't recognised.
 
+While a clip tells you to close your eyes, your gaze isn't checked at all, with
+or without a spiral.
+
 ## WebXR integration (head gaze in a VR headset)
 
 Choose **VR headset (head gaze)** as the **Gaze source** to run the gaze
