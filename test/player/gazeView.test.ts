@@ -205,3 +205,11 @@ test("gaze source picker: keeps the other settings and removes the key for off",
   assert.deepEqual(withGazeSource({ webcamRequired: false }, "webxr"), { webcamRequired: false, gazeSource: "webxr" });
   assert.deepEqual(withGazeSource({ webcamRequired: false, gazeSource: "webxr" }, "off"), { webcamRequired: false });
 });
+
+test("while a spiral runs the texts ask for its centre, except when the eyes aren't tracked", () => {
+  const off: AttentionReading = { ...gazeReading("outside"), centre: true };
+  assert.equal(graceText(off), "Look at the centre of the spiral");
+  assert.equal(pauseReasonText(off).hint, "Look at the centre of the spiral to continue.");
+  assert.equal(graceText({ ...gazeReading("no-gaze"), centre: true }), "Eyes not tracked");
+  assert.equal(sameReading(off, gazeReading("outside")), false);
+});

@@ -42,6 +42,7 @@ import { isExposureOnly, previousExposure, promptMarkers } from "../player/view.
 import { seekByPlugin } from "../stashplayer/seekLock.ts";
 import type { VideoHandle } from "../stashplayer/videoHandle.ts";
 import type { MarkerInput } from "../core/types.ts";
+import type { Region } from "../prompts/types.ts";
 import { isViewerPause, loopWorthSaving, playerRequest, spendDeadlineMs } from "./controller.ts";
 import { finishComplete, sessionWriter, storeExposure, type SaveState, type SessionWriter } from "./writes.ts";
 
@@ -90,6 +91,12 @@ export interface SkilltreeSessionInput {
    * the prompt checks' finish() so open prompt windows report their results.
    */
   beforeEnd?: () => void;
+  /**
+   * While a spiral runs: where the gaze has to stay instead of anywhere on
+   * the player (viewport px). Not asked while a spend prompt or a mail draft
+   * is open: those are looked at.
+   */
+  centreRegion?: () => Region | undefined;
 }
 
 export interface SkilltreeSession {
@@ -189,7 +196,11 @@ export function useSkilltreeSession(input: SkilltreeSessionInput): SkilltreeSess
   const balanceRef = React.useRef(balance);
   balanceRef.current = balance;
   // gaze over the player while a tracker is connected, focus + activity otherwise
-  const attention = useAttentionSource(() => handle.container(), data.idleSec);
+  const attention = useAttentionSource(
+    () => handle.container(),
+    data.idleSec,
+    () => (openSpendRef.current || openMailRef.current ? undefined : input.centreRegion?.()),
+  );
   const adjustRef = React.useRef(input.adjustAttention);
   adjustRef.current = input.adjustAttention;
   const beforeEndRef = React.useRef(input.beforeEnd);

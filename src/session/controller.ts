@@ -84,7 +84,8 @@ export interface BannerNotice {
 
 /**
  * The one notice the top banner shows, most urgent first: a pause attempt
- * that was undone, the grace warning, the "press play" hint. Spend prompts,
+ * that was undone, the grace warning, the "press play" hint, what a spiral
+ * that just started asks for. Spend prompts,
  * held mail drafts and overlays speak for themselves, so nothing shows
  * while one is up (held).
  */
@@ -96,6 +97,8 @@ export function bannerNotice(input: {
   exposureOnly: boolean;
   /** test mode: the hint says nothing is saved at all */
   test?: boolean;
+  /** what to do now, for a moment after it changed ("Look at the centre of the spiral") */
+  hint?: string | undefined;
 }): BannerNotice | undefined {
   const { phase } = input;
   if (input.held || phase === "aborted" || phase === "complete") return undefined;
@@ -114,6 +117,7 @@ export function bannerNotice(input: {
       tone: "info",
     };
   }
+  if (phase === "playing" && input.hint) return { text: input.hint, tone: "info" };
   return undefined;
 }
 

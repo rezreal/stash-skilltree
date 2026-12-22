@@ -91,6 +91,13 @@ describe("bannerNotice", () => {
     assert.equal(bannerNotice({ ...input, phase: "ready" })?.tone, "info");
     assert.match(bannerNotice({ ...input, phase: "ready", exposureOnly: true })?.text ?? "", /loop/);
   });
+  it("the hint shows only while the clip plays undisturbed", () => {
+    const hint = "Look at the centre of the spiral";
+    assert.deepEqual(bannerNotice({ ...input, hint }), { text: hint, tone: "info" });
+    assert.equal(bannerNotice({ ...input, hint, phase: "grace" })?.text, "Look back");
+    assert.equal(bannerNotice({ ...input, hint, held: true }), undefined);
+    assert.equal(bannerNotice({ ...input, hint, phase: "paused" }), undefined);
+  });
   it("test mode says nothing is saved", () => {
     assert.match(bannerNotice({ ...input, phase: "ready", test: true })?.text ?? "", /Test mode.*nothing is saved/);
     assert.deepEqual(bannerNotice({ ...input, phase: "grace", test: true }), { text: "Look back", tone: "warning" });

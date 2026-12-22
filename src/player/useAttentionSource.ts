@@ -5,9 +5,11 @@
 // fullscreen and resizes are followed) and calls read() from its own clock.
 import { createGazeAttention } from "../gaze/index.ts";
 import type { GazeStatus } from "../gaze/types.ts";
+import { pointInRegion } from "../prompts/regions.ts";
+import type { Region } from "../prompts/types.ts";
 import { fallbackAttending } from "../play/index.ts";
 import { createAttentionAdapter, type AttentionAdapter } from "./attentionAdapter.ts";
-import { chooseAttention, INITIAL_READING, sameReading, type AttentionReading } from "./gazeView.ts";
+import { chooseAttention, INITIAL_READING, judgesCentre, sameReading, type AttentionReading } from "./gazeView.ts";
 import { gazeStatusNow, useGaze, type GazeHandle } from "./useGaze.ts";
 
 export interface AttentionSource {
@@ -20,12 +22,18 @@ export interface AttentionSource {
   gaze: GazeHandle;
 }
 
-export function useAttentionSource(getTarget: () => Element | null, idleSec: number): AttentionSource {
+/**
+ * getCentre: while a spiral runs, the region the gaze has to stay in instead
+ * of the whole target (viewport px); undefined = the whole target.
+ */
+export function useAttentionSource(getTarget: () => Element | null, idleSec: number, getCentre?: () => Region | undefined): AttentionSource {
   const gaze = useGaze();
   const [classifier] = React.useState(() => createGazeAttention());
   const adapter = React.useRef<AttentionAdapter | undefined>(undefined);
   const targetRef = React.useRef(getTarget);
   targetRef.current = getTarget;
+  const centreRef = React.useRef(getCentre);
+  centreRef.current = getCentre;
   const idleRef = React.useRef(idleSec);
   idleRef.current = idleSec;
   const selectedRef = React.useRef(gaze.settings.source !== "off");
@@ -55,17 +63,24 @@ export function useAttentionSource(getTarget: () => Element | null, idleSec: num
       const fallback = signals ? fallbackAttending({ ...signals, nowMs, idleSec: idleRef.current }) : true;
       const status = gazeStatusNow();
       let verdict;
+      let centre: Region | undefined;
       if (status?.connection === "connected") {
         const el = targetRef.current();
         if (el) {
           const r = el.getBoundingClientRect();
-          verdict = classifier.attending({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }, performance.now());
+          const region = judgesCentre(status) ? centreRef.current?.() : undefined;
+          centre = region;
+          verdict = classifier.attending(
+            region ? (p) => pointInRegion(p, region) : { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+            performance.now(),
+          );
         }
       }
       const next = chooseAttention({
         selected: selectedRef.current,
         connection: status?.connection,
         gaze: verdict,
+        centre: centre !== undefined,
         fallback,
         ...(signals ? { page: { visible: signals.visible, focused: signals.focused, fullscreen: signals.fullscreen } } : {}),
       });

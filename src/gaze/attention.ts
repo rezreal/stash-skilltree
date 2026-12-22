@@ -28,7 +28,8 @@ export function insideRect(p: ViewportPoint, rect: DOMRectLike, margin = 0): boo
 export interface GazeAttention {
   readonly params: GazeAttentionParams;
   push(sample: GazeAttentionSample): void;
-  attending(target: DOMRectLike, nowMs: number): GazeAttentionResult;
+  /** target: a rect (grown by marginPx), or a test for the points that count as on target (no margin added) */
+  attending(target: DOMRectLike | ((p: ViewportPoint) => boolean), nowMs: number): GazeAttentionResult;
   reset(): void;
 }
 
@@ -58,7 +59,8 @@ export function createGazeAttention(params?: Partial<GazeAttentionParams>): Gaze
     if (drop > 0) buf = buf.slice(drop);
   }
 
-  function attending(target: DOMRectLike, nowMs: number): GazeAttentionResult {
+  function attending(target: DOMRectLike | ((p: ViewportPoint) => boolean), nowMs: number): GazeAttentionResult {
+    const onTarget = typeof target === "function" ? target : (q: ViewportPoint) => insideRect(q, target, p.marginPx);
     // ignore samples from the future (clock skew between pushes and ticks)
     let n = buf.length;
     while (n > 0 && buf[n - 1]!.t > nowMs) n--;
@@ -71,7 +73,7 @@ export function createGazeAttention(params?: Partial<GazeAttentionParams>): Gaze
     for (let i = 0; i < n; i++) {
       const s = buf[i]!;
       marks.push(s.valid && s.point && Number.isFinite(s.point.x) && Number.isFinite(s.point.y)
-        ? insideRect(s.point, target, p.marginPx) ? "in" : "out"
+        ? onTarget(s.point) ? "in" : "out"
         : "invalid");
     }
 

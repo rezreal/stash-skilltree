@@ -136,6 +136,21 @@ Watch policy = rules composed per scene from its tags:
 
 - `attention` — gaze inside the video (with margin) for ≥ 90% of duration,
   attended intervals tracked (seeking is harmless). Grace → pause → abort.
+  **Spirals narrow the field** (`src/integrations/spiralviz.ts`): while the
+  Spiral Visualizer plugin draws a spiral over the scene (audio-only clips;
+  `window.stashSpiralViz.status()` read on every tick: active, this scene,
+  renderer `spiral` or its `rings` fallback, not its VR player), the gaze has
+  to stay at the spiral's centre instead of anywhere on the player. Same
+  classifier, grace and pause, so blinks, short glances and lost eyes are
+  treated as before. The region is the `screen_center` target plus the 80 px
+  margin the check allows around the video (320 × 215 px radii on a 1080p
+  screen), at the centre of the visuals' stage. The whole player counts again
+  during gaze prompts (own target), phrases to say (read off the banner),
+  actions that close the eyes or move the head, spend prompts and mail
+  drafts, and in track clips (the guide). Tobii and mouse only: head gaze in
+  a headset is too coarse and the spiral isn't drawn there; without a gaze
+  source the focus/activity stand-in is unchanged. MilkDrop visuals have no
+  centre to look at. A spiral that is part of a video file isn't recognised.
 - `exposure` — loops: audible playback time, adds up across sessions, may run
   in a background tab. Stopping a loop saves its minutes.
 - `prompts` — markers: repeat-after-me (local STT, fuzzy match), webcam

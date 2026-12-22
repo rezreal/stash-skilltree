@@ -22,6 +22,9 @@
 //   "close your eyes" pauses the clip while the eyes are open and resumes
 //   it when they close again (no gaze on the video needed). Presence still
 //   ANDs in. The prompt itself is scored by the prompts rule.
+// - While a spiral runs (Spiral Visualizer, src/integrations/spiralviz.ts)
+//   the reading itself is judged against the spiral's centre instead of the
+//   whole video (reading.centre), with the same grace and pause.
 // - Track: the latest overall score is reported to the session while the
 //   track is scored (calibrated sensor, readings arrived); without a sensor
 //   nothing is reported and the track rule stays unscored.
@@ -32,7 +35,7 @@ import { promptAttentionText } from "../checks/wording.ts";
 import type { MarkerInput } from "../core/types.ts";
 import { promptSpecs } from "../prompts/specs.ts";
 import type { PromptSpec } from "../prompts/types.ts";
-import { graceText, pauseReasonText, type AttentionReading, type PauseText } from "../player/gazeView.ts";
+import { graceText, pauseReasonText, SPIRAL_CENTRE_TEXT, type AttentionReading, type PauseText } from "../player/gazeView.ts";
 
 /** PresenceInfo or anything shaped like it */
 export type PresenceLike = { present: boolean; reason: string };
@@ -159,7 +162,7 @@ export function attentionTexts(
     const t = promptAttentionText(prompt.spec);
     return { pause: t.pause, grace: t.grace, back: t.back, byPresence: false, lookAway: prompt.spec.target === "off_screen" };
   }
-  return { pause: pauseReasonText(reading), grace: graceText(reading), back: BACK, byPresence: false, lookAway: false };
+  return { pause: pauseReasonText(reading), grace: graceText(reading), back: reading.centre ? SPIRAL_CENTRE_TEXT : BACK, byPresence: false, lookAway: false };
 }
 
 /**

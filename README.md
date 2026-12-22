@@ -118,6 +118,20 @@ details** on that page and look at the middle of the display: the gaze on the
 tracker's area should read about `0.5, 0.5`. If it doesn't, the tracker is set
 up for another display.
 
+## Spirals (Spiral Visualizer)
+
+With the [Spiral Visualizer](https://github.com/rezreal/stash-spiral-visualizer)
+plugin installed, audio-only clips play with a spiral over the player. While
+one shows, an eye tracker expects your gaze at the **centre of the spiral**,
+not just anywhere on the player; looking elsewhere warns and then pauses the
+clip as looking away does. Blinks and short glances are fine. The top bar says
+so when the spiral starts.
+
+The whole player counts again while a prompt needs your eyes elsewhere, while
+you spend coins or write a mail, in track clips, with MilkDrop visuals, and
+when you switch the visuals off. Without an eye tracker, and with a headset's
+head gaze, nothing changes. Spirals inside a video file aren't recognised.
+
 ## WebXR integration (head gaze in a VR headset)
 
 Choose **VR headset (head gaze)** as the **Gaze source** to run the gaze
