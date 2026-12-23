@@ -269,7 +269,8 @@ function isLoop(s: SceneInput, policyTags: PolicyTagInput[]): boolean {
 
 /**
  * The clips that may be drawn now. A clip must be open to the viewer by the
- * suggestions' own rules (openClips); that is never relaxed, an empty pool
+ * suggestions' own requirements (openClips: levels, triggers, daily series, not
+ * the performers' date order); that is never relaxed, an empty pool
  * keeps the voucher. An excluded tag on one duplicate excludes them all.
  *
  * A reward scene outside the tree has no level to reach, so it is open, except

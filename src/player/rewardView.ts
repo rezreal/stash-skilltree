@@ -28,7 +28,7 @@ export function emptyPoolText(pool: Pick<RewardPool, "tagged" | "excluded">): st
   if (left <= 0) return "Every reward clip is a loop or has a tag you excluded.";
   return (
     `${plural(left, "reward clip")}, but none is open to you yet. ` +
-    "They open with your levels, and new ones in each performer's date order."
+    "They open with your levels."
   );
 }
 

@@ -459,16 +459,16 @@ describe("suggestShort", () => {
 });
 
 describe("openClips", () => {
-  it("open levels only, in chronology, including completed clips", () => {
-    // tr1 is open, td0 costs coins, P's r4 comes after r5 and f1
+  it("open levels only, whatever the date order, including completed clips", () => {
+    // tr1 is open, td0 costs coins; r4 isn't P's next in line but its level is open
     const open = openClips(input(base()));
-    for (const id of ["r1", "r5", "f1", "b1"]) assert.ok(open.has(id), id);
-    for (const id of ["d1", "r4"]) assert.equal(open.has(id), false, id);
+    for (const id of ["r1", "r4", "r5", "f1", "b1"]) assert.ok(open.has(id), id);
+    assert.equal(open.has("d1"), false);
   });
   it("a library clip without a level needs only the other conditions", () => {
     const lib = base([scene("s1", []), scene("s2", [], { performerIds: ["P"], date: "2024-02-01" })]);
     const open = openClips(input(lib));
     assert.ok(open.has("s1"));
-    assert.equal(open.has("s2"), false); // P's earlier clips come first
+    assert.ok(open.has("s2")); // P's earlier clips don't hold it back
   });
 });

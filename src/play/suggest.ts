@@ -193,20 +193,21 @@ function allCandidates(input: TreeInput, chrono: Chronology): Candidate[] {
 }
 
 /**
- * Every clip the tree lets the viewer watch now, whatever it costs inside:
- * in an open or complete level, triggers installed, not held back by a daily
- * series, next in line for its performers (or watched before). A clip of the
- * library without a level (a series part) has only the other conditions.
+ * Every clip whose requirements the viewer meets now, whatever it costs
+ * inside: in an open or complete level, triggers installed, not held back by
+ * a daily series. A clip of the library without a level (a series part) has
+ * only the other conditions. Performer chronology doesn't count here: it
+ * orders what is offered next, and would leave a performer with hundreds of
+ * clips just the one next in line.
  */
 export function openClips(input: TreeInput): Set<Id> {
   const out = new Set<Id>();
-  const chrono = chronology(input.library);
-  for (const c of allCandidates(input, chrono)) {
-    if (c.inLine && c.state !== "gate") out.add(c.scene.id);
+  for (const c of allCandidates(input, chronology(input.library))) {
+    if (c.state !== "gate") out.add(c.scene.id);
   }
   const allowed = notHeldBack(input);
   for (const { id } of input.library.scenes) {
-    if (!input.graph.sceneNodes.get(id)?.length && allowed(id) && chrono.allowed(id)) out.add(id);
+    if (!input.graph.sceneNodes.get(id)?.length && allowed(id)) out.add(id);
   }
   return out;
 }

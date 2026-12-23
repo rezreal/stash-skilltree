@@ -380,14 +380,14 @@ started counting holds the state, else the lowest id.
   completions.
 
 **Drawing.** The pool is every scene with a reward tag, without excluded
-tags and exposure loops. A clip must be open by the suggestions' own rules
-(`openClips` in `suggest.ts`: open level, triggers, daily series, performer
-chronology). That is never relaxed: with an empty pool the reward is kept and
-the card says why. So a performer's new clips come up only when they are next
-in date order; the rest of the pool is what was completed before. Reward
-scenes outside the tree are loaded separately (`loadTaggedScenes`) and kept out
+tags and exposure loops. A clip must meet the suggestions' own requirements
+(`openClips` in `suggest.ts`: open level, triggers, daily series). That is
+never relaxed: with an empty pool the reward is kept and the card says why.
+Performer chronology doesn't apply: it orders what to watch next, a reward
+counts for nothing, and a performer with hundreds of clips would have only the
+one next in line. Reward scenes outside the tree are loaded separately (`loadTaggedScenes`) and kept out
 of the library, so the tree, chronology and suggestions don't see them. They
-have no level and no date order and are always open, except when a copy in the
+have no level and are always open, except when a copy in the
 tree isn't open or when one of their tags has broken `st.*` fields.
 
 - Same title and performers (or none on either) count as one clip; scenes

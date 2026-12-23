@@ -63,8 +63,8 @@ counted. Until you start it, it waits for you.
 
 To set it up, open **Skilltree > Setup > Tags**, pick the tag your reward clips
 have and set its kind to **reward**. Under **Never as a reward** you can add tags
-that keep a clip out. Only clips that are open to you are drawn: new clips in the
-tree must be next in their performer's date order. Clips outside the tree have no
+that keep a clip out. Only clips whose level is open to you are drawn; the
+performers' date order doesn't matter here. Clips outside the tree have no
 level and are always open. If none qualifies, your
 reward is kept and the choice screen says why. Clips you completed before setting
 this up don't count toward the run.
