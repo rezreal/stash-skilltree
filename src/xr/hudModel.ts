@@ -1,6 +1,7 @@
 // The session's state -> the headset HUD's model (./hud.ts). Pure: the
 // session overlay passes in what it already computed for the desktop view.
 import type { BannerTone, BannerView } from "../checks/wording.ts";
+import { REWARD_LABEL } from "../player/rewardView.ts";
 import type { HudButton, HudModel, HudPrompt, HudTone } from "./hud.ts";
 
 export interface SessionHudInput {
@@ -63,6 +64,25 @@ function barNotice(i: SessionHudInput): HudModel["notice"] {
   if (i.notice?.tone === "warning") return { text: i.notice.text, warning: true };
   if (i.risk) return { text: `${i.risk.danger ? "■" : "▲"} ${i.risk.text}`, warning: true, ...(i.risk.danger ? { danger: true } : {}) };
   return i.notice ? { text: i.notice.text, warning: false } : undefined;
+}
+
+/**
+ * A reward video: the label and until when it is open; at its end what comes
+ * next. No Stop, score or prompts, because nothing runs behind it.
+ */
+export function rewardHudModel(i: { coins: string; openUntil?: string; end?: "finished" | "locked" | undefined }): HudModel {
+  return {
+    test: false,
+    state: { label: REWARD_LABEL, tone: "gold" },
+    ...(i.openUntil !== undefined && !i.end ? { notice: { text: `Open until ${i.openUntil}`, warning: false } } : {}),
+    coins: i.coins,
+    prompts: [],
+    ...(i.end === "finished" ? { alert: { title: "That was your reward", detail: `It stays open until ${i.openUntil}.`, tone: "gold" as const } } : {}),
+    ...(i.end === "locked"
+      ? { alert: { title: "This reward isn’t open any more", detail: "Take the headset off to choose the next clip.", tone: "muted" as const } }
+      : {}),
+    buttons: i.end === "finished" ? [{ id: "retry", label: "Watch again", tone: "gold" }] : [],
+  };
 }
 
 export function sessionHudModel(i: SessionHudInput): HudModel {

@@ -32,6 +32,7 @@ import {
   RefreshLine,
   TreeIcon,
   errorText,
+  useNow,
 } from "./common.tsx";
 import { wantsSensor, watchUrl } from "../session/watchUrl.ts";
 import { connectSensorForClip } from "./useTrack.ts";
@@ -42,9 +43,10 @@ import { performerGazeSummary } from "./gazeRegionsView.ts";
 import { PerformerAvatar } from "./PerformerAvatar.tsx";
 import { loadCurrentPerformer, loadTestMode, saveCurrentPerformer, saveTestMode } from "./storage.ts";
 import { CameraMenu } from "./CameraMenu.tsx";
+import { RewardCard } from "./RewardCard.tsx";
 import { TestPanel } from "./TestPanel.tsx";
 import { EMPTY_TEST_LINK, SHORT_LIMITS, parsePlayLink, playLinkSearch, type PlayLink, type TestLink } from "./playLink.ts";
-import { usePlayData, type PlayData } from "./usePlayData.ts";
+import { usePlayData, type PlayActions, type PlayData } from "./usePlayData.ts";
 import { fogDepthRows } from "../ui/fogView.ts";
 import {
   KIND_LABEL,
@@ -67,7 +69,7 @@ import {
 } from "./view.ts";
 
 export function ChoiceScreen() {
-  const { state, reload } = usePlayData();
+  const { state, reload, settle, draw } = usePlayData();
   return (
     <DataGate state={state} onRetry={() => void reload()}>
       {() =>
@@ -77,6 +79,8 @@ export function ChoiceScreen() {
             refreshing={state.refreshing}
             refreshError={state.refreshError}
             reload={reload}
+            settle={settle}
+            draw={draw}
           />
         ) : null
       }
@@ -89,6 +93,8 @@ interface ChoiceViewProps {
   refreshing?: string;
   refreshError?: string;
   reload: () => Promise<void>;
+  settle: PlayActions["settle"];
+  draw: PlayActions["draw"];
 }
 
 function ChoiceView(props: ChoiceViewProps) {
@@ -182,6 +188,7 @@ function ChoiceView(props: ChoiceViewProps) {
       <RefreshLine refreshing={props.refreshing} refreshError={props.refreshError} onRetry={() => void reload()} />
       <main className="stp-main">
         <section className="stp-primary" aria-label={testMode ? "Test mode" : performerId ? "Suggestions" : "Start"}>
+          {!testMode && <RewardCard data={data} settle={props.settle} draw={props.draw} />}
           {testMode ? (
             <TestPanel data={data} link={testLink} onChange={onTestChange} />
           ) : performerId === undefined || result === undefined ? (
@@ -652,17 +659,6 @@ function SuggestionCard(props: SuggestionCardProps) {
 }
 
 // --- daily series --------------------------------------------------------------------
-
-/** Current time in ms, refreshed every `intervalMs`. */
-function useNow(intervalMs: number): number {
-  const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => {
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
-    return () => window.clearInterval(timer);
-  }, [intervalMs]);
-  return now;
-}
 
 /** how long the next part takes (playSeconds), undefined when unknown */
 function seriesPlaySec(data: PlayData, card: DailySeriesCard): number | undefined {

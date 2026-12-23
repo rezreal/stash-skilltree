@@ -40,6 +40,7 @@ const KIND_LABELS: Record<SetupKind, string> = {
   prompt: "prompt (marker check)",
   "auto-marker": "auto-marker",
   replay: "replay (marker override)",
+  reward: "reward (clips drawn as reward videos)",
 };
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -196,6 +197,7 @@ export function TagSetupPanel(props: TagSetupPanelProps) {
         {tag && form && change ? (
           <TagEditor
             tag={tag}
+            tags={tags}
             form={form}
             ctx={ctx}
             dirty={dirty}
@@ -244,6 +246,8 @@ function TagListItem(props: { tag: SetupTag; selected: boolean; onSelect: (id: I
 
 interface TagEditorProps {
   tag: SetupTag;
+  /** every tag, for fields that name others */
+  tags: SetupTag[];
   form: SetupForm;
   ctx: SetupContext;
   dirty: boolean;
@@ -303,6 +307,7 @@ function TagEditor(props: TagEditorProps) {
         <Field
           key={spec.key}
           spec={spec}
+          tags={props.tags}
           form={form}
           ctx={ctx}
           error={validation.errors[spec.key]}
@@ -373,8 +378,60 @@ function TagEditor(props: TagEditorProps) {
   );
 }
 
+/** Tags by name, stored by id: a search that adds, and the chosen ones with a remove button. */
+function TagPicker(props: { id: string; ids: string[]; tags: SetupTag[]; onChange: (ids: string[]) => void }) {
+  const { id, ids, tags, onChange } = props;
+  const [query, setQuery] = React.useState("");
+  const hits = query.trim() === "" ? [] : filterTags(tags, query, "all").filter((t) => !ids.includes(t.id)).slice(0, 8);
+  const name = (tagId: string) => tags.find((t) => t.id === tagId)?.name ?? `tag ${tagId}`;
+  return (
+    <>
+      {ids.length > 0 && (
+        <ul className="skilltree-tagpick">
+          {ids.map((tagId) => (
+            <li key={tagId}>
+              {name(tagId)}
+              <button type="button" onClick={() => onChange(ids.filter((x) => x !== tagId))} aria-label={`Remove ${name(tagId)}`}>
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <input
+        id={id}
+        type="search"
+        className="form-control form-control-sm"
+        placeholder="Search a tag to add"
+        aria-label="Search a tag to add"
+        autoComplete="off"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {hits.length > 0 && (
+        <ul className="skilltree-tagpick is-hits" aria-label="Matching tags">
+          {hits.map((t) => (
+            <li key={t.id}>
+              <button
+                type="button"
+                onClick={() => {
+                  onChange([...ids, t.id]);
+                  setQuery("");
+                }}
+              >
+                + {t.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
 interface FieldProps {
   spec: FieldSpec;
+  tags: SetupTag[];
   form: SetupForm;
   ctx: SetupContext;
   error?: string;
@@ -440,6 +497,17 @@ function Field(props: FieldProps) {
             </div>
           );
         })}
+        {errorLine}
+        {help}
+      </fieldset>
+    );
+  }
+
+  if (spec.type === "tags") {
+    return (
+      <fieldset className="form-group" aria-describedby={describedBy}>
+        <legend className="col-form-label pt-0">{label}</legend>
+        <TagPicker id={id} ids={listTokens(value)} tags={props.tags} onChange={(ids) => onChange(ids.join(","))} />
         {errorLine}
         {help}
       </fieldset>

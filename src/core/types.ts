@@ -68,12 +68,22 @@ export interface SceneInput {
   spent: number;
   /** st.exposure_seconds: loop listening time stored so far */
   exposureSec?: number;
+  /** st.quality of the latest completion, 0..1; unset when it wasn't scored or is older than reward videos */
+  quality?: number;
+  /** st.missed_prompts of the latest completion */
+  missedPrompts?: number;
+  /** st.rewarded_at: last drawn as a reward video */
+  rewardedAt?: string;
+  /** stash's own last play of any kind */
+  lastPlayedAt?: string;
   markers: MarkerInput[];
 }
 
 export interface PerformerInput {
   id: Id;
   name: string;
+  /** marked as a favorite in stash */
+  favorite?: true;
   /** the performer's custom fields (st.gaze_regions, see play/gazeRegions.ts); absent when empty */
   customFields?: Record<string, unknown>;
 }

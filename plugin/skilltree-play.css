@@ -575,6 +575,23 @@
   .skilltree-play .stp-series-action { grid-column: 1 / -1; padding: 0 0 12px 12px; }
 }
 
+/* --- reward videos ----------------------------------------------------------------- */
+
+.skilltree-play .stp-series-card.stp-reward { border-left-color: var(--st-gold); }
+.skilltree-play .stp-series-card.stp-reward.is-voucher { grid-template-columns: auto minmax(0, 1fr) auto; padding-left: 18px; }
+.skilltree-play .stp-reward-icon { display: inline-flex; }
+.skilltree-play .stp-reward-line { align-items: center; display: flex; flex-wrap: wrap; font-size: 14px; gap: 4px 14px; }
+.skilltree-play .stp-reward-run { align-items: center; display: inline-flex; gap: 8px; }
+.skilltree-play .stp-reward-pips { display: inline-flex; gap: 4px; }
+.skilltree-play .stp-reward-pips > span { border: 1px solid var(--st-gold); border-radius: 50%; height: 10px; width: 10px; }
+.skilltree-play .stp-reward-pips > .is-on { background: var(--st-gold); }
+
+@media (max-width: 575px) {
+  .skilltree-play .stp-series-card.stp-reward.is-voucher { padding-left: 12px; }
+  .skilltree-play .stp-series-card.stp-reward .stp-series-action { padding-right: 0; }
+  .skilltree-play .stp-series-card.stp-reward .stp-btn { width: 100%; }
+}
+
 /* --- switch performer ----------------------------------------------------------- */
 
 .skilltree-play .stp-switch { display: flex; flex-direction: column; gap: 12px; }

@@ -39,23 +39,27 @@ import type {
   SuggestionResult,
 } from "./types.ts";
 
-export interface SuggestInput {
+/** What decides which clips the tree lets the viewer watch. */
+export interface TreeInput {
   graph: Graph;
   /** global progress (no performer filter) */
   progress: Progress;
   visibility: Map<NodeKey, Visibility>;
   library: LibraryInput;
-  policyTags: PolicyTagInput[];
-  ledger: Ledger;
-  streak: Streak;
-  performerId?: Id;
   edges: TriggerEdge[];
-  /** options to return (default 2) */
-  max?: number;
   /** the moment daily series are judged at (default: now) */
   now?: Date;
   /** day boundary hour for daily series (default 4) */
   dayStartHour?: number;
+}
+
+export interface SuggestInput extends TreeInput {
+  policyTags: PolicyTagInput[];
+  ledger: Ledger;
+  streak: Streak;
+  performerId?: Id;
+  /** options to return (default 2) */
+  max?: number;
 }
 
 /** Balance below which an earn option is always offered. */
@@ -145,7 +149,7 @@ function triggerOf(edges: TriggerEdge[], graph: Graph, sceneId: Id): string | un
  * Chronology is not filtered here but flagged (`inLine`), so suggest can tell
  * why its best clip is held back; every offer takes only `inLine` candidates.
  */
-function allCandidates(input: SuggestInput, chrono: Chronology): Candidate[] {
+function allCandidates(input: TreeInput, chrono: Chronology): Candidate[] {
   const { graph, progress, visibility } = input;
   const triggerOk = triggerAllowed(graph, input.edges);
   const series = input.library.series ?? [];
@@ -178,6 +182,19 @@ function allCandidates(input: SuggestInput, chrono: Chronology): Candidate[] {
         inLine: chrono.allowed(id),
       });
     }
+  }
+  return out;
+}
+
+/**
+ * Every clip the tree lets the viewer watch now, whatever it costs inside:
+ * in an open or complete level, triggers installed, not held back by a daily
+ * series, next in line for its performers (or watched before).
+ */
+export function openClips(input: TreeInput): Set<Id> {
+  const out = new Set<Id>();
+  for (const c of allCandidates(input, chronology(input.library))) {
+    if (c.inLine && c.state !== "gate") out.add(c.scene.id);
   }
   return out;
 }

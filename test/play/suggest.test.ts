@@ -4,7 +4,7 @@ import { interest, library, performer, scene, spendMarker, trigger } from "../co
 import { buildGraph, computeProgress, computeVisibility, triggerEdges } from "../../src/core/index.ts";
 import type { LibraryInput, SceneInput } from "../../src/core/types.ts";
 import { computeLedger, playSeconds } from "../../src/play/economy.ts";
-import { dailySeriesCards, describeNode, gatePrice, startPerformers, suggest, suggestShort, topicLabel } from "../../src/play/suggest.ts";
+import { dailySeriesCards, describeNode, gatePrice, openClips, startPerformers, suggest, suggestShort, topicLabel } from "../../src/play/suggest.ts";
 import type { SuggestInput } from "../../src/play/suggest.ts";
 import { DEFAULT_POLICY } from "../../src/play/types.ts";
 
@@ -455,5 +455,14 @@ describe("suggestShort", () => {
     const inp = input(lib, { performerId: "P" });
     assert.deepEqual(suggest({ ...inp, limitSec: 600 } as SuggestInput), suggest(inp));
     assert.deepEqual(ids(suggest(inp).options), ["r5", "f1"]);
+  });
+});
+
+describe("openClips", () => {
+  it("open levels only, in chronology, including completed clips", () => {
+    // tr1 is open, td0 costs coins, P's r4 comes after r5 and f1
+    const open = openClips(input(base()));
+    for (const id of ["r1", "r5", "f1", "b1"]) assert.ok(open.has(id), id);
+    for (const id of ["d1", "r4"]) assert.equal(open.has(id), false, id);
   });
 });

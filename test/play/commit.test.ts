@@ -53,6 +53,8 @@ describe("buildCommit", () => {
       spent: 20,
       earnedNow: 5,
       spentNow: 15,
+      quality: 1,
+      missedPrompts: 0,
       breakdown: { base: 10, quality: 1, rewardMult: 1, repeatFactor: 0.5, streakBonus: 1, total: 5 },
     });
   });
@@ -92,6 +94,8 @@ const commit: SessionCommit = {
   spent: 20,
   earnedNow: 5,
   spentNow: 15,
+  quality: 0.95,
+  missedPrompts: 1,
   breakdown: { base: 10, quality: 1, rewardMult: 1, repeatFactor: 0.5, streakBonus: 1, total: 5 },
 };
 
@@ -110,6 +114,8 @@ describe("commitSession", () => {
             "st.completions": 2,
             "st.earned": 15,
             "st.spent": 20,
+            "st.quality": 0.95,
+            "st.missed_prompts": 1,
           },
         },
       },

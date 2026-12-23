@@ -26,6 +26,7 @@ import {
 } from "../player/format.ts";
 import type { PauseText } from "../player/gazeView.ts";
 import { HoldButton } from "../player/HoldButton.tsx";
+import { rewardStepText } from "../player/rewardView.ts";
 import type { PlayData } from "../player/usePlayData.ts";
 import { abortReasonText, baseLabel, earlyStopText, fogLabel, newlyCompleted, newlyVisible, seriesSummaryLine } from "../player/view.ts";
 import { OverlayInteractive } from "../stashplayer/OverlayHost.tsx";
@@ -381,6 +382,12 @@ export function CompleteSummary(props: {
             {line}
           </div>
         ))}
+        {save.status === "saved" && save.reward && (
+          <div className={`stp-fog-line${save.reward.voucher ? " stp-gold-text stp-strong" : ""}`} role="status">
+            <span className="stp-fog-dot" aria-hidden="true" />
+            {rewardStepText(save.reward)}
+          </div>
+        )}
         {saved && revealed.length > 0 && (
           <div className="stp-fog-line">
             <span className="stp-fog-dot" aria-hidden="true" />

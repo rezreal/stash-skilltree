@@ -264,3 +264,9 @@ describe("parseSeriesFields", () => {
     });
   });
 });
+
+it("sceneProgressFields reads the latest completion's quality and the last reward", () => {
+  const p = sceneProgressFields({ "st.quality": "0.95", "st.missed_prompts": 2, "st.rewarded_at": "2026-01-01T00:00:00Z" });
+  assert.deepEqual([p.quality, p.missedPrompts, p.rewardedAt], [0.95, 2, "2026-01-01T00:00:00Z"]);
+  assert.equal(sceneProgressFields({ "st.quality": "unscored" }).quality, undefined);
+});

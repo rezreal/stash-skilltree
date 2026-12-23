@@ -121,3 +121,14 @@ export function RefreshLine(props: { refreshing?: string; refreshError?: string;
 }
 
 export const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** Current time in ms, refreshed every `intervalMs`. */
+export function useNow(intervalMs: number): number {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(timer);
+  }, [intervalMs]);
+  return now;
+}

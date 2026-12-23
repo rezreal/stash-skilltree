@@ -21,6 +21,9 @@
 // URL because ScenePlayer's permitLoop is decided from it before the clip's
 // policy is loaded. A test session runs every check but writes nothing.
 
+// A reward video (src/play/rewards.ts) is `skilltree=reward`: free watching,
+// no session at all.
+
 export const SKILLTREE_PARAM = "skilltree";
 
 export interface SkilltreeUrlOptions {
@@ -32,6 +35,8 @@ export interface SkilltreeUrlOptions {
   loop?: boolean;
   /** test mode: the full session, nothing is saved */
   test?: boolean;
+  /** a reward video: no session, nothing checked or counted; wins over the others */
+  reward?: boolean;
 }
 
 export interface SkilltreeMode {
@@ -41,10 +46,13 @@ export interface SkilltreeMode {
   loop: boolean;
   /** test mode (skilltree=test / test-loop): run everything, save nothing */
   test: boolean;
+  /** a reward video */
+  reward?: true;
 }
 
-/** the marker's value for the options: 1, loop, test, test-loop */
-export function skilltreeFlag(opts: Pick<SkilltreeUrlOptions, "loop" | "test">): string {
+/** the marker's value for the options: 1, loop, test, test-loop, reward */
+export function skilltreeFlag(opts: Pick<SkilltreeUrlOptions, "loop" | "test" | "reward">): string {
+  if (opts.reward) return "reward";
   if (opts.test) return opts.loop ? "test-loop" : "test";
   return opts.loop ? "loop" : "1";
 }
@@ -84,7 +92,7 @@ export function parseSkilltreeMode(location: { pathname: string; search: string 
   // same reading as stash's SceneLoader: Number(t), invalid -> 0
   const startAt = normalizeStart(Number(params.get("t") ?? ""));
   const test = flag === "test" || flag === "test-loop";
-  return { sceneId, startAt, loop: flag === "loop" || flag === "test-loop", test };
+  return { sceneId, startAt, loop: flag === "loop" || flag === "test-loop", test, ...(flag === "reward" ? { reward: true as const } : {}) };
 }
 
 function normalizeStart(t: number | undefined): number {

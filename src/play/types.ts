@@ -170,6 +170,10 @@ export interface SessionCommit {
   /** this session alone, for the summary */
   earnedNow: number;
   spentNow: number;
+  /** st.quality: 0..1, or "unscored" (loops, nothing to judge); counts toward reward videos (rewards.ts) */
+  quality: number | "unscored";
+  /** st.missed_prompts: prompts without a pass in this session */
+  missedPrompts: number;
   breakdown: RewardBreakdown;
 }
 

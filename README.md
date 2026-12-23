@@ -48,6 +48,26 @@ missing. Prompts that are replayed or wait for you take extra time. Today's part
 of a daily series is always shown, with a note if it takes longer. The limit is
 off again on your next visit.
 
+## Reward videos
+
+Watch three clips in a row very well and you earn a reward video: a clip drawn
+at random that asks nothing of you. "Very well" means at least 90% quality and
+no missed prompt. A weaker clip starts the run again; clips you stop or fail
+don't touch it, and neither do loops or test mode. The top of the choice screen
+shows how far you are.
+
+Press **Draw** to find out which clip it is. Once you start it, you can watch it
+as often as you like until the next day begins (4:00, or your **Day starts
+at (hour)** setting). There is no camera, no prompts, and you can pause and seek. Nothing is
+counted. Until you start it, it waits for you.
+
+To set it up, open **Skilltree > Setup > Tags**, pick the tag your reward clips
+have and set its kind to **reward**. Under **Never as a reward** you can add tags
+that keep a clip out. Only clips in the tree that are open to you are drawn: new
+clips must be next in their performer's date order. If none qualifies, your
+reward is kept and the choice screen says why. Clips you completed before setting
+this up don't count toward the run.
+
 ## How a clip is going
 
 The chip at the top right of a clip shows whether you are still going to pass:

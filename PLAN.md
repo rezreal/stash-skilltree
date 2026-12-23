@@ -32,7 +32,7 @@ Mockup: https://claude.ai/artifact/3w16htoe4NSEi9kctwkWAE (private)
 
 | Key | Example | Meaning |
 |---|---|---|
-| `st.kind` | `interest` | `interest`, `trigger`, `policy`, `prompt`, `auto-marker` |
+| `st.kind` | `interest` | `interest`, `trigger`, `policy`, `prompt`, `auto-marker`, `replay`, `reward` |
 | `st.topic` | `fixation` | topic id (interest) |
 | `st.level` | `2` | depth inside the topic, 0 = entry (interest) |
 | `st.need` | `3` | completed scenes needed to complete this level (default 2, capped at the level's scene count) |
@@ -42,6 +42,9 @@ Mockup: https://claude.ai/artifact/3w16htoe4NSEi9kctwkWAE (private)
 | `st.min_minutes`, `st.track_min`, `st.hold_tol`, `st.hold_min_ms`, `st.idle_max`, `st.reward_mult` | | rule thresholds |
 | `st.check` / `st.target` / `st.action` | `gaze` / `eyes` | prompt marker tags (see tools/extract_markers.py) |
 | `st.paid`, `st.unlocked_at` | | written by the plugin when a priced node is bought |
+| `st.reward_exclude` | `102,7` | reward tag: clips with one of these tag ids are never a reward |
+| `st.reward_since`, `st.reward_run`, `st.reward_earned` | | reward tag, written by the plugin: the run and the rewards earned, counted up to `since` |
+| `st.reward_drawn`, `st.reward_scene`, `st.reward_drawn_at`, `st.reward_started_at` | | reward tag, written by the plugin: rewards drawn, the clip drawn last, when it was drawn and first played |
 
 ### Requirement grammar (`st.requires`)
 
@@ -57,7 +60,9 @@ Every level L > 0 implicitly requires `topic:L-1`.
 ### Scenes (written by the plugin)
 
 `st.completed_at`, `st.completions`, `st.earned`, `st.spent`,
-`st.exposure_seconds`, `st.markers_extracted_at`, `st.markers_model`.
+`st.exposure_seconds`, `st.markers_extracted_at`, `st.markers_model`;
+`st.quality` (0–1, or `unscored`) and `st.missed_prompts` of the latest
+completion, `st.rewarded_at` (last drawn as a reward video).
 
 ### Performers (written by the plugin)
 
@@ -336,6 +341,71 @@ Watch policy = rules composed per scene from its tags:
 - Streaks reward (more lookahead, bonus multiplier); optional reversible
   "rust" per topic, off by default. No progress loss.
 
+## Reward videos
+
+Clips the viewer earns by doing especially well and may then watch freely for
+a day. Logic in `src/play/rewards.ts`, writes in `src/play/rewardStore.ts`.
+Without a tag with `st.kind=reward` nothing about it shows. Coins play no part.
+
+**Earning.** Three very good completed clips in a row earn one reward: quality
+of at least 90 % and no missed prompt (one passed on replay isn't missed). A
+weaker completed clip resets the run. Aborted and early-stopped clips aren't
+completed, so they neither count nor reset, and test mode has no writer.
+Exposure loops, and clips where no rule could be judged, are stored as
+`unscored` and do neither as well. A repeat counts like any completed clip.
+
+**State.** A completion writes `st.quality` and `st.missed_prompts` in the same
+`sceneUpdate` as the completion itself. The reward tag holds a checkpoint: run
+and earned count up to `st.reward_since`. What is true now is always
+`foldRewards(checkpoint, scenes)`: the completions after the checkpoint,
+replayed in order. With several reward tags all are the pool; the one that has
+started counting holds the state, else the lowest id.
+
+- Only clips completed after counting began count: `since` is set with the
+  first look at the choice screen, or the first clip, after the tag is set up.
+- A tag write that fails is made up for on the next choice screen or clip. The
+  one gap: if the same clip is completed again before that, its earlier
+  completion is overwritten and doesn't count. It never counts twice.
+- Folding is idempotent, so two tabs settling the same clips give the same
+  result. The tag is read fresh inside a Web Lock, so tabs of one browser take
+  turns (only in a secure context; else like two devices).
+- Earning and drawing write different keys; what is left is earned − drawn. Two
+  devices drawing at the same moment both write the same `st.reward_drawn`: one
+  reward is used, the last clip written wins, and the tag is read again before
+  a clip plays.
+- Drawing is one write on the tag (reward used, clip named), so a reload can't
+  draw again. `st.rewarded_at` on the scene follows; until it is there,
+  `st.reward_drawn_at` stands in and the next draw writes it.
+- Dates are the browser's: a device whose clock is behind `since` can lose
+  completions.
+
+**Drawing.** The pool is the tree's scenes with a reward tag, without excluded
+tags and exposure loops. A clip must be open by the suggestions' own rules
+(`openClips` in `suggest.ts`: open level, triggers, daily series, performer
+chronology). That is never relaxed: with an empty pool the reward is kept and
+the card says why. So a performer's new clips come up only when they are next
+in date order; the rest of the pool is what was completed before. Scenes
+outside the tree aren't loaded and can't be drawn.
+
+- Same title and performers count as one clip; an excluded tag on one copy
+  excludes all.
+- Never drawn goes first, then the longest wait (the oldest quarter, at least
+  three, so it stays a draw). A clip played within 30 days (`st.completed_at`
+  or stash's `last_played_at`) waits as if drawn that day.
+- Within those, chance is weighted by performer: 8 in a daily series the viewer
+  is in, 4 favorite in stash, 2 played before, 1 otherwise.
+- One reward at a time: the next is drawn once the current one's day is over. A
+  drawn clip that left the tree before it was played is drawn again for free.
+
+**Watching** (`src/session/RewardSession.tsx`, `?skilltree=reward`). There is no
+session behind it: no camera, microphone, checks, prompts, locks, nudges or
+writer. The only write is `st.reward_started_at`, and the first play is held
+until it is stored. The clip then stays open until the next day boundary
+(`dayStartHour`); a drawn clip that wasn't played doesn't expire. A viewing that
+runs across the boundary may go on to its end (seeking included), then the clip
+is locked. Stash's own play count and resume time work as for any play. The
+headset HUD shows the same label (`rewardHudModel`).
+
 ## Daily series
 
 Stash groups keep their scenes in order (`scene_index`) and carry custom
@@ -425,6 +495,7 @@ the entry instead of adding one per keystroke):
 - `/skilltree/play?performer=12` — play: that performer's suggestions
 - `/skilltree/play?performer=12&short=20` — the same, only clips within 20 minutes
 - `/skilltree/play?test=1&funscript=1&prompts=1&tags=4,9&q=intro&page=2` — test mode with its search
+- `/scenes/42?skilltree=reward` — the drawn reward video; any other clip is locked there
 
 On the play page a link wins over the remembered performer / test mode and
 becomes the remembered choice; a bare /skilltree/play (the nav entry)

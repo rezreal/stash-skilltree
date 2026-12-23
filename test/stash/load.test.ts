@@ -193,11 +193,12 @@ describe("loadLibrary", () => {
       scene("1", ["10", "77"], {
         title: "First",
         date: "2024-05-01",
+        last_played_at: "2026-10-02T10:00:00Z",
         interactive: true,
         files: [{ duration: 612.5 }, { duration: 1 }],
         performers: [
           { id: "p1", name: "P One", custom_fields: { "st.gaze_regions": '{"v":1,"sessions":1,"sec":{"eyes":4}}' } },
-          { id: "p2", name: "P Two", custom_fields: {} },
+          { id: "p2", name: "P Two", favorite: true, custom_fields: {} },
         ],
         custom_fields: { "st.completed_at": "2026-10-01T10:00:00Z", "st.completions": "2", "st.earned": 30, "st.spent": "5" },
         scene_markers: [
@@ -235,6 +236,7 @@ describe("loadLibrary", () => {
       tagIds: ["10", "77"],
       interactive: true,
       completedAt: "2026-10-01T10:00:00Z",
+      lastPlayedAt: "2026-10-02T10:00:00Z",
       completions: 2,
       earned: 30,
       spent: 5,
@@ -261,7 +263,7 @@ describe("loadLibrary", () => {
     // custom fields only when there are any
     assert.deepEqual(lib.performers, [
       { id: "p1", name: "P One", customFields: { "st.gaze_regions": '{"v":1,"sessions":1,"sec":{"eyes":4}}' } },
-      { id: "p2", name: "P Two" },
+      { id: "p2", name: "P Two", favorite: true },
     ]);
   });
 

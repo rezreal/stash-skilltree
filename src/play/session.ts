@@ -318,6 +318,11 @@ export function qualityScores(state: SessionState, policy: WatchPolicy = state.p
   return out;
 }
 
+/** Whether any rule was scored, so the quality says something. */
+export function hasScores(state: SessionState, policy: WatchPolicy = state.policy): boolean {
+  return Object.values(qualityScores(state, policy)).some((v) => typeof v === "number");
+}
+
 /** Mean of the scored rules (1 if none is scored); 0 unless the session is complete. */
 export function sessionQuality(state: SessionState, policy: WatchPolicy = state.policy): number {
   if (state.phase !== "complete") return 0;

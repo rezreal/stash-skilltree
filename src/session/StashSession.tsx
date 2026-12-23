@@ -77,7 +77,7 @@ import { SPIRAL_CENTRE_TEXT } from "../player/gazeView.ts";
 import { SensorStatusChip } from "../player/SensorStatusChip.tsx";
 import { TrackGuide } from "../player/TrackGuide.tsx";
 import { loadShowCamera, saveShowCamera } from "../player/storage.ts";
-import { usePlayData, type PlayData } from "../player/usePlayData.ts";
+import { usePlayData, type PlayActions, type PlayData } from "../player/usePlayData.ts";
 import { useSnapEvents, useSnapFlashIntensity } from "../player/useSnapEvents.ts";
 import { useTrackSession, type TrackHandle } from "../player/useTrack.ts";
 import { phaseView, previousExposure } from "../player/view.ts";
@@ -134,11 +134,11 @@ import { canWatchInXR, useStashXR, useXRFocus, XRWatchButtons } from "../xr/useX
 const SPIRAL_HINT_MS = 8000;
 
 /** the root of everything we draw inside the player (scopes the play CSS) */
-function Root(props: { children?: ReactNode }) {
+export function Root(props: { children?: ReactNode }) {
   return <div className="skilltree-play stp-sp">{props.children}</div>;
 }
 
-function Notice(props: { tone?: "warning" | "error"; children?: ReactNode; interactive?: boolean }) {
+export function Notice(props: { tone?: "warning" | "error"; children?: ReactNode; interactive?: boolean }) {
   const cls = `stp-sp-message${props.tone ? ` is-${props.tone}` : ""}`;
   if (props.interactive) return <OverlayInteractive className={cls}>{props.children}</OverlayInteractive>;
   return (
@@ -181,9 +181,26 @@ function useOnDemandScene(client: StashClient | undefined, sceneId: string | und
   return { state, retry: React.useCallback(() => setAttempt((n) => n + 1), []) };
 }
 
+/**
+ * Clips start fullscreen while the Watch click still counts (the gate shows in
+ * it too). Not in a headset that can watch through stash-webxr: "Watch in VR /
+ * AR" is the way there.
+ */
+export function useAutoFullscreen(ctx: StashPlayerContext): void {
+  const { handle } = ctx;
+  const setting = parseBool(usePluginSettings().autoFullscreen, true);
+  const wanted = !(detectVrHeadset() && canWatchInXR(window.stashXR)) && wantsAutoFullscreen(ctx, setting);
+  const tried = React.useRef(false);
+  React.useEffect(() => {
+    if (!wanted || tried.current) return;
+    tried.current = true;
+    void enterFullscreen(handle);
+  }, [handle, wanted]);
+}
+
 export function SkilltreeStashOverlay(props: { ctx: StashPlayerContext }) {
   const { handle, sceneId, test } = props.ctx;
-  const { state, reload } = usePlayData();
+  const { state, reload, settle } = usePlayData();
   const [attempt, setAttempt] = React.useState(0);
   const [dismissed, setDismissed] = React.useState(false);
   const pluginSettings = usePluginSettings();
@@ -192,16 +209,7 @@ export function SkilltreeStashOverlay(props: { ctx: StashPlayerContext }) {
   const checkSettings = checksSettings(pluginSettings);
   // a VR headset has no camera facing the viewer: no gate there
   const webcamRequired = webcamRequiredHere(checkSettings.webcamRequired, detectVrHeadset());
-  // ranked clips start fullscreen while the Watch click still counts (the gate shows in it too);
-  // not in a headset that can watch through stash-webxr: "Watch in VR / AR" is the way there
-  const xrHostsClips = detectVrHeadset() && canWatchInXR(window.stashXR);
-  const autoFullscreen = !xrHostsClips && wantsAutoFullscreen(props.ctx, parseBool(pluginSettings.autoFullscreen, true));
-  const fullscreenTried = React.useRef(false);
-  React.useEffect(() => {
-    if (!autoFullscreen || fullscreenTried.current) return;
-    fullscreenTried.current = true;
-    void enterFullscreen(handle);
-  }, [handle, autoFullscreen]);
+  useAutoFullscreen(props.ctx);
   const [gatePassed, setGatePassed] = React.useState(false);
   // then the mic gate, for clips with repeat prompts
   const [micPassed, setMicPassed] = React.useState(false);
@@ -328,6 +336,7 @@ export function SkilltreeStashOverlay(props: { ctx: StashPlayerContext }) {
         scene={scene}
         data={state.data}
         reload={reload}
+        settle={settle}
         onRetry={retry}
         test={test}
       />
@@ -357,6 +366,7 @@ function SessionOverlay(props: {
   scene: SceneInput;
   data: PlayData;
   reload: () => Promise<void>;
+  settle: PlayActions["settle"];
   onRetry: () => void;
   /** test mode: the session runs without a writer (persist: false) */
   test: boolean;
@@ -420,6 +430,7 @@ function SessionOverlay(props: {
     handle,
     data,
     reload: props.reload,
+    settle: props.settle,
     adjustAttention,
     beforeEnd,
     centreRegion,

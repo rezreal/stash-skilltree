@@ -77,3 +77,10 @@ test("a percent-encoded id is decoded; a broken one does not throw", () => {
   assert.equal(parseSkilltreeMode(loc("/scenes/a%2Fb?skilltree=1"))?.sceneId, "a/b");
   assert.equal(parseSkilltreeMode({ pathname: "/scenes/%E0%A4%A", search: "?skilltree=1" }), undefined);
 });
+
+test("a reward video is its own mode and wins over the others", () => {
+  assert.equal(skilltreeSceneUrl("42", { reward: true, autoplay: true }), "/scenes/42?skilltree=reward&autoplay=true");
+  assert.equal(skilltreeSceneUrl("42", { reward: true, test: true, loop: true }), "/scenes/42?skilltree=reward");
+  assert.equal(parseSkilltreeMode(loc("/scenes/42?skilltree=reward"))?.reward, true);
+  assert.equal(parseSkilltreeMode(loc("/scenes/42?skilltree=1"))?.reward, undefined);
+});

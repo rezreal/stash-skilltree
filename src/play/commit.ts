@@ -8,6 +8,7 @@ import { fieldNumber } from "../stash/fields.ts";
 import { rewardFor } from "./economy.ts";
 import { FIND_TAG_FIELDS, SCENE_UPDATE_FIELDS, TAG_UPDATE_PAID } from "./queries.ts";
 import type { FindTagFieldsResult } from "./queries.ts";
+import { storedQuality } from "./rewards.ts";
 import { dayOfIso, localDayOf } from "./series.ts";
 import { sessionQuality } from "./session.ts";
 import type { Ledger, SessionCommit, SessionState, Streak, WatchPolicy } from "./types.ts";
@@ -62,13 +63,16 @@ export function buildCommit(
     spent: scene.spent + spentNow,
     earnedNow: breakdown.total,
     spentNow,
+    quality: storedQuality(state, policy, quality),
+    missedPrompts: state.prompts.filter((p) => !p.passed).length,
     breakdown,
   };
 }
 
 /**
  * One sceneUpdate with custom_fields.partial (st.completed_at = this, the
- * latest, completion; cumulative st.completions / st.earned / st.spent).
+ * latest, completion; cumulative st.completions / st.earned / st.spent; the
+ * latest completion's st.quality / st.missed_prompts for reward videos).
  * No play is added: playback runs on stash's own scene player, whose
  * activity tracking already counts the play (sceneIncrementPlayCount, per
  * the user's minimumPlayPercent); a sceneAddPlay here would count it twice.
@@ -83,6 +87,8 @@ export async function commitSession(client: StashClient, commit: SessionCommit):
           "st.completions": commit.completions,
           "st.earned": commit.earned,
           "st.spent": commit.spent,
+          "st.quality": commit.quality,
+          "st.missed_prompts": commit.missedPrompts,
         },
       },
     },

@@ -28,6 +28,7 @@ export const SCENE_FIELDS = /* GraphQL */ `
         title
         date
         interactive
+        last_played_at
         custom_fields
         files {
           duration
@@ -35,6 +36,7 @@ export const SCENE_FIELDS = /* GraphQL */ `
         performers {
           id
           name
+          favorite
           custom_fields
         }
         tags {
@@ -219,9 +221,10 @@ export interface RawScene {
   title: string | null;
   date: string | null;
   interactive: boolean;
+  last_played_at?: string | null;
   custom_fields: CustomFields | null;
   files: { duration: number }[];
-  performers: { id: string; name: string; custom_fields?: CustomFields | null }[];
+  performers: { id: string; name: string; favorite?: boolean; custom_fields?: CustomFields | null }[];
   tags: { id: string }[];
   scene_markers: RawMarker[];
 }

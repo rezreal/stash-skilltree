@@ -86,6 +86,8 @@ export interface StashPlayerContext {
   loop: boolean;
   /** test mode (skilltree=test / test-loop): the session runs but saves nothing */
   test: boolean;
+  /** a reward video: plays freely, no session */
+  reward: boolean;
   handle: VideoHandle;
   /** stash's scene data as ScenePlayer got it (resume_time already 0) */
   scene: StashScene;
@@ -141,8 +143,8 @@ function SkilltreeSlot(props: {
   React.useEffect(() => () => handle.dispose(), [handle]);
 
   const ctx = React.useMemo<StashPlayerContext>(
-    () => ({ sceneId: mode.sceneId, startAt: mode.startAt, loop: mode.loop, test: mode.test, handle, scene }),
-    [mode.sceneId, mode.startAt, mode.loop, mode.test, handle, scene],
+    () => ({ sceneId: mode.sceneId, startAt: mode.startAt, loop: mode.loop, test: mode.test, reward: mode.reward === true, handle, scene }),
+    [mode.sceneId, mode.startAt, mode.loop, mode.test, mode.reward, handle, scene],
   );
 
   const lock = typeof options.lockPause === "function" ? options.lockPause(ctx) : (options.lockPause ?? !mode.loop);

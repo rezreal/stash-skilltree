@@ -120,3 +120,25 @@ describe("persist = false: nothing is written", () => {
     }
   });
 });
+
+describe("the reward run", () => {
+  const step3 = { sceneId: "7", completedAt: "t", quality: 1, missedPrompts: 0, before: 2, run: 0, voucher: true };
+  const run = (persist: boolean, settle: () => Promise<typeof step3 | undefined>) =>
+    finishComplete({
+      writer: sessionWriter(spyClient().client, persist),
+      build: () => buildCommit(complete(), sc, DEFAULT_POLICY, streak, ledger, "2024-06-01T12:00:00.000Z"),
+      reload: async () => undefined,
+      settle,
+    });
+  it("test mode never counts", async () => {
+    let calls = 0;
+    assert.equal((await run(false, async () => (calls++, step3))).status, "preview");
+    assert.equal(calls, 0);
+  });
+  it("comes with the saved clip; its failure doesn't make the clip fail", async () => {
+    const ok = await run(true, async () => step3);
+    assert.equal(ok.status === "saved" && ok.reward, step3);
+    const bad = await run(true, async () => Promise.reject(new Error("offline")));
+    assert.equal(bad.status, "saved");
+  });
+});

@@ -17,7 +17,7 @@ export interface StashTag {
 
 export type ParseResult<T> = { ok: T } | { problem: string };
 
-export const KNOWN_KINDS = ["interest", "trigger", "policy", "prompt", "auto-marker", "replay"] as const;
+export const KNOWN_KINDS = ["interest", "trigger", "policy", "prompt", "auto-marker", "replay", "reward"] as const;
 
 export const PROMPT_CHECKS = ["repeat", "gaze", "action", "spend", "mail", "say", "answer"] as const;
 export type PromptCheck = (typeof PROMPT_CHECKS)[number];
@@ -229,6 +229,9 @@ export interface SceneProgressFields {
   earned: number;
   spent: number;
   exposureSec?: number;
+  quality?: number;
+  missedPrompts?: number;
+  rewardedAt?: string;
 }
 
 /** Progress the plugin wrote to a scene. Unparseable numbers count as 0. */
@@ -243,5 +246,13 @@ export function sceneProgressFields(customFields: CustomFields | null | undefine
   if (completedAt !== undefined) out.completedAt = completedAt;
   const exposure = fieldNumber(f["st.exposure_seconds"]);
   if (exposure !== undefined && exposure > 0) out.exposureSec = exposure;
+  // "unscored" (loops, nothing to judge) reads as no quality
+  const quality = fieldNumber(f["st.quality"]);
+  if (quality !== undefined) {
+    out.quality = quality;
+    out.missedPrompts = Math.max(0, fieldInteger(f["st.missed_prompts"]) ?? 0);
+  }
+  const rewardedAt = fieldString(f["st.rewarded_at"]);
+  if (rewardedAt !== undefined) out.rewardedAt = rewardedAt;
   return out;
 }

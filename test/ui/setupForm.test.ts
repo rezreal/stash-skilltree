@@ -392,3 +392,19 @@ describe("gaze targets", () => {
     assert.equal(GAZE_TARGET_HELP.eyes_closed, "the viewer keeps the eyes closed (eye tracker or webcam)");
   });
 });
+
+describe("reward tags", () => {
+  const known: SetupContext = { levels: new Map(), tagIds: new Set(["59", "102"]) };
+  it("excluded tags are optional, stored as ids, and missing ones are pointed out", () => {
+    const f = withKind(empty(), "reward");
+    assert.deepEqual(validateForm(f, known).errors, {});
+    assert.deepEqual(diffForm({}, edit(f, { "st.reward_exclude": "102, 7,102" })).set, { "st.kind": "reward", "st.reward_exclude": "102,7" });
+    assert.match(validateForm(edit(f, { "st.reward_exclude": "102,7" }), known).warnings.join(), /no tag 7/);
+    assert.deepEqual(validateForm(edit(f, { "st.reward_exclude": "102" }), known).warnings, []);
+  });
+  it("saving the tag leaves the run and vouchers alone", () => {
+    const fields = { "st.kind": "reward", "st.reward_exclude": "7", "st.reward_since": "x", "st.reward_run": 2, "st.reward_earned": 1 };
+    assert.deepEqual(diffForm(fields, edit(formFromFields(fields), { "st.reward_exclude": "" })), { set: {}, remove: ["st.reward_exclude"] });
+    assert.deepEqual(tagSummary(fields), { kind: "reward", detail: "1 tag excluded" });
+  });
+});

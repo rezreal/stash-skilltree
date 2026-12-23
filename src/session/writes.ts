@@ -9,6 +9,7 @@ import type { Id } from "../core/types.ts";
 import { commitSession, saveExposure } from "../play/commit.ts";
 import { saveGazeRegions, type SavedRegions } from "../play/gazeRegions.ts";
 import type { RegionSeconds } from "../prompts/regionHeatmap.ts";
+import type { RewardStep } from "../play/rewards.ts";
 import type { SessionCommit } from "../play/types.ts";
 import type { StashClient } from "../stash/client.ts";
 
@@ -34,7 +35,8 @@ export function sessionWriter(client: StashClient, persist: boolean): SessionWri
 export type SaveState =
   | { status: "idle" }
   | { status: "saving" }
-  | { status: "saved"; commit?: SessionCommit; exposureSec?: number }
+  /** reward: what the clip did to the reward run */
+  | { status: "saved"; commit?: SessionCommit; exposureSec?: number; reward?: RewardStep }
   | { status: "error"; error: string; commit?: SessionCommit }
   /** test mode: what would have been saved; nothing was */
   | { status: "preview"; commit?: SessionCommit; exposureSec?: number };
@@ -52,6 +54,8 @@ export async function finishComplete(input: {
   build: () => SessionCommit;
   prepared?: SessionCommit;
   reload: () => Promise<void>;
+  /** counts the saved clip toward a reward video; never called without a writer */
+  settle?: (c: SessionCommit) => Promise<RewardStep | undefined>;
 }): Promise<SaveState> {
   let c = input.prepared;
   try {
@@ -62,7 +66,9 @@ export async function finishComplete(input: {
     return { status: "error", error: errorText(err), commit: c };
   }
   await input.reload();
-  return { status: "saved", commit: c };
+  // the clip is saved either way: a tag write that fails is made up for later (rewards.ts)
+  const reward = await input.settle?.(c).catch(() => undefined);
+  return { status: "saved", commit: c, ...(reward ? { reward } : {}) };
 }
 
 /**

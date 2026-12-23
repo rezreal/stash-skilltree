@@ -43,6 +43,7 @@ import {
   type PendingPrompt,
 } from "../play/index.ts";
 import type { Ledger, PromptResult, SessionCommit, SessionState, SpendEvent, Streak, WatchPolicy } from "../play/types.ts";
+import type { RewardStep } from "../play/rewards.ts";
 import { errorText } from "../player/common.tsx";
 import { mailHoldAt, mailPrompts, nextMail, type MailPrompt } from "../player/mail.ts";
 import { missedSpends, pendingSpend, spendAmountFor, spendPrompts, spentInSession, type SpendPrompt } from "../player/markers.ts";
@@ -83,6 +84,8 @@ export interface SkilltreeSessionInput {
   data: PlayData;
   /** refreshes the shared play data (usePlayData's reload) */
   reload: () => Promise<void>;
+  /** counts a saved clip toward a reward video (usePlayData's settle) */
+  settle?: (c: SessionCommit) => Promise<RewardStep | undefined>;
   /** defaults to the scene's policy from its tags */
   policy?: WatchPolicy;
   /**
@@ -159,7 +162,7 @@ export interface SkilltreeSession {
 }
 
 export function useSkilltreeSession(input: SkilltreeSessionInput): SkilltreeSession {
-  const { handle, data, reload } = input;
+  const { handle, data, reload, settle } = input;
   // decided once: a session never switches between saving and not saving
   const [writer] = React.useState(() => sessionWriter(data.client, input.persist !== false));
 
@@ -373,6 +376,7 @@ export function useSkilltreeSession(input: SkilltreeSessionInput): SkilltreeSess
         writer,
         prepared,
         reload,
+        settle,
         build: () =>
           buildCommit(
             sessionRef.current,
@@ -386,7 +390,7 @@ export function useSkilltreeSession(input: SkilltreeSessionInput): SkilltreeSess
       });
       setSave(result);
     },
-    [writer, data.dailyEarnCap, data.dayStartHour, scene, policy, start, reload],
+    [writer, data.dailyEarnCap, data.dayStartHour, scene, policy, start, reload, settle],
   );
   React.useEffect(() => {
     if (!isTerminal(session)) return;

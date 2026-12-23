@@ -56,8 +56,8 @@ interface ClassifiedTags {
 
 /**
  * Sorts tags with an st.kind into interest and trigger tags. Prompt and
- * replay tags are validated (they are used through marker tags); policy and
- * auto-marker tags are ignored here; an unknown kind is malformed.
+ * replay tags are validated (they are used through marker tags); policy,
+ * reward and auto-marker tags are ignored here; an unknown kind is malformed.
  */
 export function classifyTags(tags: RawTag[]): ClassifiedTags {
   const out: ClassifiedTags = { interestTags: [], triggerTags: [], malformed: [] };
@@ -161,6 +161,7 @@ export function mapScene(raw: RawScene): SceneInput {
     markers,
   };
   if (raw.date) scene.date = raw.date;
+  if (raw.last_played_at) scene.lastPlayedAt = raw.last_played_at;
   return scene;
 }
 
@@ -201,6 +202,7 @@ export async function loadLibrary(client: StashClient, opts: LoadOptions = {}): 
         for (const p of raw.performers ?? []) {
           if (performers.has(p.id)) continue;
           const performer: PerformerInput = { id: p.id, name: p.name };
+          if (p.favorite) performer.favorite = true;
           if (p.custom_fields && Object.keys(p.custom_fields).length > 0) performer.customFields = p.custom_fields;
           performers.set(p.id, performer);
         }

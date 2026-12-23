@@ -28,7 +28,7 @@ settings:
     displayName: Day starts at (hour)
     description: >-
       Hour of the day (0-23, local time) when a new day begins for streaks,
-      the daily earn cap and daily series. Default 4: a clip finished at
+      the daily earn cap, daily series and reward videos. Default 4: a clip finished at
       02:30 still counts for the evening before. 0 = midnight.
     type: NUMBER
   gazeSource:

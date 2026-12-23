@@ -3,25 +3,52 @@
 // cached for the page's lifetime, so moving between the choice screen and the
 // player doesn't reload the library; writes call reload() to refresh it.
 // Daily series statuses depend on the clock, so the screens derive them.
-import type { Graph, LibraryInput, NodeKey, Progress, Visibility } from "../core/types.ts";
+import type { Graph, LibraryInput, NodeKey, Progress, SceneInput, Visibility } from "../core/types.ts";
 import type { TriggerEdge } from "../core/triggers.ts";
 import { buildGraph, computeProgress, computeVisibility, triggerEdges } from "../core/index.ts";
 import { createClient, type StashClient } from "../stash/client.ts";
 import { loadLibrary } from "../stash/load.ts";
-import { computeLedger, computeStreak, loadPolicyTags, normalizeDayStartHour } from "../play/index.ts";
-import type { Ledger, PolicyTagInput, Streak } from "../play/types.ts";
+import {
+  computeLedger,
+  computeStreak,
+  drawClip,
+  drawReward,
+  foldRewards,
+  loadPlayTags,
+  normalizeDayStartHour,
+  rewardHome,
+  settleRewards,
+  startReward,
+  type RewardState,
+  type RewardStep,
+  type RewardTagInput,
+} from "../play/index.ts";
+import type { Ledger, PolicyTagInput, SessionCommit, Streak } from "../play/types.ts";
 import { usePluginSettings } from "../ui/pluginApi.ts";
 
 interface Raw {
   library: LibraryInput;
   policyTags: PolicyTagInput[];
+  rewardTags: RewardTagInput[];
   loadedAt: number;
+}
+
+/** Reward videos (src/play/rewards.ts); only there when a tag has st.kind=reward. */
+export interface RewardData {
+  tags: RewardTagInput[];
+  /** the tag holding the state */
+  tagId: string;
+  /** the stored state with every completion loaded so far counted in */
+  state: RewardState;
+  /** the tag doesn't have that yet (counting hasn't started, or a write failed) */
+  unsettled: boolean;
 }
 
 export interface PlayData {
   client: StashClient;
   library: LibraryInput;
   policyTags: PolicyTagInput[];
+  rewards?: RewardData;
   graph: Graph;
   progress: Progress;
   visibility: Map<NodeKey, Visibility>;
@@ -60,14 +87,42 @@ type RawState =
 
 async function loadRaw(onProgress: (msg: string) => void): Promise<Raw> {
   const c = client();
-  const [library, policyTags] = await Promise.all([
-    loadLibrary(c, { onProgress }),
-    loadPolicyTags(c),
-  ]);
-  return { library, policyTags, loadedAt: Date.now() };
+  const [library, tags] = await Promise.all([loadLibrary(c, { onProgress }), loadPlayTags(c)]);
+  return { library, ...tags, loadedAt: Date.now() };
 }
 
-export function usePlayData(): { state: PlayDataState; reload: () => Promise<void> } {
+function rewardData(raw: Raw): RewardData | undefined {
+  const home = rewardHome(raw.rewardTags);
+  if (!home) return undefined;
+  const { state } = foldRewards(home.state, raw.library.scenes);
+  return { tags: raw.rewardTags, tagId: home.id, state, unsettled: state.since === undefined || state !== home.state };
+}
+
+/** the scenes with a commit in them, in case the reload after it failed */
+function withCommit(scenes: SceneInput[], c: SessionCommit): SceneInput[] {
+  return scenes.map((s) => {
+    if (s.id !== c.sceneId) return s;
+    const out: SceneInput = { ...s, completedAt: c.completedAt, completions: c.completions, missedPrompts: c.missedPrompts };
+    if (typeof c.quality === "number") out.quality = c.quality;
+    else delete out.quality;
+    return out;
+  });
+}
+
+export interface PlayActions {
+  reload: () => Promise<void>;
+  /**
+   * Brings the reward tag up to date. After a clip: with its commit, giving
+   * what that clip did to the run. Without a reward tag nothing happens.
+   */
+  settle: (commit?: SessionCommit) => Promise<RewardStep | undefined>;
+  /** draws the clip of a voucher; false when none qualifies */
+  draw: (data: PlayData) => Promise<boolean>;
+  /** the reward is about to play: until when, or undefined when it isn't open (any more) */
+  start: (sceneId: string) => Promise<Date | undefined>;
+}
+
+export function usePlayData(): { state: PlayDataState } & PlayActions {
   const settings = usePluginSettings();
   const defaultNeed = typeof settings.defaultNeed === "number" && settings.defaultNeed > 0 ? settings.defaultNeed : undefined;
   const idleSec = typeof settings.idleSec === "number" && settings.idleSec > 0 ? settings.idleSec : DEFAULT_IDLE_SEC;
@@ -112,6 +167,53 @@ export function usePlayData(): { state: PlayDataState; reload: () => Promise<voi
     if (!cache) void reload();
   }, [reload]);
 
+  /** a reward write went through: the cache follows without loading the library again */
+  const storeRewards = React.useCallback((tagId: string, state: RewardState) => {
+    if (!cache) return;
+    const raw = { ...cache, rewardTags: cache.rewardTags.map((t) => (t.id === tagId ? { ...t, state } : t)) };
+    cache = raw;
+    if (mounted.current) setRawState((prev) => (prev.status === "ready" ? { ...prev, raw } : prev));
+  }, []);
+  const settle = React.useCallback(
+    async (commit?: SessionCommit) => {
+      const home = cache && rewardHome(cache.rewardTags);
+      if (!cache || !home) return undefined;
+      const scenes = commit ? withCommit(cache.library.scenes, commit) : cache.library.scenes;
+      // a tag that hasn't counted yet starts with this clip, or now
+      const startAt = commit ? new Date(Date.parse(commit.completedAt) - 1).toISOString() : new Date().toISOString();
+      const { state, steps } = await settleRewards(client(), home.id, scenes, startAt);
+      storeRewards(home.id, state);
+      return commit && steps.find((s) => s.sceneId === commit.sceneId && s.completedAt === commit.completedAt);
+    },
+    [storeRewards],
+  );
+  const draw = React.useCallback(
+    async (data: PlayData) => {
+      const { rewards } = data;
+      if (!rewards) return false;
+      const now = new Date();
+      const result = await drawReward(client(), rewards.tagId, {
+        scenes: data.library.scenes,
+        now,
+        dayStartHour,
+        pick: (state) => drawClip({ ...data, tags: rewards.tags, state, now }),
+      });
+      storeRewards(rewards.tagId, result.state);
+      return result.status !== "empty";
+    },
+    [storeRewards, dayStartHour],
+  );
+  const start = React.useCallback(
+    async (sceneId: string) => {
+      const home = cache && rewardHome(cache.rewardTags);
+      if (!home) return undefined;
+      const result = await startReward(client(), home.id, sceneId, new Date(), dayStartHour);
+      storeRewards(home.id, result.state);
+      return result.status === "open" ? result.until : undefined;
+    },
+    [storeRewards, dayStartHour],
+  );
+
   const raw = rawState.status === "ready" ? rawState.raw : undefined;
   const data = React.useMemo<PlayData | undefined>(() => {
     if (!raw) return undefined;
@@ -121,6 +223,7 @@ export function usePlayData(): { state: PlayDataState; reload: () => Promise<voi
       client: client(),
       library: raw.library,
       policyTags: raw.policyTags,
+      rewards: rewardData(raw),
       graph,
       progress,
       visibility: computeVisibility(graph, progress),
@@ -141,5 +244,5 @@ export function usePlayData(): { state: PlayDataState; reload: () => Promise<voi
   } else {
     state = { status: "loading", message: rawState.status === "loading" ? rawState.message : "Loading…" };
   }
-  return { state, reload };
+  return { state, reload, settle, draw, start };
 }

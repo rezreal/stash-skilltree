@@ -11,7 +11,7 @@ import { describeRequirement, nodeKey, normalizeTopic, parseRequirement } from "
 import { PROMPT_CHECKS, REPLAY_VALUES, fieldNumber, fieldString, type CustomFields } from "../stash/fields.ts";
 import type { FieldChange, FieldValue, SetupTag } from "../stash/tags.ts";
 
-export const SETUP_KINDS = ["none", "interest", "trigger", "policy", "prompt", "auto-marker", "replay"] as const;
+export const SETUP_KINDS = ["none", "interest", "trigger", "policy", "prompt", "auto-marker", "replay", "reward"] as const;
 export type SetupKind = (typeof SETUP_KINDS)[number];
 export type ConfiguredKind = Exclude<SetupKind, "none">;
 
@@ -89,9 +89,19 @@ export const PROMPT_ACTIONS = [
 ] as const;
 
 /** Written by the plugin while playing; shown read-only, never written here. */
-export const PLAYER_KEYS = ["st.paid", "st.unlocked_at"] as const;
+export const PLAYER_KEYS = [
+  "st.paid",
+  "st.unlocked_at",
+  "st.reward_since",
+  "st.reward_run",
+  "st.reward_earned",
+  "st.reward_drawn",
+  "st.reward_scene",
+  "st.reward_drawn_at",
+  "st.reward_started_at",
+] as const;
 
-export type FieldType = "text" | "int" | "number" | "choice" | "list" | "requirement";
+export type FieldType = "text" | "int" | "number" | "choice" | "list" | "requirement" | "tags";
 
 /** Input text per config key ("st.topic" etc.); "" means unset. */
 export type FormValues = Record<string, string>;
@@ -296,6 +306,13 @@ export const FIELD_SPECS: readonly FieldSpec[] = [
     optionHelp: REPLAY_HELP,
     help: "add this tag to a prompt marker (as a secondary tag) to override the default: windows up to 10 s replay, longer ones only count",
   },
+  {
+    key: "st.reward_exclude",
+    label: "Never as a reward",
+    kind: "reward",
+    type: "tags",
+    help: "clips that also have one of these tags are never drawn. Loops are always left out, and only clips of the tree that are open to you are drawn.",
+  },
 ];
 
 /** Every key the setup form may write or remove. */
@@ -311,6 +328,8 @@ export interface SetupForm {
 export interface SetupContext {
   /** levels that exist per (normalised) topic, ascending */
   levels: ReadonlyMap<string, readonly number[]>;
+  /** ids of every tag, to spot excluded tags that are gone */
+  tagIds?: ReadonlySet<string>;
 }
 
 export interface Validation {
@@ -387,6 +406,8 @@ function storedValue(spec: FieldSpec, raw: unknown): FieldValue | undefined {
       return fieldNumber(raw) ?? fieldString(raw);
     case "choice":
       return keyword(raw);
+    case "tags":
+      return listTokens(raw).join(",") || undefined;
     case "list": {
       const tokens = listTokens(raw);
       return tokens.length > 0 ? canonicalList(spec, tokens) : undefined;
@@ -406,6 +427,8 @@ function formValue(spec: FieldSpec, text: string): FieldValue | undefined | "inv
       return parseFormNumber(t) ?? "invalid";
     case "choice":
       return t.toLowerCase();
+    case "tags":
+      return listTokens(t).join(",") || undefined;
     case "list": {
       const tokens = listTokens(t);
       return tokens.length > 0 ? canonicalList(spec, tokens) : undefined;
@@ -496,7 +519,7 @@ export function setupContext(tags: readonly SetupTag[], excludeTagId?: string): 
   for (const [topic, s] of [...sets].sort((a, b) => a[0].localeCompare(b[0]))) {
     levels.set(topic, [...s].sort((a, b) => a - b));
   }
-  return { levels };
+  return { levels, tagIds: new Set(tags.map((t) => t.id)) };
 }
 
 /** (topic, level) of an interest tag with a usable topic and level. */
@@ -600,6 +623,11 @@ export function validateForm(form: SetupForm, ctx: SetupContext): Validation {
         else if (tokens.length === 0 && spec.required) errors[spec.key] = "Required";
         break;
       }
+      case "tags": {
+        const gone = listTokens(text).filter((id) => ctx.tagIds && !ctx.tagIds.has(id));
+        if (gone.length > 0) warnings.push(`${spec.key}: stash has no tag ${gone.join(", ")}`);
+        break;
+      }
       case "requirement": {
         const { errors: parseErrors } = parseRequirement(text);
         if (parseErrors.length > 0) errors[spec.key] = parseErrors.join("; ");
@@ -688,6 +716,10 @@ export function tagSummary(customFields: CustomFields | null | undefined): TagSu
       return { kind, detail: parts(keyword(f["st.check"]), fieldString(f["st.target"]) ?? fieldString(f["st.action"])) };
     case "replay":
       return { kind, detail: keyword(f["st.replay"]) };
+    case "reward": {
+      const n = listTokens(f["st.reward_exclude"]).length;
+      return { kind, detail: n > 0 ? `${n} tag${n === 1 ? "" : "s"} excluded` : undefined };
+    }
     default:
       return { kind };
   }
