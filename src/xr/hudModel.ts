@@ -10,6 +10,8 @@ export interface SessionHudInput {
   /** formatted */
   coins: string;
   chip: { value: string; label: string; tone: HudTone };
+  /** the rule closest to failing and its room (the score chip's risk) */
+  risk?: { text: string; danger: boolean };
   /** the prompt banner rows (bannerViews) */
   banners: BannerView[];
   /** paused for inattention */
@@ -19,7 +21,10 @@ export interface SessionHudInput {
   spend?: { amount: string; balanceAfter: string; leftSec: number; affordable: boolean };
   /** a mail draft is open: it can only be written on the page */
   mail?: boolean;
-  aborted?: { reason: string };
+  /** early: it can't pass any more, the viewer may keep watching */
+  aborted?: { reason: string; early?: boolean };
+  /** watching on after an early stop: nothing is checked or saved */
+  unscored?: boolean;
   complete?: { title: string };
   stopLabel: string;
   canStop: boolean;
@@ -50,11 +55,35 @@ export function promptRow(v: BannerView): HudPrompt {
   };
 }
 
+/**
+ * The bar's one line of text: a warning to act on now, then the rule at risk,
+ * then hints. The signs differ too, not only the colors.
+ */
+function barNotice(i: SessionHudInput): HudModel["notice"] {
+  if (i.notice?.tone === "warning") return { text: i.notice.text, warning: true };
+  if (i.risk) return { text: `${i.risk.danger ? "■" : "▲"} ${i.risk.text}`, warning: true, ...(i.risk.danger ? { danger: true } : {}) };
+  return i.notice ? { text: i.notice.text, warning: false } : undefined;
+}
+
 export function sessionHudModel(i: SessionHudInput): HudModel {
+  if (i.unscored) {
+    return {
+      test: i.test,
+      state: { label: "Not counted", tone: "muted" },
+      coins: i.coins,
+      prompts: [],
+      buttons: i.canRetry ? [{ id: "retry", label: "Try again", tone: "muted" }] : [],
+    };
+  }
   const buttons: HudButton[] = [];
   let alert: HudModel["alert"];
   if (i.aborted) {
-    alert = { title: "This attempt doesn’t count", detail: i.aborted.reason, tone: "red" };
+    alert = {
+      title: i.aborted.early ? "This attempt can’t count any more" : "This attempt doesn’t count",
+      detail: i.aborted.reason,
+      tone: "red",
+    };
+    if (i.aborted.early) buttons.push({ id: "keep-watching", label: "Keep watching", tone: "orange" });
     if (i.canRetry) buttons.push({ id: "retry", label: "Try again", tone: "blue" });
   } else if (i.complete) {
     alert = { title: i.complete.title, detail: "Take the headset off for the full summary.", tone: "green" };
@@ -78,10 +107,11 @@ export function sessionHudModel(i: SessionHudInput): HudModel {
   if (!i.aborted && !i.complete) {
     buttons.push({ id: "stop", label: i.stopLabel, tone: "red", disabled: !i.canStop });
   }
+  const notice = barNotice(i);
   return {
     test: i.test,
     state: i.phase,
-    ...(i.notice ? { notice: { text: i.notice.text, warning: i.notice.tone === "warning" } } : {}),
+    ...(notice ? { notice } : {}),
     coins: i.coins,
     score: i.chip,
     prompts: i.aborted || i.complete ? [] : i.banners.map(promptRow),

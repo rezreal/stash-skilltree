@@ -144,6 +144,8 @@ export function createPromptRunner(specs: PromptSpec[], opts?: PromptRunnerOptio
   let person: PersonFrame | undefined;
   let box: VideoBox | undefined;
 
+  const replayPoint = (spec: PromptSpec): number => Math.max(0, spec.start - lead);
+
   function makeCheck(spec: PromptSpec, nowMs: number): Check | undefined {
     switch (spec.check) {
       case "gaze":
@@ -187,7 +189,7 @@ export function createPromptRunner(specs: PromptSpec[], opts?: PromptRunnerOptio
     } else if (allowReplay && replayAllowed(e.spec) && e.replays < maxReplays) {
       e.phase = "replaying";
       e.replays++;
-      out.requests.push({ type: "seek", to: Math.max(0, e.spec.start - lead) });
+      out.requests.push({ type: "seek", to: replayPoint(e.spec) });
     } else {
       e.phase = "failed";
       out.results.push({ markerId: e.spec.markerId, passed: false });
@@ -335,6 +337,8 @@ export function createPromptRunner(specs: PromptSpec[], opts?: PromptRunnerOptio
           progress: e.phase === "passed" ? 1 : (r?.progress ?? 0),
           replays: e.replays,
         };
+        const pending = e.phase === "upcoming" || e.phase === "active";
+        if (e.phase === "replaying" || (pending && replayAllowed(e.spec) && e.replays < maxReplays)) p.replayTo = replayPoint(e.spec);
         if (r?.detail !== undefined) p.detail = r.detail;
         if (r?.share !== undefined) p.share = r.share;
         if (e.phase === "active" && r?.hint !== undefined) p.hint = r.hint;

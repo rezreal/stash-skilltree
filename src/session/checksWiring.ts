@@ -37,8 +37,9 @@ import { isSpeechCheck } from "../checks/schedule.ts";
 import { combineAttention, presencePauseText, presenceReasonText } from "../checks/attention.ts";
 import { promptAttentionText } from "../checks/wording.ts";
 import type { MarkerInput } from "../core/types.ts";
+import type { PendingPrompt } from "../play/outlook.ts";
 import { activeAt, promptSpecs } from "../prompts/specs.ts";
-import type { PromptSpec } from "../prompts/types.ts";
+import type { PromptProgress, PromptSpec } from "../prompts/types.ts";
 import { graceText, pauseReasonText, SPIRAL_CENTRE_TEXT, type AttentionReading, type PauseText } from "../player/gazeView.ts";
 
 /** PresenceInfo or anything shaped like it */
@@ -200,6 +201,29 @@ export function calloutText(texts: AttentionTexts, abortIn?: string): { title: s
   }
   if (texts.lookAway) return { title: texts.back, detail: `Paused · aborts in ${abortIn}` };
   return { title: texts.pause.title, detail: `${texts.back} · aborts in ${abortIn}` };
+}
+
+/**
+ * The runner's prompts without a final result, for the session's outlook.
+ * Open: answered right now, waiting for its replay, or rewound for its second
+ * try and about to start again. `uncheckable` as in usePromptChecks.
+ */
+export function pendingPrompts(
+  progress: readonly PromptProgress[],
+  uncheckable: (spec: PromptSpec) => string | undefined,
+): PendingPrompt[] {
+  const out: PendingPrompt[] = [];
+  for (const p of progress) {
+    if (p.phase === "passed" || p.phase === "failed") continue;
+    out.push({
+      markerId: p.spec.markerId,
+      start: p.spec.start,
+      open: p.phase !== "upcoming" || p.replays > 0,
+      checkable: uncheckable(p.spec) === undefined,
+      ...(p.replayTo !== undefined ? { replayTo: p.replayTo } : {}),
+    });
+  }
+  return out;
 }
 
 /** What the score feed needs of useTrackSession's TrackHandle. */

@@ -94,6 +94,17 @@ describe("createPromptRunner", () => {
     assert.deepEqual(e.results, [{ markerId: "m1", passed: true }]);
   });
 
+  it("progress says where a miss would seek back to, until the replay is used", () => {
+    const r = createPromptRunner([GAZE, spec({ markerId: "long", check: "gaze", target: "screen_center", start: 30, end: 60, holdSec: 2 })]);
+    r.setVideoBox(BOX);
+    assert.equal(phase(r).replayTo, 9);
+    assert.equal(phase(r, "long").replayTo, undefined); // long windows only count
+    play(r, 9, 15, away(r));
+    assert.deepEqual([phase(r).phase, phase(r).replayTo], ["replaying", 9]);
+    play(r, 9, 12, away(r), 20_000);
+    assert.deepEqual([phase(r).phase, phase(r).replays, phase(r).replayTo], ["active", 1, undefined]);
+  });
+
   it("replays: 0 fails straight away", () => {
     const r = createPromptRunner([GAZE], { replays: 0 });
     r.setVideoBox(BOX);

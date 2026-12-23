@@ -89,6 +89,10 @@ export interface SessionState {
   policy: WatchPolicy;
   phase: SessionPhase;
   abortReason?: AbortReason;
+  /** aborted before the end because passing had become impossible (src/play/outlook.ts) */
+  early?: true;
+  /** after an early abort the viewer kept watching: the video plays on, nothing counts */
+  unscored?: true;
   /** scene duration in seconds; 0 if unknown (then maxVideoTime is used) */
   durationSec: number;
   startedAtMs: number;
@@ -142,7 +146,10 @@ export type SessionEvent =
   /** latest overall track score 0..1 (TrackScore.overall); replaces the previous one */
   | { type: "track"; score: number }
   | { type: "ended"; nowMs: number }
-  | { type: "abort"; reason: AbortReason; nowMs?: number };
+  /** early: passing had become impossible, the viewer may keep watching unscored */
+  | { type: "abort"; reason: AbortReason; nowMs?: number; early?: true }
+  /** after an early abort: watch on without anything counting */
+  | { type: "keepWatching" };
 
 /** per-rule scores 0..1; a rule without data is left out (not scored) */
 export interface QualityScores {

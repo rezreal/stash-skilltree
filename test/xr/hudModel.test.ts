@@ -49,6 +49,24 @@ describe("sessionHudModel", () => {
     assert.deepEqual(m.prompts, []);
   });
 
+  it("the rule at risk takes the bar's text, after a warning to act on and before hints", () => {
+    const risk = { text: "Attention: 9 seconds left to lose", danger: true };
+    assert.deepEqual(sessionHudModel({ ...BASE, risk }).notice, { text: "■ Attention: 9 seconds left to lose", warning: true, danger: true });
+    assert.deepEqual(sessionHudModel({ ...BASE, risk: { ...risk, danger: false } }).notice, { text: "▲ Attention: 9 seconds left to lose", warning: true });
+    assert.match(sessionHudModel({ ...BASE, risk, notice: { text: "Look at the centre", tone: "info" } }).notice!.text, /^■/);
+    assert.equal(sessionHudModel({ ...BASE, risk, notice: { text: "Look back", tone: "warning" } }).notice!.text, "Look back");
+  });
+
+  it("stopped early: Keep watching or Try again; then only the label and Try again", () => {
+    const m = sessionHudModel({ ...BASE, aborted: { reason: "You missed too many prompts to pass this one.", early: true } });
+    assert.match(m.alert!.title, /can’t count any more/);
+    assert.deepEqual(m.buttons.map((b) => b.id), ["keep-watching", "retry"]);
+    const on = sessionHudModel({ ...BASE, unscored: true });
+    assert.equal(on.state.label, "Not counted");
+    assert.deepEqual([on.alert, on.score, on.notice, on.prompts], [undefined, undefined, undefined, []]);
+    assert.deepEqual(on.buttons.map((b) => b.id), ["retry"]);
+  });
+
   it("complete: no buttons", () => {
     const m = sessionHudModel({ ...BASE, complete: { title: "Clip complete" } });
     assert.equal(m.alert?.title, "Clip complete");

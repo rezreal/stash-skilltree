@@ -17,6 +17,11 @@
 // - a complete session is committed once; stopping a loop saves its
 //   exposure (so does leaving the page with unsaved loop minutes)
 // - Esc / stop() aborts (loops: saves)
+// - every tick asks how the clip is going (../play/outlook.ts, shown by the
+//   score chip). Once it can't pass any more it is aborted right there, once
+//   (not while a prompt, spend prompt or mail draft is open, never for loops
+//   or in test mode). The viewer may keep watching: the session stays aborted,
+//   so the rest of the clip is a plain viewing that can't save anything
 // Nothing is written for any other ending: the session is a transaction.
 // Every write goes through the SessionWriter of ./writes.ts; with persist:
 // false (test mode) there is none, so a complete session ends in a preview
@@ -24,12 +29,18 @@
 import type { Graph, NodeKey, Progress, SceneInput, Visibility } from "../core/types.ts";
 import {
   buildCommit,
+  answeringPrompt,
   createSession,
   exposureTarget,
   exposureTotal,
   isTerminal,
+  OUTLOOK_START,
   policyForScene,
+  sessionOutlook,
   step,
+  watchOutlook,
+  type Outlook,
+  type PendingPrompt,
 } from "../play/index.ts";
 import type { Ledger, PromptResult, SessionCommit, SessionState, SpendEvent, Streak, WatchPolicy } from "../play/types.ts";
 import { errorText } from "../player/common.tsx";
@@ -97,6 +108,8 @@ export interface SkilltreeSessionInput {
    * is open: those are looked at.
    */
   centreRegion?: () => Region | undefined;
+  /** the prompt checks' prompts without a final result (checksWiring's pendingPrompts); mail prompts are added here */
+  pendingPrompts?: () => PendingPrompt[];
 }
 
 export interface SkilltreeSession {
@@ -109,7 +122,11 @@ export interface SkilltreeSession {
   /** adds the gaze regions to the performers; undefined in test mode */
   saveGazeRegions: SessionWriter["saveGazeRegions"] | undefined;
   session: SessionState;
-  /** balance minus what this session spent so far */
+  /** how the clip is going: the rule closest to failing and its room */
+  outlook: Outlook;
+  /** after an early stop: watch on from here without anything counting */
+  keepWatching: () => void;
+  /** balance minus what this session spent so far (an aborted one spent nothing) */
   balance: number;
   attention: AttentionSource;
   spends: SpendPrompt[];
@@ -192,7 +209,7 @@ export function useSkilltreeSession(input: SkilltreeSessionInput): SkilltreeSess
   saveRef.current = save;
   const [, forceTick] = React.useState(0);
 
-  const balance = start.ledger.balance - spentInSession(session.spends);
+  const balance = start.ledger.balance - (session.phase === "aborted" ? 0 : spentInSession(session.spends));
   const balanceRef = React.useRef(balance);
   balanceRef.current = balance;
   // gaze over the player while a tracker is connected, focus + activity otherwise
@@ -205,6 +222,9 @@ export function useSkilltreeSession(input: SkilltreeSessionInput): SkilltreeSess
   adjustRef.current = input.adjustAttention;
   const beforeEndRef = React.useRef(input.beforeEnd);
   beforeEndRef.current = input.beforeEnd;
+  const pendingRef = React.useRef(input.pendingPrompts);
+  pendingRef.current = input.pendingPrompts;
+  const outlookRef = React.useRef(OUTLOOK_START);
   const baseRead = attention.read;
   const readAttention = React.useCallback(
     (nowMs: number): boolean => {
@@ -307,9 +327,35 @@ export function useSkilltreeSession(input: SkilltreeSessionInput): SkilltreeSess
           pauseVideo();
         }
       }
+
+      // how it is going, and whether it can still pass (the state with this tick in it)
+      const now = sessionRef.current;
+      if (isTerminal(now)) return;
+      const d = handle.duration();
+      const pending = pendingRef.current?.() ?? [];
+      for (const m of mails) {
+        if (!mailsDoneRef.current.has(m.marker.id)) {
+          pending.push({ markerId: m.marker.id, start: m.window.start, open: false, checkable: true, sure: true });
+        }
+      }
+      const outlook = sessionOutlook(now, { pending, durationSec: d, loop: exposureOnly });
+      const blocked = !!openSpendRef.current || !!openMailRef.current || answeringPrompt(pending);
+      const watch = watchOutlook(outlookRef.current, outlook, nowMs, blocked);
+      outlookRef.current = watch;
+      // test mode can seek back and win time again, and is there to try every check: it only says so
+      if (watch.stop && writer) dispatch({ type: "abort", reason: watch.stop, nowMs, early: true });
     }, TICK_MS);
     return () => window.clearInterval(id);
-  }, [handle, readAttention, spends, decideSpend, mails, scene, pauseVideo]);
+  }, [handle, readAttention, spends, decideSpend, mails, scene, pauseVideo, exposureOnly, writer]);
+
+  // the session stays aborted, so from here on every event is ignored and
+  // locks, checks, camera and microphone stay released
+  const keepWatching = React.useCallback(() => {
+    const s = sessionRef.current;
+    if (!s.early || s.unscored) return;
+    dispatch({ type: "keepWatching" });
+    playVideo();
+  }, [playVideo]);
 
   // the session asks to pause (inattention) or resume
   React.useEffect(() => {
@@ -489,6 +535,8 @@ export function useSkilltreeSession(input: SkilltreeSessionInput): SkilltreeSess
     persists: writer !== undefined,
     saveGazeRegions: writer?.saveGazeRegions,
     session,
+    outlook: outlookRef.current.shown,
+    keepWatching,
     balance,
     attention,
     spends,

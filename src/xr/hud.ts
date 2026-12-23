@@ -4,12 +4,12 @@
 // isn't visible in an immersive session, so this is the viewer's only view
 // of the session: state, coins, score, the active prompts, the pause / grace
 // alert, and the few buttons that matter there (Stop, the spend prompt,
-// Try again). Pure: a model, a layout, a renderer over a minimal 2D-context
+// Keep watching, Try again). Pure: a model, a layout, a renderer over a minimal 2D-context
 // interface and a hit test, so all of it runs under node --test.
 
 export type HudTone = "blue" | "orange" | "red" | "muted" | "gold" | "green";
 
-export type HudAction = "stop" | "spend-accept" | "spend-decline" | "retry";
+export type HudAction = "stop" | "spend-accept" | "spend-decline" | "retry" | "keep-watching";
 
 export interface HudButton {
   id: HudAction;
@@ -33,10 +33,12 @@ export interface HudModel {
   /** test mode: nothing is saved */
   test: boolean;
   state: { label: string; tone: HudTone };
-  notice?: { text: string; warning: boolean };
+  /** danger: the clip is about to fail */
+  notice?: { text: string; warning: boolean; danger?: boolean };
   /** formatted balance */
   coins: string;
-  score: { value: string; label: string; tone: HudTone };
+  /** absent while nothing is scored (watching on after an early stop) */
+  score?: { value: string; label: string; tone: HudTone };
   prompts: HudPrompt[];
   /** a pause, grace warning, spend prompt or the clip's end, big and centred */
   alert?: { title: string; detail?: string; tone: HudTone };
@@ -196,12 +198,12 @@ export function drawHud(ctx: Ctx2D, model: HudModel, layout: HudLayout): void {
   x += 32;
   x += text(ctx, model.state.label, x, cy, 420, 38, TEXT, 600) + 32;
   const right = bar.x + bar.w - 24;
-  const scoreW = text(ctx, model.score.value, right, cy, 260, 36, TONE[model.score.tone], 700, "right");
-  const coinsRight = right - scoreW - 40;
+  const scoreW = model.score ? text(ctx, model.score.value, right, cy, 260, 36, TONE[model.score.tone], 700, "right") + 40 : 0;
+  const coinsRight = right - scoreW;
   const coinsW = text(ctx, `${model.coins} coins`, coinsRight, cy, 300, 34, TONE.gold, 600, "right");
   if (model.notice) {
     const maxW = coinsRight - coinsW - 32 - x;
-    if (maxW > 80) text(ctx, model.notice.text, x, cy, maxW, 30, model.notice.warning ? TONE.orange : SOFT, 500);
+    if (maxW > 80) text(ctx, model.notice.text, x, cy, maxW, 30, model.notice.danger ? TONE.red : model.notice.warning ? TONE.orange : SOFT, model.notice.danger ? 700 : 500);
   }
 
   if (layout.alert && model.alert) {

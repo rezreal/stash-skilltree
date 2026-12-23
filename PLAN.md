@@ -20,7 +20,8 @@ Mockup: https://claude.ai/artifact/3w16htoe4NSEi9kctwkWAE (private)
 - **Progress lives on scenes and tags**, so balance, depth and streaks are
   derived from data, never stored twice.
 - **A viewing session is a transaction.** Nothing is written until a clip is
-  completed. Abort (Esc, auto-abort, tab close, crash) means it didn't happen.
+  completed. Abort (Esc, auto-abort, a clip that can't pass any more, tab close,
+  crash) means it didn't happen.
 - **Coins are strictly virtual.** No way to buy or export them.
 - Works behind a reverse proxy with a path prefix: every request is built from
   stash's `<base href>`.
@@ -259,6 +260,44 @@ Watch policy = rules composed per scene from its tags:
   window); none during a spend prompt or an open mail draft. Toy Sync
   rate-limits nudges (cooldown, per-minute cap) and only e-stim devices at
   their calibrated nudge level act on them.
+
+- **How it is going, and stopping early** (`src/play/outlook.ts`) — every tick
+  works out how much room each rule has left. The score chip in the top bar
+  shows the rule closest to failing, in three states that differ in shape and
+  words as well as color: on track (a dot and the score, quiet), getting close
+  (triangle), about to fail (octagon, filled). Visual only.
+  - Attention: the seconds that may still be missed. Close from half of the
+    allowance (at most 60 s), about to fail from 10 s (on short clips a fifth
+    of the allowance, at least the grace period). One look away costs about
+    2 s before the clip pauses, so 10 s is a handful of them.
+  - Prompts: how many more may be missed, counting prompts checkable now.
+    Close at one, about to fail at none, and only once one was missed. Where
+    every prompt is needed and none was missed, only a prompt on its last try
+    warns. Mail drafts can't be missed.
+  - Track: close from 5 points above `trackMin`, about to fail below it in the
+    clip's last quarter. It can recover, so the verdict stays at the end.
+  - Exposure adds up over visits and never warns.
+  - A worse state shows at once (track after 3 s), a better one after 3 s.
+  - Once passing is impossible the clip is aborted right there, with why and
+    Keep watching / Try again / Back to choices. Certain means: attending
+    everything from here on, or from the earliest point a prompt replay can
+    still seek back to, isn't enough; or passing every undecided prompt isn't,
+    those not checkable right now included. An unknown duration never fails
+    early. It has to last 1 s and waits while a checkable prompt is answered
+    or replayed, or a spend prompt or mail draft is open.
+  - It is an ordinary abort: coins sent and mails written in the attempt are
+    dropped with it, nothing is stored. **Keep watching** leaves the session
+    aborted (`unscored`), so no later event can count: no checks, pauses,
+    locks (speed included), nudges, camera or microphone, no second question,
+    no summary. "Not counted" stays in the corner.
+  - Loops (exposure without attention or track) never stop early, whatever
+    their prompts say, because stopping one saves its minutes. Exposure with
+    track saves minutes only when the clip passes, so it may stop.
+  - Test mode only says "a real clip would stop here": it can seek back and win
+    time again, and is there to try every check.
+  - Headset HUD: the rule at risk in the bar, Keep watching and Try again as
+    buttons. Back to choices isn't there: the choice screen is on the page,
+    which can't be seen in an immersive session.
 
 - **Gaze regions** — with a real eye tracker (not the mouse stand-in) and
   video analysis on, MediaPipe pose + face run on the clip at ~2 Hz (the

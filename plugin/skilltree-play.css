@@ -2044,6 +2044,20 @@
 .skilltree-play .stp-sp-stop:focus-visible,
 .skilltree-play .stp-sp-close:focus-visible { outline: 2px solid var(--st-text); outline-offset: 2px; }
 
+/* how the clip is going: quiet on track; close = outlined, about to fail = filled (the icon and
+   the words change too). Nothing moves or fades, so there is nothing to tone down for reduced motion */
+.skilltree-play .stp-sp-score svg { flex: none; }
+.skilltree-play .stp-sp-score.is-close { border-color: currentColor; font-weight: 600; }
+.skilltree-play .stp-sp-score.is-danger { background: #a52a24; border-color: #ff9d96; color: #fff; font-weight: 700; }
+
+/* stopped early; if it is taller than a small player its top stays reachable */
+.skilltree-play.stp-sp .stp-sp-early { justify-content: safe center; }
+
+/* watching on after an early stop: the label stays, the ways out go with stash's controls */
+.skilltree-play .stp-sp-bar.is-unscored { align-self: flex-start; min-height: 32px; padding: 3px 12px; }
+.skilltree-play .stp-sp-unscored-actions .stp-sp-chip { color: var(--st-text); text-decoration: none; }
+.video-js.vjs-user-inactive.vjs-playing .skilltree-play .stp-sp-unscored-actions:not(:focus-within) { display: none; }
+
 .skilltree-play .stp-sp-key {
   border: 1px solid var(--stp-line);
   border-radius: 4px;
@@ -2389,8 +2403,16 @@
   .skilltree-play .stp-sp-notice { flex-basis: 100%; order: 5; padding-bottom: 2px; }
   .skilltree-play .stp-sp-coins,
   .skilltree-play .stp-sp-key { display: none; }
+  /* the rule at risk gets a row of its own; the prompt banner moves down by it */
+  .skilltree-play .stp-sp-top.has-risk .stp-sp-actions { display: contents; }
+  .skilltree-play .stp-sp-top.has-risk .stp-sp-score { flex: 1 1 100%; justify-content: center; order: 4; white-space: normal; }
+  .skilltree-play .stp-sp-top.has-risk ~ .stp-sp-prompt { top: 92px; }
+  .skilltree-play .stp-sp-top.has-risk.has-notice ~ .stp-sp-prompt { top: 128px; }
   .skilltree-play.stp-sp .stp-overlay { gap: 8px; padding: 10px; }
   .skilltree-play.stp-sp .stp-overlay-title { font-size: 17px; }
+  .skilltree-play.stp-sp .stp-sp-early .stp-btn { font-size: 13px; min-height: 36px; padding: 4px 9px; }
+  .skilltree-play.stp-sp .stp-sp-early .stp-overlay-actions { gap: 6px; }
+  .skilltree-play .stp-sp-top:has(~ .stp-sp-early) { visibility: hidden; }
   .skilltree-play.stp-sp .stp-summary { gap: 10px; }
   .skilltree-play.stp-sp .stp-summary-title { font-size: 19px; }
   .skilltree-play.stp-sp .stp-dialog { gap: 10px; padding: 14px; }

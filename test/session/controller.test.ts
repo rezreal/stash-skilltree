@@ -121,17 +121,21 @@ describe("scoreChipView", () => {
     attendedFraction: 0.46,
   };
   it("shows the attended share still reachable for attention clips", () => {
-    assert.deepEqual(scoreChipView(state, DEFAULT_POLICY, true), { value: "max 96%", label: "attended at most, needs 90%", tone: "blue" });
-    assert.equal(scoreChipView(state, DEFAULT_POLICY, false).tone, "orange");
-    assert.equal(scoreChipView({ ...state, phase: "ready" }, DEFAULT_POLICY, false).tone, "blue");
+    assert.deepEqual(scoreChipView(state, DEFAULT_POLICY, true), { value: "max 96%", label: "attended at most, needs 90%", tone: "blue", level: "ok" });
+    // a glance away is the state label's to say, not the outlook's
+    assert.equal(scoreChipView(state, DEFAULT_POLICY, false).tone, "blue");
   });
-  it("turns orange once the threshold is out of reach", () => {
+  it("names the rule at risk; the tone follows the level", () => {
+    const close = scoreChipView(state, DEFAULT_POLICY, true, { level: "close", rule: "attention", text: "Attention: 4 seconds left to lose" });
+    assert.deepEqual([close.level, close.tone, close.risk], ["close", "orange", "Attention: 4 seconds left to lose"]);
+    assert.equal(scoreChipView(state, DEFAULT_POLICY, true, { level: "danger", rule: "prompts", text: "x" }).tone, "red");
+  });
+  it("once the threshold is out of reach; test mode adds that a real clip would stop", () => {
     const lost = { ...state, attended: [{ start: 12, end: 50 }] };
-    assert.deepEqual(scoreChipView(lost, DEFAULT_POLICY, true), {
-      value: "max 88%",
-      label: "attended at most, below the 90% needed",
-      tone: "orange",
-    });
+    const outlook = { level: "danger" as const, rule: "attention" as const, text: "Too much missed", failed: "attention-below-threshold" as const };
+    const chip = scoreChipView(lost, DEFAULT_POLICY, true, outlook);
+    assert.deepEqual([chip.value, chip.label, chip.risk], ["max 88%", "attended at most, below the 90% needed", "Too much missed"]);
+    assert.equal(scoreChipView(lost, DEFAULT_POLICY, true, outlook, true).risk, "Too much missed – a real clip would stop here");
   });
   it("shows exposure minutes for loops", () => {
     const loop = { ...DEFAULT_POLICY, rules: ["exposure" as const], minMinutes: 30 };

@@ -1,5 +1,6 @@
 // Session overlays over stash's scene player: inattention pause, spend
-// prompt, aborted, complete summary, loop saved.
+// prompt, aborted, stopped early (with "Keep watching" and the "Not counted"
+// bar that follows it), complete summary, loop saved.
 //
 // SpendDialog, CompleteSummary and LoopSaved are copied from
 // src/player/PlayerScreen.tsx (private there), adapted to the stash
@@ -26,7 +27,8 @@ import {
 import type { PauseText } from "../player/gazeView.ts";
 import { HoldButton } from "../player/HoldButton.tsx";
 import type { PlayData } from "../player/usePlayData.ts";
-import { abortReasonText, baseLabel, fogLabel, newlyCompleted, newlyVisible, seriesSummaryLine } from "../player/view.ts";
+import { abortReasonText, baseLabel, earlyStopText, fogLabel, newlyCompleted, newlyVisible, seriesSummaryLine } from "../player/view.ts";
+import { OverlayInteractive } from "../stashplayer/OverlayHost.tsx";
 import type { RuleResult } from "./controller.ts";
 import { freeSpendDefault, parseChosenSpend } from "../player/markers.ts";
 import type { OpenSpend, SaveState, StartSnapshot } from "./useSkilltreeSession.ts";
@@ -163,7 +165,69 @@ export function SpendDialog(props: { open: OpenSpend; balance: number; onAccept:
   );
 }
 
-export function AbortedOverlay(props: { reason: AbortReason | undefined; onRetry: () => void; testResults?: RuleResult[] }) {
+/** "Nothing was saved.", and where the coins sent during the attempt went: nowhere */
+function NothingSaved(props: { spent: number }) {
+  return (
+    <div className="stp-small stp-muted">
+      Nothing was saved.{props.spent > 0 ? ` The ${formatCoins(props.spent)} stashcoins you sent stay in your balance.` : ""}
+    </div>
+  );
+}
+
+/**
+ * The clip was stopped before its end because it can't be passed any more.
+ * Keep watching goes on from here without anything counting.
+ */
+export function EarlyStopOverlay(props: { reason: AbortReason | undefined; spent: number; onKeepWatching: () => void; onRetry: () => void }) {
+  const { Link } = router();
+  return (
+    <div className="stp-overlay stp-sp-active stp-sp-early" role="alertdialog" aria-labelledby="stp-sp-early-title" aria-describedby="stp-sp-early-why">
+      <div id="stp-sp-early-title" className="stp-overlay-title">
+        This attempt can’t count any more
+      </div>
+      <div id="stp-sp-early-why" className="stp-soft">
+        {earlyStopText(props.reason)}
+      </div>
+      <NothingSaved spent={props.spent} />
+      <div className="stp-overlay-actions">
+        <button type="button" className="stp-btn stp-btn-orange" onClick={props.onKeepWatching}>
+          Keep watching
+        </button>
+        <button type="button" className="stp-btn stp-btn-outline" onClick={props.onRetry}>
+          Try again
+        </button>
+        <Link to={PLAY_ROUTE} className="stp-btn stp-btn-outline">
+          Back to choices
+        </Link>
+      </div>
+      <div className="stp-small stp-muted">If you keep watching, the rest plays without checks and nothing is saved.</div>
+    </div>
+  );
+}
+
+/** The top bar while an early-stopped clip is watched on: the label stays, the ways out hide with the controls. */
+export function NotCountedBar(props: { onRetry: () => void }) {
+  const { Link } = router();
+  return (
+    <div className="stp-sp-top">
+      <div className="stp-sp-bar is-unscored">
+        <span className="stp-sp-state stp-tone-muted" role="status" title="You are watching without checks; nothing is saved">
+          Not counted
+        </span>
+        <OverlayInteractive className="stp-sp-actions stp-sp-unscored-actions">
+          <button type="button" className="stp-sp-chip" onClick={props.onRetry}>
+            Try again
+          </button>
+          <Link to={PLAY_ROUTE} className="stp-sp-chip">
+            Back to choices
+          </Link>
+        </OverlayInteractive>
+      </div>
+    </div>
+  );
+}
+
+export function AbortedOverlay(props: { reason: AbortReason | undefined; spent: number; onRetry: () => void; testResults?: RuleResult[] }) {
   const { Link } = router();
   return (
     <div className="stp-overlay stp-sp-active" role="alertdialog" aria-label="Aborted">
@@ -171,7 +235,7 @@ export function AbortedOverlay(props: { reason: AbortReason | undefined; onRetry
       <div className="stp-overlay-title">This attempt doesn’t count</div>
       <div className="stp-soft">{abortReasonText(props.reason)}</div>
       {props.testResults && <RuleResults results={props.testResults} />}
-      <div className="stp-small stp-muted">Nothing was saved.</div>
+      <NothingSaved spent={props.spent} />
       <div className="stp-overlay-actions">
         <Link to={PLAY_ROUTE} className="stp-btn stp-btn-orange">
           Back to choices

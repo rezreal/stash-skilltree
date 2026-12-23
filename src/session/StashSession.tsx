@@ -12,7 +12,8 @@
 //   and speed locks - but the session gets persist: false, so it has no
 //   writer (./writes.ts) and its end is a preview. The top bar shows TEST.
 // - SessionOverlay: one session (useSkilltreeSession) with a compact top
-//   banner (state, notices, coins, score chip -> sensors panel, Stop), the
+//   banner (state, notices, coins, score chip -> how the clip is going and
+//   the sensors panel, Stop), the
 //   overlays, a slim timeline above the control bar, the gaze dot, snap
 //   flashes and the gaze callout. The pause lock follows the policy.
 //   Opt-in: the viewer's own camera as a picture-in-picture (CameraPip).
@@ -28,6 +29,10 @@
 //   shown in the summary and added to the clip's performers once saved.
 // - Ranked clips (not exposure loops) go fullscreen on arrival while the
 //   Watch click still counts as a user activation (../stashplayer/autoFullscreen.ts).
+// - A clip that can't pass any more stops early (useSkilltreeSession) with a
+//   choice. Keep watching leaves the session aborted, so everything below that
+//   hangs on `finished` (camera, microphone, checks, locks, nudges, HUD Stop)
+//   stays off; only the "Not counted" bar is left.
 // Resources: the webcam is reference counted by the checks module and turns
 // off ~1 s after the session ends or the overlay unmounts (leaving the scene
 // page); usePromptChecks frees the microphone and the speech / vision models
@@ -50,7 +55,7 @@ import { router } from "../player/api.ts";
 import { CoinIcon, PLAY_ROUTE } from "../player/common.tsx";
 import { FlashOverlay } from "../player/FlashOverlay.tsx";
 import { formatCoins, formatCountdown } from "../player/format.ts";
-import { spendAmountFor } from "../player/markers.ts";
+import { spendAmountFor, spentInSession } from "../player/markers.ts";
 import { mailHoldAt } from "../player/mail.ts";
 import { GazeDot } from "../player/GazeDot.tsx";
 import { SensorsPanel } from "../player/SensorsPanel.tsx";
@@ -93,6 +98,7 @@ import {
   clipNeedsMic,
   eyesClosedLift,
   needsCameraGate,
+  pendingPrompts,
   presenceWanted,
   webcamRequiredHere,
   sessionAdjuster,
@@ -106,11 +112,20 @@ import { GazeCallout, useGazeCallout } from "./GazeCallout.tsx";
 import { GazeRegionsSummary, usePerformerRegions } from "./GazeRegionsSummary.tsx";
 import { MailDraft } from "./MailDraft.tsx";
 import { calloutAim } from "./gazeCallout.ts";
-import { AbortedOverlay, CompleteSummary, InattentionOverlay, LoopSaved, SpendDialog, TEST_NOT_SAVED } from "./overlays.tsx";
-import { CountsWhen, SlimTimeline, useRecentChange, useRecentHint } from "./panels.tsx";
+import {
+  AbortedOverlay,
+  CompleteSummary,
+  EarlyStopOverlay,
+  InattentionOverlay,
+  LoopSaved,
+  NotCountedBar,
+  SpendDialog,
+  TEST_NOT_SAVED,
+} from "./overlays.tsx";
+import { CountsWhen, ScoreChip, SlimTimeline, useRecentChange, useRecentHint } from "./panels.tsx";
 import { useSkilltreeSession } from "./useSkilltreeSession.ts";
 import { bannerViews } from "../checks/wording.ts";
-import { abortReasonText } from "../player/view.ts";
+import { abortReasonText, earlyStopText } from "../player/view.ts";
 import type { HudAction } from "../xr/hud.ts";
 import { sessionHudModel } from "../xr/hudModel.ts";
 import { canWatchInXR, useStashXR, useXRFocus, XRWatchButtons } from "../xr/useXRWatch.tsx";
@@ -408,11 +423,17 @@ function SessionOverlay(props: {
     adjustAttention,
     beforeEnd,
     centreRegion,
+    pendingPrompts: () => {
+      const c = checksRef.current;
+      return c ? pendingPrompts(c.progress(), c.uncheckable) : [];
+    },
     persist: !test,
   });
   const { session, policy, scene, openSpend, openMail, attention, exposureOnly } = s;
   reportTrackRef.current = s.reportTrack;
   const finished = isTerminal(session);
+  // stopped early and watched on: a plain viewing from here
+  const unscored = !!session.unscored;
   const snaps = useSnapEvents(scene.id, scene.interactive);
   const flashIntensity = useSnapFlashIntensity();
   const [panelOpen, setPanelOpen] = React.useState(false);
@@ -426,7 +447,7 @@ function SessionOverlay(props: {
   const lock = wantsPauseLock(policy, session.phase);
   React.useEffect(() => (lock ? lockUserPause(handle) : undefined), [handle, lock]);
   // ranked play runs at 1x: a faster clip would ask for less attention
-  React.useEffect(() => lockPlaybackRate(handle), [handle]);
+  React.useEffect(() => (unscored ? undefined : lockPlaybackRate(handle)), [handle, unscored]);
   // ranked play can't seek while it runs; test mode can, to try checks out of order
   const seekLocked = !test && !finished;
   React.useEffect(() => (seekLocked ? lockSeeking(handle) : undefined), [handle, seekLocked]);
@@ -574,7 +595,7 @@ function SessionOverlay(props: {
     test,
     ...(spiralHint && policy.rules.includes("attention") ? { hint: SPIRAL_CENTRE_TEXT } : {}),
   });
-  const chip = scoreChipView(session, policy, attendingNow);
+  const chip = scoreChipView(session, policy, attendingNow, finished ? undefined : s.outlook, test);
 
   const showInattention = session.phase === "paused" && session.pausedBy === "inattention" && !openSpend;
   const graceWarning = session.phase === "grace" && !openSpend;
@@ -609,7 +630,8 @@ function SessionOverlay(props: {
       phase: { label: phase.label, tone: phase.tone },
       ...(notice ? { notice } : {}),
       coins: formatCoins(s.balance),
-      chip,
+      chip: { value: chip.value, label: chip.label, tone: chip.tone },
+      ...(!finished && chip.risk ? { risk: { text: chip.risk, danger: chip.level === "danger" } } : {}),
       banners:
         checks.specs.length === 0
           ? []
@@ -643,7 +665,10 @@ function SessionOverlay(props: {
           }
         : {}),
       ...(openMail && !finished ? { mail: true } : {}),
-      ...(session.phase === "aborted" ? { aborted: { reason: abortReasonText(session.abortReason) } } : {}),
+      ...(session.phase === "aborted" && !unscored
+        ? { aborted: session.early ? { reason: earlyStopText(session.abortReason), early: true } : { reason: abortReasonText(session.abortReason) } }
+        : {}),
+      ...(unscored ? { unscored: true } : {}),
       ...(session.phase === "complete" ? { complete: { title: s.persists ? "Clip complete" : "Test complete" } } : {}),
       stopLabel,
       canStop,
@@ -653,6 +678,7 @@ function SessionOverlay(props: {
     if (a === "stop") {
       if (canStop) s.stop();
     } else if (a === "retry") props.onRetry();
+    else if (a === "keep-watching") s.keepWatching();
     else if (openSpend && (a === "spend-accept" || a === "spend-decline")) s.decideSpend(openSpend.prompt, a === "spend-accept");
   };
   useXRFocus({ xr: stashXR, enabled: true, sceneId: scene.id, getVideo, getModel: getHudModel, onAction: onHudAction });
@@ -685,84 +711,78 @@ function SessionOverlay(props: {
         />
       )}
 
-      <div className={`stp-sp-top${notice?.tone === "warning" ? " is-alert" : ""}`}>
-        <div className="stp-sp-bar">
-          {!s.persists && (
-            <span className="stp-test-tag" title={`${TEST_NOT_SAVED}: every check runs, nothing is written`}>
-              TEST
-            </span>
-          )}
-          <span className={`stp-sp-state stp-tone-${phase.tone}`} title={phase.hint}>
-            <span className="stp-sp-state-dot" aria-hidden="true" />
-            {phase.label}
-          </span>
-          {notice && (
-            <span className={`stp-sp-notice is-${notice.tone}`} role="status">
-              {notice.text}
-            </span>
-          )}
-          <span className="stp-spacer" />
-          <span className="stp-sp-coins" aria-label={`${formatCoins(s.balance)} stashcoins`}>
-            <CoinIcon size={14} strokeWidth={2.4} />
-            <span className="stp-mono">{formatCoins(s.balance)}</span>
-          </span>
-          <OverlayInteractive className="stp-sp-actions">
-            {!finished && <XRWatchButtons xr={stashXR} />}
-            {track && !finished && <SensorStatusChip onOpen={() => setPanelOpen(true)} />}
-            <button
-              type="button"
-              className={`stp-sp-chip stp-tone-${chip.tone}`}
-              onClick={() => setPanelOpen((o) => !o)}
-              aria-expanded={panelOpen}
-              aria-label={`${chip.value} ${chip.label}; sensors and score`}
-              title="Sensors and score"
-            >
-              <span className="stp-sp-chip-dot" aria-hidden="true" />
-              <span className="stp-mono">{chip.value}</span>
-            </button>
-            <button
-              type="button"
-              className="stp-sp-stop"
-              onClick={s.stop}
-              disabled={finished || s.save.status !== "idle"}
-              aria-keyshortcuts="Escape"
-              title={`${stopLabel} (Esc)`}
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true">
-                <rect x="5" y="5" width="14" height="14" rx="1" />
-              </svg>
-              <span>{stopLabel}</span>
-              <span className="stp-sp-key">Esc</span>
-            </button>
-          </OverlayInteractive>
-        </div>
-        {panelOpen && (
-          <OverlayInteractive className="stp-sp-panel">
-            <div className="stp-sp-panel-head">
-              <span className={`stp-strong stp-tone-${phase.tone}`}>{phase.label}</span>
-              <button type="button" className="stp-sp-close" onClick={() => setPanelOpen(false)} aria-label="Close">
-                ×
-              </button>
-            </div>
-            <p className="stp-small stp-muted stp-lh stp-sp-hint">{phase.hint}</p>
-            <CountsWhen session={session} policy={policy} prompts={s.prompts.length} previousExposureSec={previousExposure(scene)} />
-            <SensorsPanel
-              reading={attention.reading}
-              snapFlashes={flashIntensity > 0 ? snaps.length : 0}
-              distanceSensor={policy.rules.includes("track")}
-              track={track}
-              strokeCamera={scene.markers.some((m) => m.check === "action" && (m.action === "stroking" || m.action === "hands_off"))}
-            />
-            {sensorRows}
-            {cameraOn && (
-              <label className="stp-toggle stp-small">
-                <input type="checkbox" checked={showCamera} onChange={(e) => setShowCamera(e.currentTarget.checked)} />
-                Show my camera
-              </label>
+      {unscored ? (
+        <NotCountedBar onRetry={props.onRetry} />
+      ) : (
+        <div className={`stp-sp-top${notice?.tone === "warning" ? " is-alert" : ""}${notice ? " has-notice" : ""}${chip.risk ? " has-risk" : ""}`}>
+          <div className="stp-sp-bar">
+            {!s.persists && (
+              <span className="stp-test-tag" title={`${TEST_NOT_SAVED}: every check runs, nothing is written`}>
+                TEST
+              </span>
             )}
-          </OverlayInteractive>
-        )}
-      </div>
+            <span className={`stp-sp-state stp-tone-${phase.tone}`} title={phase.hint}>
+              <span className="stp-sp-state-dot" aria-hidden="true" />
+              {phase.label}
+            </span>
+            {notice && (
+              <span className={`stp-sp-notice is-${notice.tone}`} role="status">
+                {notice.text}
+              </span>
+            )}
+            <span className="stp-spacer" />
+            <span className="stp-sp-coins" aria-label={`${formatCoins(s.balance)} stashcoins`}>
+              <CoinIcon size={14} strokeWidth={2.4} />
+              <span className="stp-mono">{formatCoins(s.balance)}</span>
+            </span>
+            <OverlayInteractive className="stp-sp-actions">
+              {!finished && <XRWatchButtons xr={stashXR} />}
+              {track && !finished && <SensorStatusChip onOpen={() => setPanelOpen(true)} />}
+              <ScoreChip chip={chip} open={panelOpen} onToggle={() => setPanelOpen((o) => !o)} />
+              <button
+                type="button"
+                className="stp-sp-stop"
+                onClick={s.stop}
+                disabled={finished || s.save.status !== "idle"}
+                aria-keyshortcuts="Escape"
+                title={`${stopLabel} (Esc)`}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true">
+                  <rect x="5" y="5" width="14" height="14" rx="1" />
+                </svg>
+                <span>{stopLabel}</span>
+                <span className="stp-sp-key">Esc</span>
+              </button>
+            </OverlayInteractive>
+          </div>
+          {panelOpen && (
+            <OverlayInteractive className="stp-sp-panel">
+              <div className="stp-sp-panel-head">
+                <span className={`stp-strong stp-tone-${phase.tone}`}>{phase.label}</span>
+                <button type="button" className="stp-sp-close" onClick={() => setPanelOpen(false)} aria-label="Close">
+                  ×
+                </button>
+              </div>
+              <p className="stp-small stp-muted stp-lh stp-sp-hint">{phase.hint}</p>
+              <CountsWhen session={session} policy={policy} prompts={s.prompts.length} previousExposureSec={previousExposure(scene)} />
+              <SensorsPanel
+                reading={attention.reading}
+                snapFlashes={flashIntensity > 0 ? snaps.length : 0}
+                distanceSensor={policy.rules.includes("track")}
+                track={track}
+                strokeCamera={scene.markers.some((m) => m.check === "action" && (m.action === "stroking" || m.action === "hands_off"))}
+              />
+              {sensorRows}
+              {cameraOn && (
+                <label className="stp-toggle stp-small">
+                  <input type="checkbox" checked={showCamera} onChange={(e) => setShowCamera(e.currentTarget.checked)} />
+                  Show my camera
+                </label>
+              )}
+            </OverlayInteractive>
+          )}
+        </div>
+      )}
 
       {!finished && promptBanner && <div className="stp-sp-prompt">{promptBanner}</div>}
       {!finished && showCamera && cameraOn && <CameraPip viewer={viewer} onHide={() => setShowCamera(false)} />}
@@ -801,8 +821,16 @@ function SessionOverlay(props: {
         />
       )}
 
-      {session.phase === "aborted" && (
-        <AbortedOverlay reason={session.abortReason} onRetry={props.onRetry} testResults={testResults} />
+      {session.phase === "aborted" && !session.early && (
+        <AbortedOverlay reason={session.abortReason} spent={spentInSession(session.spends)} onRetry={props.onRetry} testResults={testResults} />
+      )}
+      {session.phase === "aborted" && session.early && !unscored && (
+        <EarlyStopOverlay
+          reason={session.abortReason}
+          spent={spentInSession(session.spends)}
+          onKeepWatching={s.keepWatching}
+          onRetry={props.onRetry}
+        />
       )}
 
       {session.phase === "complete" && (

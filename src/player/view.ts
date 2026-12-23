@@ -270,6 +270,16 @@ export function abortReasonText(reason: AbortReason | undefined): string {
   return reason !== undefined ? (ABORT_TEXT[reason] ?? "The session was stopped.") : "The session was stopped.";
 }
 
+const EARLY_STOP_TEXT: Partial<Record<AbortReason, string>> = {
+  "attention-below-threshold": "You missed too much of the clip to pass this one.",
+  "prompts-below-threshold": "You missed too many prompts to pass this one.",
+};
+
+/** why a clip was stopped before its end: passing had become impossible */
+export function earlyStopText(reason: AbortReason | undefined): string {
+  return (reason && EARLY_STOP_TEXT[reason]) ?? abortReasonText(reason);
+}
+
 export interface PhaseView {
   label: string;
   tone: "blue" | "orange" | "gold" | "muted" | "red";

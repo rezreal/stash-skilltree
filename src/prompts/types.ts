@@ -153,6 +153,8 @@ export interface PromptProgress {
   progress: number;
   /** replays used so far (max 1) */
   replays: number;
+  /** not decided yet and a miss would be replayed (or is about to be): the video second it seeks back to */
+  replayTo?: number;
   detail?: string;
   /** long gaze windows: share of the evidence time on target (see CheckResult.share) */
   share?: number;

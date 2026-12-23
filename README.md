@@ -48,6 +48,27 @@ missing. Prompts that are replayed or wait for you take extra time. Today's part
 of a daily series is always shown, with a note if it takes longer. The limit is
 off again on your next visit.
 
+## How a clip is going
+
+The chip at the top right of a clip shows whether you are still going to pass:
+
+- **On track:** a dot and your score, for example "max 97%", the share of the
+  clip you can still reach.
+- **Getting close:** a triangle and the rule with the least room, for example
+  "Attention: 28 seconds left to lose".
+- **About to fail:** a filled chip, for example "One more missed prompt fails
+  this clip".
+
+It only shows; it makes no sound and sends no nudge. Click it for the details.
+
+Once you can't pass any more, the clip pauses and says why. **Keep watching**
+plays on from there without checks: nothing is saved, and "Not counted" stays in
+the corner. **Try again** starts the clip over, and **Back to choices** leaves it.
+Coins you sent during the attempt stay in your balance. If replaying a missed
+prompt can still save the clip, it isn't stopped. A low track score only warns,
+and loops never stop, so their minutes are kept. Test mode doesn't stop either;
+the chip says where a real clip would.
+
 ## Test the webcam checks
 
 If a clip doesn't recognise something you do, open **Test the webcam**
@@ -293,9 +314,11 @@ mode), plus Skilltree's HUD under it.
   VR** or **Watch in AR** in the session's top bar. Auto-fullscreen is
   skipped in a headset when stash-webxr can host the clip.
 - **The HUD** (`src/xr/hud.ts`, `src/xr/hudModel.ts`) is a canvas showing
-  the state, stashcoins, the score, the active prompts, the pause, grace and
-  spend alerts and the clip's end. Its buttons are Stop, Send / Decline (spend
-  prompts) and Try again. A mail draft can only be written on the page.
+  the state, stashcoins, the score, the rule closest to failing, the active
+  prompts, the pause, grace and spend alerts and the clip's end. Its buttons are
+  Stop, Send / Decline (spend prompts), Keep watching (when a clip can't pass any
+  more) and Try again. Writing a mail draft and going back to the choices only
+  work on the page: take the headset off for those.
 - **Gaze:** head gaze on the XR video screen is mapped through `frameRect`
   onto the page video's box, so attention and gaze-region checks use the same
   rectangles as on the desktop.

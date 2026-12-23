@@ -3,6 +3,7 @@
 // lock applies, how long a spend prompt stays open, what the compact banner
 // and the score chip say. Tested under node --test.
 import type { Id, SceneInput } from "../core/types.ts";
+import type { Outlook, OutlookLevel } from "../play/outlook.ts";
 import { exposureTarget, exposureTotal, isTerminal, reachableFraction } from "../play/session.ts";
 import type { SessionPhase, SessionState, WatchPolicy } from "../play/types.ts";
 import type { SpendPrompt } from "../player/markers.ts";
@@ -126,31 +127,53 @@ export interface ScoreChipView {
   value: string;
   /** what the value is, for the label */
   label: string;
-  tone: "blue" | "orange" | "muted";
+  tone: "blue" | "orange" | "red" | "muted";
+  level: OutlookLevel;
+  /** the rule at risk and the room left; undefined while on track */
+  risk?: string;
 }
 
+/** the three states in words (the chip's shape and text differ too, not only its colour) */
+export const LEVEL_LABEL: Record<OutlookLevel, string> = {
+  ok: "On track",
+  close: "Getting close",
+  danger: "About to fail",
+};
+
+/** what test mode adds when a clip can't pass any more: it isn't stopped there */
+export const TEST_WOULD_STOP = "a real clip would stop here";
+
 /**
- * The small chip that opens the sensors panel: the score that decides the
- * clip (attended share, or exposure minutes for loops) and whether
- * attention is with the video right now.
+ * The small chip that opens the sensors panel and says how the clip is going.
+ * On track: the score that decides it (attended share still reachable, or
+ * exposure minutes for loops). Otherwise the rule closest to failing and the
+ * room it has left (src/play/outlook.ts).
  */
 export function scoreChipView(
   state: SessionState,
   policy: Pick<WatchPolicy, "rules" | "attentionMin" | "minMinutes">,
   attending: boolean,
+  outlook: Outlook = { level: "ok", text: "" },
+  test = false,
 ): ScoreChipView {
+  const { level } = outlook;
+  const view = {
+    level,
+    ...(level !== "ok" ? { risk: test && outlook.failed ? `${outlook.text} – ${TEST_WOULD_STOP}` : outlook.text } : {}),
+  };
+  const tone = level === "danger" ? "red" : level === "close" ? "orange" : "blue";
   if (policy.rules.includes("attention")) {
     // the share still reachable, not the share so far: it shows right away
     // whether the rest of the clip can still make the threshold
     const reachable = reachableFraction(state);
     const lost = reachable < policy.attentionMin;
-    const below = state.phase !== "ready" && !attending;
     return {
       value: `max ${formatPercent(reachable)}`,
       label: lost
         ? `attended at most, below the ${formatPercent(policy.attentionMin)} needed`
         : `attended at most, needs ${formatPercent(policy.attentionMin)}`,
-      tone: lost || below ? "orange" : "blue",
+      tone,
+      ...view,
     };
   }
   if (policy.rules.includes("exposure")) {
@@ -158,10 +181,11 @@ export function scoreChipView(
     return {
       value: policy.minMinutes ? `${min}/${policy.minMinutes} min` : `${min} min`,
       label: "exposure",
-      tone: "blue",
+      tone,
+      ...view,
     };
   }
-  return { value: attending ? "with you" : "away", label: "attention", tone: attending ? "blue" : "muted" };
+  return { value: attending ? "with you" : "away", label: "attention", tone: level === "ok" && !attending ? "muted" : tone, ...view };
 }
 
 /** the loop's minutes are worth saving on the way out (stop, leaving the page) */

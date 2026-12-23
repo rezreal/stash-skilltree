@@ -1,13 +1,15 @@
 // Status pieces of the session overlay: the "Counts when" panel (copied
 // from src/player/PlayerScreen.tsx, which is going away; plus the track
-// rule's row), the slim
+// rule's row), the score chip (how the clip is going), the slim
 // timeline above stash's control bar and useRecentChange.
 import type { SceneInput } from "../core/types.ts";
+import type { OutlookLevel } from "../play/outlook.ts";
 import { reachableFraction } from "../play/session.ts";
 import type { SessionState, WatchPolicy } from "../play/types.ts";
 import { formatDuration, formatPercent } from "../player/format.ts";
 import { timelineDots, timelineSegments } from "../player/timeline.ts";
 import { policyLabel, promptsNeeded } from "../player/view.ts";
+import { LEVEL_LABEL, type ScoreChipView } from "./controller.ts";
 
 export function CountsWhen(props: { session: SessionState; policy: WatchPolicy; prompts: number; previousExposureSec: number }) {
   const { session, policy } = props;
@@ -121,6 +123,45 @@ export function SlimTimeline(props: {
         <div key={d.markerId} className={`stp-tl-dot is-${d.kind} is-${d.state}`} style={{ left: `${d.left}%` }} title={`${d.title} · ${d.state}`} />
       ))}
     </div>
+  );
+}
+
+/** the state's shape: a dot, a triangle, an octagon, so it doesn't hang on the color */
+function LevelIcon(props: { level: OutlookLevel }) {
+  if (props.level === "ok") return <span className="stp-sp-chip-dot" aria-hidden="true" />;
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={props.level === "close" ? "M12 3 22 21H2Z" : "M8 2h8l6 6v8l-6 6H8l-6-6V8Z"} />
+      <path d={props.level === "close" ? "M12 10v5M12 18v.01" : "M12 7v6M12 17v.01"} />
+    </svg>
+  );
+}
+
+/**
+ * How the clip is going, and the button for the sensors panel. On track: just
+ * the score. Otherwise the rule closest to failing and the room it has left.
+ */
+export function ScoreChip(props: { chip: ScoreChipView; open: boolean; onToggle: () => void }) {
+  const { chip } = props;
+  const state = LEVEL_LABEL[chip.level];
+  return (
+    <>
+      <button
+        type="button"
+        className={`stp-sp-chip stp-sp-score is-${chip.level} stp-tone-${chip.tone}`}
+        onClick={props.onToggle}
+        aria-expanded={props.open}
+        aria-label={`${state}: ${chip.risk ? `${chip.risk}. ` : ""}${chip.value} ${chip.label}; sensors and score`}
+        title={`${state} · ${chip.value} ${chip.label}`}
+      >
+        <LevelIcon level={chip.level} />
+        {chip.risk ? <span>{chip.risk}</span> : <span className="stp-mono">{chip.value}</span>}
+      </button>
+      {/* announced when the state changes, not with every second */}
+      <span className="sr-only" role="status">
+        {chip.level === "ok" ? "" : state}
+      </span>
+    </>
   );
 }
 

@@ -4,6 +4,8 @@
 //
 // Phases: ready -> playing <-> grace -> paused (by inattention) -> aborted,
 // paused (by user) has no abort timer; ended -> complete | aborted.
+// An early abort (passing had become impossible, outlook.ts) can be followed
+// by keepWatching: the state stays aborted, so nothing can count any more.
 // Nothing here writes anywhere; see commit.ts for complete sessions.
 
 import type { SceneInput } from "../core/types.ts";
@@ -225,11 +227,15 @@ function upsertPrompt(list: PromptResult[], r: PromptResult): PromptResult[] {
 
 /**
  * Advances the session. Terminal phases (aborted, complete) ignore every
- * event. pauseRequested / resumeRequested are one-shot flags, cleared at the
+ * event (keepWatching only marks an early abort as watched on). pauseRequested / resumeRequested are one-shot flags, cleared at the
  * start of each step.
  */
 export function step(state: SessionState, event: SessionEvent): SessionState {
   const s: SessionState = { ...state, pauseRequested: false, resumeRequested: false };
+  if (event.type === "keepWatching") {
+    if (s.phase === "aborted" && s.early) s.unscored = true;
+    return s;
+  }
   if (isTerminal(s)) return s;
   switch (event.type) {
     case "play":
@@ -261,7 +267,7 @@ export function step(state: SessionState, event: SessionEvent): SessionState {
       if (Number.isFinite(event.score)) s.track = Math.max(0, Math.min(1, event.score));
       return s;
     case "abort":
-      return abort(s, event.reason, event.nowMs);
+      return { ...abort(s, event.reason, event.nowMs), ...(event.early ? { early: true as const } : {}) };
     case "ended": {
       s.lastNowMs = event.nowMs;
       const failed = evaluateRules(s);
