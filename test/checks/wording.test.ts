@@ -31,6 +31,7 @@ describe("prompt wording", () => {
     assert.equal(actionWords("sniff"), "Hand to your nose");
     assert.equal(actionWords("slap_face"), "Slap your cheek");
     assert.equal(actionWords("kiss_screen"), "Kiss the screen");
+    assert.equal(actionWords("hug_self"), "Hug yourself");
     assert.equal(actionWords("hand_on_throat"), "Hand on your throat");
     for (const a of PROMPT_ACTIONS) assert.doesNotMatch(actionWords(a), /_/);
   });

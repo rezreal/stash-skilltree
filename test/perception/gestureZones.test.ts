@@ -3,7 +3,7 @@
 // steadying, at the 15 Hz of an action prompt.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cheekOutline, handToCheekReach, locateHead, throatOutline } from "../../src/perception/gestureZones.ts";
+import { cheekHands, cheekOutline, locateHead, throatOutline } from "../../src/perception/gestureZones.ts";
 import { createViewerFrameMapper, type ViewerResults } from "../../src/perception/viewerFrame.ts";
 import { createActionCheck, ACTION_HINTS } from "../../src/prompts/actionCheck.ts";
 import { promptSpecs } from "../../src/prompts/specs.ts";
@@ -26,6 +26,8 @@ interface Scene {
   /** neither model is sure of the hand: the pose only guesses where it is */
   handUnsure?: boolean;
   fist?: boolean;
+  /** the other hand does the same on its side */
+  both?: boolean;
   hidden?: boolean;
   noShoulders?: boolean;
   /** head tilt, degrees */
@@ -58,6 +60,13 @@ function picture(s: Scene): ViewerResults {
     pose[POSE.leftWrist] = pt(h.wrist, seen);
     pose[POSE.leftIndex] = pt(h.knuckles, seen);
     pose[POSE.leftPinky] = pt(h.knuckles, seen);
+    if (s.both) {
+      const flip = (q: UV): UV => [-q[0], q[1]];
+      pose[POSE.rightWrist] = pt(flip(h.wrist), seen);
+      pose[POSE.rightIndex] = pt(flip(h.knuckles), seen);
+      pose[POSE.rightPinky] = pt(flip(h.knuckles), seen);
+      if (!s.poseOnly) hands.push(handPoints(h, !!s.fist).map((p) => pt(flip(p))));
+    }
     if (!s.poseOnly && !s.handUnsure) hands.push(handPoints(h, !!s.fist).map((p) => pt(p)));
   }
   return { poses: [pose], hands, faces: [], aspect: ASPECT };
@@ -177,6 +186,24 @@ describe("slap_face", () => {
     assert.equal(judge("slap_face", rests).passed, false);
   });
 
+  it("a hand passing by doesn't count, one that drops into the lap after the slap does", () => {
+    const from = { wrist: [0.95, 0.35], knuckles: [0.85, 0.05], tips: [0.8, -0.15] } as const;
+    const far = { wrist: [-0.5, 1.05], knuckles: [-0.6, 0.8], tips: [-0.65, 0.65] } as const;
+    for (const ms of [300, 500, 800]) {
+      assert.equal(judge("slap_face", frames(1500, (t) => ({ hand: mixHand(from, far, smooth(t / ms)) }))).passed, false, `past in ${ms} ms`);
+    }
+    const drop = (t: number): Scene => (t < 300 ? slapping(600)(t) : { hand: mixHand(ON_CHEEK, LAP, smooth((t - 300) / 400)) });
+    assert.equal(judge("slap_face", frames(1200, drop)).passed, true);
+  });
+
+  it("two hands slapping both cheeks at once are one slap", () => {
+    const list = frames(700, (t) => {
+      const h = slapping(600)(t).hand!;
+      return { hand: h, both: true };
+    });
+    assert.equal(judge("slap_face", list, 2).detail, "1 of 2 slaps");
+  });
+
   it("scratching the cheek isn't a row of slaps", () => {
     const list = frames(4000, (t) => ({ hand: mixHand(BESIDE, ON_CHEEK, smooth(t / 300) - (t > 300 ? 0.06 * (1 + Math.sin(t / 60)) : 0)) }));
     assert.equal(judge("slap_face", list).passed, false);
@@ -287,7 +314,7 @@ describe("zones in the picture", () => {
       const p = cheekOutline(head, side)[side === 0 ? 14 : 0]!;
       const pose: NormPoint[] = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0 }));
       pose[POSE.leftIndex] = { ...p, visibility: 1 };
-      assert.ok(Math.abs(handToCheekReach(pose, [], head)![side] - 1) < 1e-6);
+      assert.ok(Math.abs(cheekHands(pose, [], head)[0]!.at[side].reach - 1) < 1e-6);
     }
     const ys = throatOutline(head).map((p) => p.y);
     assert.ok(Math.min(...ys) > head.mouth.y && Math.max(...ys) < head.shoulders.y + 0.02);

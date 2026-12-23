@@ -57,6 +57,7 @@ const GROUP_OF: Readonly<Record<ViewerAction, WebcamGroup>> = {
   arms_up: "hands",
   hands_on_head: "hands",
   hands_together: "hands",
+  hug_self: "hands",
   stroking: "stroke",
   hands_off: "stroke",
   still: "body",

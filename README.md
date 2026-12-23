@@ -160,12 +160,16 @@ in the picture. It follows the wrist and the index and middle fingers of both
 hands, so strokes with only the fingers count too, and you can switch hands.
 
 **Slap** needs a hand that comes quickly from beside your face to a cheek and
-leaves it again. Only the movement counts, so a light pat is enough. A marker whose title ends in "×3"
+goes back again; one that only passes by doesn't count. Only the movement counts, so a light pat is enough. A marker whose title ends in "×3"
 asks for three; without a number one passes. **Kiss** needs pursed lips with your
 face close to the camera or coming closer. **Hand on the throat** needs a hand
 resting there for a moment, between chin and collarbones. All three need only your
 face, shoulders and raised hand in the picture. The camera can't see depth: a hand
 that moves in front of your cheek or throat without touching it counts too.
+
+**Hug yourself** needs crossed arms with each hand on the opposite shoulder; the
+upper arm is fine too. Either arm may be on top. Your shoulders and both hands
+have to be in the picture: if one hand is hidden, the page says it can't tell.
 
 **Hands off** needs both hands well away: about 21 cm from the crotch (where
 the legs start) and 15 cm from the breasts, for an average torso. A hand

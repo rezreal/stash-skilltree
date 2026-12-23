@@ -43,7 +43,8 @@ When unsure, leave it out. Zero markers is a fine result.
   take a shot / sip), sniff (hand to the nose: "take a sniff", "take a hit", "bring the bottle to
   your nose"), slap_face (slap your own face; "slap your face three times" → end the title in
   ` ×3`, else one slap is enough), kiss_screen (kiss the screen, lips to the camera),
-  hand_on_throat (a hand on your throat or neck), and from a pressure sensor: edge ("edge for me", get to the edge, then
+  hand_on_throat (a hand on your throat or neck), hug_self (hug yourself, wrap your arms around
+  yourself; to the viewer, not "imagine my arms around you"), and from a pressure sensor: edge ("edge for me", get to the edge, then
   stop; until the stop), no_orgasm ("don't you dare cum", until it ends), orgasm ("cum now",
   "cum on zero").
   "Close your eyes" is ONE instruction (action eyes_closed unless amid gaze instructions).

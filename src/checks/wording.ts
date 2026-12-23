@@ -77,6 +77,7 @@ const ACTION_WORDS: Readonly<Record<PromptAction, string>> = {
   slap_face: "Slap your cheek",
   kiss_screen: "Kiss the screen",
   hand_on_throat: "Hand on your throat",
+  hug_self: "Hug yourself",
   edge: "Edge, then hands off",
   no_orgasm: "Don't cum",
   orgasm: "Cum now",

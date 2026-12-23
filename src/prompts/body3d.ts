@@ -105,7 +105,7 @@ export function spaceHands(f: ViewerFrame): SpaceHands | undefined {
 /** poses the camera must see from the side */
 const FROM_SIDE: readonly PromptAction[] = ["puppy", "down_dog", "plank", "plow", "happy_baby", "savasana", "cobra", "shoulder_stand"];
 /** poses it must see from the front */
-const FROM_FRONT: readonly PromptAction[] = ["warrior", "tree", "butterfly", "straddle", "straddle_up"];
+const FROM_FRONT: readonly PromptAction[] = ["warrior", "tree", "butterfly", "straddle", "straddle_up", "hug_self"];
 
 export const viewFor = (a: PromptAction | undefined): "side" | "front" | undefined =>
   a === undefined ? undefined : FROM_SIDE.includes(a) ? "side" : FROM_FRONT.includes(a) ? "front" : undefined;

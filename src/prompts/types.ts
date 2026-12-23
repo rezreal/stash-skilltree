@@ -96,6 +96,8 @@ export const PROMPT_ACTIONS = [
   "slap_face",
   "kiss_screen",
   "hand_on_throat",
+  // arms crossed, each hand on the opposite shoulder or upper arm (posture.ts)
+  "hug_self",
   // Toy Sync's pressure sensor (toyCheck.ts): the edge then hands off, no orgasm, an orgasm
   "edge",
   "no_orgasm",
@@ -248,6 +250,16 @@ export interface PersonFrame {
   hands: NormPoint[][];
 }
 
+/** One hand's place at both cheeks (the left and the right one in the picture). */
+export interface CheekHand {
+  /** the pose's left (0) or right (1) hand */
+  hand: 0 | 1;
+  /** the other hand is so near that the two may be mixed up */
+  mixed?: boolean;
+  /** reach: 1 = the edge of the zone; from: where the fingers are from the cheek's middle, in the zone's own size (x across the face, y down it) */
+  at: [{ reach: number; from: { x: number; y: number } }, { reach: number; from: { x: number; y: number } }];
+}
+
 /** Where the viewer's face and neck are in the webcam picture (perception/gestureZones.ts); lengths in frame heights, x scaled by the aspect. */
 export interface HeadPlace {
   aspect: number;
@@ -308,6 +320,8 @@ export interface ViewerFrame {
   head?: HeadPlace;
   /** the nearest hand's distance to the cheek on the left and on the right of the picture, 1 = the edge of the zone */
   handToCheekReach?: [number, number];
+  /** the same for each hand, with where it is: a slap goes back where it came from, a hand passing by doesn't */
+  cheekHands?: CheekHand[];
   /** the nearest hand's distance to the throat, 1 = the edge of the zone; over 1 at the mouth, chin or chest */
   handToThroatReach?: number;
   /** 0..1 from face blendshapes (mouthPucker): lips pursed as for a kiss */

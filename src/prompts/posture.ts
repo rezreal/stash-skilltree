@@ -202,6 +202,18 @@ export const POSTURE = {
   saluteElbowBelowShoulderSw: 0.35,
   /** palms: wrists at most this far (sw) below the shoulder line (hands up in front) */
   palmsWristBelowShouldersSw: 0.9,
+  /** hug_self: visibility a hand needs; crossed arms half hide each other */
+  hugVisibility: 0.3,
+  /** hug_self: each hand past the middle of the chest by this much (sw; the other shoulder is at 0.5) ... */
+  hugAcrossSw: 0.27,
+  /** ... at most this far (sw; beside the arm it is somewhere else) */
+  hugAcrossMaxSw: 0.9,
+  /** ... at most this far (sw) above the shoulder line */
+  hugAboveShouldersSw: 0.3,
+  /** ... and at most this far (sw) below it: the upper arm, not the elbow (about 0.85) */
+  hugBelowShouldersSw: 0.65,
+  /** hug_self: a seen elbow at most this far (sw) past the middle: the forearm comes from its own side */
+  hugElbowAcrossSw: 0.2,
 } as const;
 
 export const POSE_ACTIONS = [
@@ -235,6 +247,7 @@ export const POSE_ACTIONS = [
   "bow",
   "salute",
   "palms",
+  "hug_self",
 ] as const;
 export type PoseAction = (typeof POSE_ACTIONS)[number];
 
@@ -339,6 +352,10 @@ export const POSTURE_HINTS = {
   salute: "Raise one hand to your brow",
   elbowOut: "Lift your elbow out to the side",
   palmsUp: "Hold up both hands in front of you",
+  hug: "Cross your arms and put each hand on the opposite shoulder",
+  hugOther: "Put your other hand on the opposite shoulder too",
+  hugHigher: "Move your hands up to your shoulders",
+  hugHidden: "The camera can't see both hands – face it and keep your hands in view",
   fingersUp: "Point your fingers up, palms to the camera",
 } as const;
 
@@ -387,6 +404,7 @@ export function assessPosture(action: PoseAction, pose: NormPoint[] | undefined,
     bow: H.showBody,
     salute: H.showHead,
     palms: H.showHands,
+    hug_self: H.showHands,
   };
   const unknown: PostureVerdict = { state: "unknown", hint: unseen[action] };
   const IN: PostureVerdict = { state: "in" };
@@ -593,6 +611,42 @@ export function assessPosture(action: PoseAction, pose: NormPoint[] | undefined,
         const tip = at(i) ?? at(p);
         if (tip && tip.y >= w.y) return out(H.fingersUp);
       }
+      return IN;
+    }
+
+    case "hug_self": {
+      if (!ls || !rs || sw <= 0) return unknown;
+      const sm = mid(ls, rs);
+      // side-on the shoulders are too close together to tell them apart
+      if (lh && rh && sw < POSTURE.sideMaxShoulderTorso * dist(sm, mid(lh, rh))) return { state: "unknown", hint: H.faceCamera };
+      const v = POSTURE.hugVisibility;
+      /** across: from the arm's own shoulder (-0.5) to the opposite one (0.5); below the shoulder line; both in sw */
+      const place = (q: Q, own: Q, other: Q) => {
+        const ux = (other.x - own.x) / sw;
+        const uy = (other.y - own.y) / sw;
+        const dx = (q.x - sm.x) / sw;
+        const dy = (q.y - sm.y) / sw;
+        // the body's down is the one that points down in the picture
+        return { across: dx * ux + dy * uy, below: (dy * ux - dx * uy) * (ux < 0 ? -1 : 1) };
+      };
+      const arm = (own: Q, other: Q, elbow: number, wrist: number, index: number, pinky: number): "there" | "low" | "elsewhere" | "unseen" => {
+        // the knuckles rest on the shoulder, the wrist is still on the way there
+        const hand = midOf(at(index, v), at(pinky, v)) ?? at(wrist, v);
+        if (!hand) return "unseen";
+        const h = place(hand, own, other);
+        if (h.across < POSTURE.hugAcrossSw || h.across > POSTURE.hugAcrossMaxSw || h.below < -POSTURE.hugAboveShouldersSw) return "elsewhere";
+        const e = at(elbow);
+        if (e && place(e, own, other).across > POSTURE.hugElbowAcrossSw) return "elsewhere";
+        return h.below > POSTURE.hugBelowShouldersSw ? "low" : "there";
+      };
+      const arms = [
+        arm(ls, rs, POSE.leftElbow, POSE.leftWrist, POSE.leftIndex, POSE.leftPinky),
+        arm(rs, ls, POSE.rightElbow, POSE.rightWrist, POSE.rightIndex, POSE.rightPinky),
+      ];
+      // one hand clearly elsewhere is no hug, whatever the hidden one does
+      if (arms.includes("elsewhere")) return out(arms.includes("there") ? H.hugOther : H.hug);
+      if (arms.includes("low")) return out(H.hugHigher);
+      if (arms.includes("unseen")) return arms.includes("there") ? { state: "unknown", hint: H.hugHidden } : unknown;
       return IN;
     }
 

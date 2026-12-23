@@ -5,7 +5,7 @@
 import { ACTION_THRESHOLDS } from "../prompts/actionCheck.ts";
 import { POSE } from "../prompts/types.ts";
 import type { HeadPlace, NormPoint, Point3, ViewerFrame } from "../prompts/types.ts";
-import { GESTURE_ZONES, handToCheekReach, handToThroatReach, locateHead } from "./gestureZones.ts";
+import { GESTURE_ZONES, cheekHands, handToThroatReach, locateHead } from "./gestureZones.ts";
 import { headPoseFromMatrix } from "./headPose.ts";
 import { toNormPoints } from "./personFrame.ts";
 import type { LandmarkLike } from "./personFrame.ts";
@@ -430,8 +430,11 @@ export function createViewerFrameMapper(): ViewerFrameMapper {
       else if (head && (t < head.t || t - head.t > GESTURE_ZONES.headMemoryMs)) head = undefined;
       if (head) {
         frame.head = head.place;
-        const cheeks = handToCheekReach(pose, frame.hands ?? [], head.place);
-        if (cheeks) frame.handToCheekReach = cheeks;
+        const cheeks = cheekHands(pose, frame.hands ?? [], head.place);
+        if (cheeks.length > 0) {
+          frame.cheekHands = cheeks;
+          frame.handToCheekReach = [Math.min(...cheeks.map((c) => c.at[0].reach)), Math.min(...cheeks.map((c) => c.at[1].reach))];
+        }
         const throat = handToThroatReach(pose, frame.hands ?? [], head.place);
         if (throat !== undefined) frame.handToThroatReach = throat;
       }

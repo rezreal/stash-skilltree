@@ -23,7 +23,8 @@
 // empty hand passes.
 // slap_face: a hand that was away from a cheek reaches it (viewerFrame.ts
 // handToCheekReach) within slapMs and leaves it within slapStayMs, so a cheek
-// or chin resting in the hand doesn't count. Only the movement counts, not how
+// or chin resting in the hand doesn't count, on the side it came from, so a hand
+// passing by on its way elsewhere (into hug_self) doesn't either. Only the movement counts, not how
 // hard: a light pat passes. spec.count (default 1) are needed. Gated on the pose.
 // kiss_screen: pursed lips (mouthPucker) with the face close to the camera or
 // clearly closer than before, for kissMs. Very close, the lips read badly and
@@ -35,7 +36,7 @@
 // stroke-camera calibration from the options), or no stroking and both hands
 // away from the crotch and the breasts; gated on the pose. While the lap (for
 // hands_off: or a hand) isn't in view they are unknown with a framing hint.
-// Body-pose actions (arms_up, hands_on_head, hands_together, kneel, stand,
+// Body-pose actions (arms_up, hands_on_head, hands_together, hug_self, kneel, stand,
 // lie_down, the yoga poses; see posture.ts) hold for min(holdSec, poseMaxSec) and are gated
 // on the viewer pose, not the face (a face is often hidden when lying down);
 // time where the needed landmarks are missing is neither pass nor fail.
@@ -135,8 +136,10 @@ export const ACTION_THRESHOLDS = {
   slapMs: 300,
   /** it stays there at most this long (longer: the head rests on it), ms */
   slapStayMs: 700,
-  /** and is then at least this far from it again ... */
+  /** less far from it still counts as there; from slapAway on it has left ... */
   slapLeft: 1.5,
+  /** ... on the side it came from: the cosine between coming and leaving is at least this (passing by is below 0) */
+  slapBackCos: 0,
   /** ... or out of the picture this long, ms */
   slapLostMs: 200,
   /** slaps closer together than this are one, ms */
@@ -1005,22 +1008,27 @@ function createSlapCheck(spec: PromptSpec): ActionCheck {
     /** a hand came quickly: when, and when it was last seen there */
     came?: number | undefined;
     there?: number | undefined;
+    /** where it came from (ViewerFrame.cheekHands) */
+    from?: { x: number; y: number } | undefined;
   };
-  let cheeks: [Cheek, Cheek] = [{}, {}];
+  /** each hand at each cheek: crossing hands must not be taken for one that came and went */
+  const fresh = (): [Cheek, Cheek][] => [[{}, {}], [{}, {}]];
+  let hands = fresh();
   let slaps = 0;
   let slapAt = -Infinity;
   let cheek: 0 | 1 | undefined;
   let last: ViewerFrame | undefined;
   const hints = createHintTracker();
 
-  /** the hand left this cheek */
-  function left(side: 0 | 1, t: number): void {
-    const c = cheeks[side];
+  /** the hand left this cheek, to `to` when it is still seen */
+  function left(c: Cheek, side: 0 | 1, t: number, to?: { x: number; y: number }): void {
     if (c.came === undefined) return;
     const quick = (c.there ?? c.came) - c.came <= T.slapStayMs;
     c.came = undefined;
     // both cheeks at once are one slap
-    if (!quick || t - slapAt < T.slapGapMs) return;
+    const from = c.from;
+    const past = from && to && from.x * to.x + from.y * to.y < T.slapBackCos * Math.hypot(from.x, from.y) * Math.hypot(to.x, to.y);
+    if (!quick || past || t - slapAt < T.slapGapMs) return;
     slaps++;
     slapAt = t;
     cheek = side;
@@ -1031,22 +1039,34 @@ function createSlapCheck(spec: PromptSpec): ActionCheck {
     push(f) {
       last = f;
       const reach = f.handToCheekReach;
-      for (const side of [0, 1] as const) {
-        const c = cheeks[side];
-        const r = reach?.[side];
-        if (r === undefined) {
-          // out of the picture again; a shorter gap is a hand missed for a frame
-          if (c.there !== undefined && f.t - c.there >= T.slapLostMs) left(side, f.t);
-        } else if (r <= 1) {
-          if (c.away !== undefined && f.t - c.away <= T.slapMs) c.came = f.t;
-          c.away = undefined;
-          c.there = f.t;
-        } else {
-          if (r >= T.slapLeft) left(side, f.t);
-          if (r >= T.slapAway) c.away = f.t;
+      // crossing hands: what each did before can't be told from here on
+      if (f.cheekHands?.some((h) => h.mixed)) hands = fresh();
+      for (const hand of [0, 1] as const) {
+        const seen = f.cheekHands?.find((h) => h.hand === hand);
+        for (const side of [0, 1] as const) {
+          const c = hands[hand]![side];
+          // a frame without the single hands: all of it is one hand's
+          const r = seen?.at[side].reach ?? (f.cheekHands || hand === 1 ? undefined : reach?.[side]);
+          if (r === undefined) {
+            // out of the picture again; a shorter gap is a hand missed for a frame
+            if (c.there !== undefined && f.t - c.there >= T.slapLostMs) left(c, side, f.t);
+          } else if (r <= 1) {
+            if (c.away !== undefined && f.t - c.away <= T.slapMs) c.came = f.t;
+            c.away = undefined;
+            c.there = f.t;
+          } else {
+            const at = seen?.at[side].from;
+            // off it from slapLeft on; where to shows once it is away
+            if (r < T.slapLeft) c.there = f.t;
+            if (r >= T.slapAway) {
+              left(c, side, f.t, at);
+              c.away = f.t;
+              c.from = at;
+            }
+          }
         }
       }
-      const resting = cheeks.some((c) => c.came !== undefined && f.t - c.came > T.slapStayMs);
+      const resting = hands.flat().some((c) => c.came !== undefined && f.t - c.came > T.slapStayMs);
       const hint = resting ? ACTION_HINTS.offCheek : ACTION_HINTS.handToCheek;
       hints.push(f.t, reach === undefined ? handNotSeen(f, hint) : { state: "out", hint });
     },
@@ -1074,7 +1094,7 @@ function createSlapCheck(spec: PromptSpec): ActionCheck {
       slaps = 0;
       slapAt = -Infinity;
       cheek = last = undefined;
-      cheeks = [{}, {}];
+      hands = fresh();
       hints.reset();
     },
   };

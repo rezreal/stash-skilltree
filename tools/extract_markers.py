@@ -51,7 +51,7 @@ ACTIONS = ["nod", "shake_head", "eyes_closed", "eyes_open", "hand_raised", "stil
            "butterfly", "shoulder_stand",
            "blink", "no_blink", "smile", "head_down", "lean_in", "sit", "all_fours",
            "bow", "salute", "fist", "palms", "turn_around", "drink", "sniff",
-           "slap_face", "kiss_screen", "hand_on_throat",
+           "slap_face", "kiss_screen", "hand_on_throat", "hug_self",
            "edge", "no_orgasm", "orgasm"]
 TYPES = ["repeat", "gaze", "action", "spend", "mail", "say", "answer"]
 
@@ -111,7 +111,8 @@ types. "phrase" carries the text for repeat, say, answer and mail.
   slap_face (slap your own face / cheek; only the face. phrase = "×N" when a
   number is said: "slap yourself three times" -> "×3"), kiss_screen (kiss the
   screen / kiss me, lips to the camera), hand_on_throat (put / hold a hand on
-  your throat or neck),
+  your throat or neck), hug_self (hug yourself, arms crossed with the hands on
+  the shoulders),
   head_down (lower / bow your head), lean_in (come closer to the screen), hand_raised, arms_up, hands_on_head, hands_together, fist
   (make a fist / clench), palms (show me your hands / palms), salute
   (military salute), stroking (touch / stroke yourself), hands_off (stop,

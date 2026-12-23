@@ -172,7 +172,8 @@ Watch policy = rules composed per scene from its tags:
   in a background tab. Stopping a loop saves its minutes.
 - `prompts` — markers: repeat-after-me (local STT, fuzzy match), webcam
   actions and body poses (MediaPipe: nod, shake, eyes closed/open, hand
-  raised, still, arms up, hands on head, hands together, kneel, kneel
+  raised, still, arms up, hands on head, hands together, hugging oneself (each hand on the
+  opposite shoulder or upper arm; one hand hidden: can't tell), kneel, kneel
   sitting on the heels, stand, lie down; yoga: cat, cow, extended puppy,
   downward dog, plank, plow, straddle stretch, upward seated straddle, child's
   pose, standing forward fold, happy baby, savasana, upward salute, warrior II, tree, cobra, butterfly, shoulder stand;
@@ -180,8 +181,8 @@ Watch policy = rules composed per scene from its tags:
   at the nose from the pose - the nose zone reaches down past the mouth, since
   the two are too close to tell apart, but not to the chin; the mouth zone reaches
   about 8 cm further down, since the pose's finger points are the knuckles - and only the
-  gesture is judged; a slap (a hand from away to a cheek within 0.3 s and off it again
-  within 0.7 s, ×N in the title counts), a kiss (pursed lips close or coming closer; a face lost during it
+  gesture is judged; a slap (a hand from away to a cheek within 0.3 s and back
+  within 0.7 s, each hand followed on its own so one passing by doesn't count; ×N in the title counts), a kiss (pursed lips close or coming closer; a face lost during it
   still counts) and a hand at the throat, placed from nose, mouth and shoulders in
   shoulder widths (`gestureZones.ts`), limits estimated and not tried on a camera; stroking / hands off: at least one hand (wrist, index knuckle, or index and
   middle finger from the hand model) moving back and forth

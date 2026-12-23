@@ -11,7 +11,7 @@
 // with the fingertips at the nose the knuckles are often in front of a cheek.
 
 import { POSE } from "../prompts/types.ts";
-import type { HeadPlace, NormPoint } from "../prompts/types.ts";
+import type { CheekHand, HeadPlace, NormPoint } from "../prompts/types.ts";
 
 /** Sizes in shoulder widths. Estimated from an average adult, not measured on a camera. */
 export const GESTURE_ZONES = {
@@ -52,6 +52,8 @@ export const GESTURE_ZONES = {
   elsewhere: 1.25,
   /** pose finger points are knuckles: the fingertip is this share of wrist-to-knuckle further on */
   tipShare: 0.6,
+  /** hands with their wrists or fingers this near each other may be mixed up */
+  mixedHands: 0.4,
   /** wrist to knuckle is at most this long; longer is a misplaced point */
   maxPalm: 0.45,
   /** a hand-model hand belongs to the pose hand whose wrist is this near */
@@ -124,6 +126,10 @@ const across = (v: P, down: P): number => v.x * down.y - v.y * down.x;
 const along = (v: P, down: P): number => v.x * down.x + v.y * down.y;
 
 interface Hand {
+  /** the pose's left (0) or right (1) hand */
+  hand: 0 | 1;
+  /** the knuckles instead when it isn't seen */
+  wrist: P;
   /** middle of the knuckles, of the fingers and of the fingertips, in frame heights */
   knuckles: P;
   fingers: P;
@@ -151,19 +157,20 @@ function handsOf(pose: readonly NormPoint[] | undefined, hands: Hands, head: Hea
   const at = (p: NormPoint): P => ({ x: p.x * head.aspect, y: p.y });
   const out: Hand[] = [];
   const wrists: P[] = [];
-  for (const h of hands) {
-    if (h.length < 21) continue;
+  const found = hands.filter((h) => h.length >= 21);
+  const sides = sidesOf(found.map((h) => at(h[0]!)), pose, head.aspect);
+  for (const [n, h] of found.entries()) {
     const p = h.map(at);
     const wrist = p[0]!;
     wrists.push(wrist);
     const knuckles = mean([5, 9, 13, 17].map((i) => p[i]!));
     const tips = mean(FINGERS.map(([tip]) => p[tip]!));
     const curled = FINGERS.filter(([tip, joint]) => dist(p[tip]!, wrist) < dist(p[joint]!, wrist)).length;
-    out.push({ knuckles, tips, fingers: mid(knuckles, tips), index: p[8]!, all: p.slice(1), curled });
+    out.push({ hand: sides[n]!, wrist, knuckles, tips, fingers: mid(knuckles, tips), index: p[8]!, all: p.slice(1), curled });
   }
-  for (const [w, i, k] of [
-    [POSE.leftWrist, POSE.leftIndex, POSE.leftPinky],
-    [POSE.rightWrist, POSE.rightIndex, POSE.rightPinky],
+  for (const [hand, w, i, k] of [
+    [0, POSE.leftWrist, POSE.leftIndex, POSE.leftPinky],
+    [1, POSE.rightWrist, POSE.rightIndex, POSE.rightPinky],
   ] as const) {
     const pw = pose?.[w];
     const wrist = visible(pw, Z.minVisibility) ? at(pw) : undefined;
@@ -174,36 +181,47 @@ function handsOf(pose: readonly NormPoint[] | undefined, hands: Hands, head: Hea
       wrist && dist(p, wrist) <= Z.maxPalm * head.unit ? { x: p.x + Z.tipShare * (p.x - wrist.x), y: p.y + Z.tipShare * (p.y - wrist.y) } : p;
     const knuckles = mean(points);
     const tips = mean(points.map(tipOf));
-    out.push({ knuckles, tips, fingers: mid(knuckles, tips), index: tipOf(points[0]!), all: [...points, ...points.map(tipOf)], curled: 0 });
+    out.push({ hand, wrist: wrist ?? knuckles, knuckles, tips, fingers: mid(knuckles, tips), index: tipOf(points[0]!), all: [...points, ...points.map(tipOf)], curled: 0 });
   }
   return out;
 }
 
-/** How near the nearest hand is to each cheek: 1 = the edge of the zone. undefined while no hand is seen. */
-export function handToCheekReach(pose: readonly NormPoint[] | undefined, hands: Hands, head: HeadPlace): [number, number] | undefined {
-  const all = handsOf(pose, hands, head);
-  if (all.length === 0) return undefined;
+/** Each seen hand's place at the cheek on the left and on the right of the picture. */
+export function cheekHands(pose: readonly NormPoint[] | undefined, hands: Hands, head: HeadPlace): CheekHand[] {
   const local = (p: P) => {
     const v = minus(p, head.nose);
     return { u: across(v, head.down) / head.unit, v: along(v, head.down) / head.unit };
   };
-  const reach = (side: CheekSide): number =>
-    Math.min(
-      ...all.map((h) => {
-        const near = Math.min(
-          ...[h.knuckles, h.fingers, h.tips].map((p) => {
-            const { u, v } = local(p);
-            return Math.hypot((u - head.cheeks - (side === 0 ? -1 : 1) * Z.cheek.side) / Z.cheek.width, (v - Z.cheek.below) / Z.cheek.height);
-          }),
-        );
-        const atNose = [h.index, h.tips].some((p) => {
-          const { u, v } = local(p);
-          return Math.abs(u) <= Z.noseMouth.side && v >= -Z.noseMouth.above && v <= Z.noseMouth.below;
-        });
-        return atNose ? Math.max(near, Z.elsewhere) : near;
-      }),
-    );
-  return [reach(0), reach(1)];
+  const all = handsOf(pose, hands, head);
+  const [a, b] = all;
+  const mixed = !!a && !!b && Math.min(dist(a.fingers, b.fingers), dist(a.wrist, b.wrist)) < Z.mixedHands * head.unit;
+  return all.map((h) => {
+    const atNose = [h.index, h.tips].some((p) => {
+      const { u, v } = local(p);
+      return Math.abs(u) <= Z.noseMouth.side && v >= -Z.noseMouth.above && v <= Z.noseMouth.below;
+    });
+    const at = (side: CheekSide): CheekHand["at"][0] => {
+      const offset = (p: P): P => {
+        const { u, v } = local(p);
+        return { x: (u - head.cheeks - (side === 0 ? -1 : 1) * Z.cheek.side) / Z.cheek.width, y: (v - Z.cheek.below) / Z.cheek.height };
+      };
+      const near = Math.min(...[h.knuckles, h.fingers, h.tips].map((p) => Math.hypot(offset(p).x, offset(p).y)));
+      return { reach: atNose ? Math.max(near, Z.elsewhere) : near, from: offset(h.fingers) };
+    };
+    return { hand: h.hand, ...(mixed ? { mixed } : {}), at: [at(0), at(1)] };
+  });
+}
+
+/** The hands of the hand model as the pose's left (0) or right (1) one, by the nearer wrist; never both the same. */
+function sidesOf(wrists: readonly P[], pose: readonly NormPoint[] | undefined, aspect: number): (0 | 1)[] {
+  const to = (w: P, i: number): number => {
+    const p = pose?.[i];
+    return p ? dist(w, { x: p.x * aspect, y: p.y }) : 0;
+  };
+  /** how much nearer the left wrist is */
+  const left = wrists.map((w) => to(w, POSE.rightWrist) - to(w, POSE.leftWrist));
+  if (left.length === 2) return left[0]! >= left[1]! ? [0, 1] : [1, 0];
+  return left.map((d) => (d >= 0 ? 0 : 1));
 }
 
 /** the neck's direction, and its length in shoulder widths */

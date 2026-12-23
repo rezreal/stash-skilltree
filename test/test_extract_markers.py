@@ -90,9 +90,9 @@ except SystemExit:
     pass
 # --- taxonomy extensions ------------------------------------------------------
 assert em.TYPES == ["repeat", "gaze", "action", "spend", "mail", "say", "answer"]
-assert em.ACTIONS[-20:-3] == ["blink", "no_blink", "smile", "head_down", "lean_in", "sit", "all_fours",
+assert em.ACTIONS[-21:-3] == ["blink", "no_blink", "smile", "head_down", "lean_in", "sit", "all_fours",
                             "bow", "salute", "fist", "palms", "turn_around", "drink", "sniff",
-                            "slap_face", "kiss_screen", "hand_on_throat"]
+                            "slap_face", "kiss_screen", "hand_on_throat", "hug_self"]
 assert em.ACTIONS[-3:] == ["edge", "no_orgasm", "orgasm"]
 assert em.ACTION_WINDOWS == {"edge": 60, "no_orgasm": 60, "orgasm": 30}
 assert len(set(em.ACTIONS)) == len(em.ACTIONS)
