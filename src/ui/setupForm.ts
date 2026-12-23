@@ -311,7 +311,7 @@ export const FIELD_SPECS: readonly FieldSpec[] = [
     label: "Never as a reward",
     kind: "reward",
     type: "tags",
-    help: "clips that also have one of these tags are never drawn. Loops are always left out, and only clips of the tree that are open to you are drawn.",
+    help: "clips that also have one of these tags are never drawn. Loops are always left out, and only clips that are open to you are drawn; one without a level always is.",
   },
 ];
 

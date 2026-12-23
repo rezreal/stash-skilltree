@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createClient } from "../../src/stash/client.ts";
-import { classifySeriesGroups, loadLibrary } from "../../src/stash/load.ts";
+import { classifySeriesGroups, loadLibrary, loadTaggedScenes } from "../../src/stash/load.ts";
 import type { RawScene, RawSeriesGroup, RawTag } from "../../src/stash/queries.ts";
 
 interface Posted {
@@ -355,5 +355,33 @@ describe("classifySeriesGroups", () => {
       { groupId: "b", groupName: "Empty", problem: "the series has no scenes" },
       { groupId: "c", groupName: "No scenes field", problem: "the series has no scenes" },
     ]);
+  });
+});
+
+describe("loadTaggedScenes", () => {
+  it("finds tagged scenes that aren't in the tree, without a title or performer, over all pages", async () => {
+    const zoe = { id: "p9", name: "Zoe", favorite: true };
+    const scenes = [
+      scene("1", ["10", "59"]),
+      scene("2", ["10"]),
+      scene("3855", ["59"], { title: null }),
+      scene("4000", ["59"], { performers: [zoe] }),
+    ];
+    const { client, posted } = fakeStash([interestA0], scenes);
+    const found = await loadTaggedScenes(client, ["59"], 2);
+    assert.deepEqual(found.scenes.map((s) => [s.id, s.title, s.performerIds]), [
+      ["1", "Scene 1", []],
+      ["3855", "", []],
+      ["4000", "Scene 4000", ["p9"]],
+    ]);
+    assert.deepEqual(found.performers, [{ id: "p9", name: "Zoe", favorite: true }]);
+    assert.equal(posted.length, 2);
+    // the library itself stays as it was
+    assert.deepEqual((await loadLibrary(client)).scenes.map((s) => s.id), ["1", "2"]);
+  });
+  it("asks nothing without a tag", async () => {
+    const { client, posted } = fakeStash([], []);
+    assert.deepEqual(await loadTaggedScenes(client, []), { scenes: [], performers: [] });
+    assert.equal(posted.length, 0);
   });
 });

@@ -96,7 +96,7 @@ export type DrawResult =
  * voucher and names the clip, so it is drawn once, whatever happens after.
  * The scene's st.rewarded_at follows; if that fails, the tag's
  * st.reward_drawn_at stands in, and the next draw writes it.
- * A waiting clip that left the tree is drawn again without using a voucher.
+ * A waiting clip that is gone is drawn again without using a voucher.
  */
 export async function drawReward(
   client: StashClient,

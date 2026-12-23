@@ -215,6 +215,72 @@ describe("the pool", () => {
   });
 });
 
+describe("clips without a title", () => {
+  it("are never duplicates of each other, nor of a titled one", () => {
+    const bare = { title: "" };
+    const l = lib([clip("a", undefined, bare), clip("b", undefined, bare), clip("c", undefined, { title: "  " }), clip("d")]);
+    assert.deepEqual(ids(input(l)), ["a", "b", "c", "d"]);
+    const none = { title: "", performerIds: [] };
+    assert.deepEqual(ids(input(lib([]), { outside: { scenes: [clip("x", ["rw"], none), clip("y", ["rw"], none)], performers: [] } })), ["x", "y"]);
+  });
+  it("an excluded tag or an earlier draw of one doesn't touch the others", () => {
+    const l = lib([
+      clip("a", ["t0", "rw", "no"], { title: "" }),
+      clip("b", undefined, { title: "", rewardedAt: "2026-02-01T00:00:00Z" }),
+      clip("c", undefined, { title: "" }),
+    ]);
+    const pool = rewardPool(input(l));
+    assert.deepEqual(pool.clips.map((c) => [c.scene.id, c.last !== undefined]), [["b", true], ["c", false]]);
+  });
+});
+
+describe("reward scenes outside the tree", () => {
+  const unseen = { completedAt: undefined, completions: 0 };
+  const out = (...scenes: SceneInput[]) => ({ outside: { scenes, performers: [] } });
+  const x = clip("x", ["rw"], { ...unseen, performerIds: [] });
+
+  it("have no level to reach and no performer to wait for: drawable", () => {
+    const i = input(lib([]), out(x));
+    assert.deepEqual(ids(i), ["x"]);
+    assert.equal(drawClip(i, () => 0.99)?.id, "x");
+    assert.equal(performerWeights(i.library, NOW)(x), 1);
+  });
+  it("weigh as other clips next to ones with a performer", () => {
+    const i = input(lib([clip("a", undefined, { performerIds: ["Q"] })], { performers: [{ ...performer("Q"), favorite: true }] }), out(x)); // 4 : 1
+    assert.equal(drawClip(i, () => 0.79)?.id, "a");
+    assert.equal(drawClip(i, () => 0.81)?.id, "x");
+  });
+  it("a favorite only they have counts", () => {
+    const fav = clip("f", ["rw"], { ...unseen, performerIds: ["Z"] });
+    const i = input(lib([]), { outside: { scenes: [x, fav], performers: [{ ...performer("Z"), favorite: true }] } }); // 1 : 4
+    assert.equal(drawClip(i, () => 0.19)?.id, "x");
+    assert.equal(drawClip(i, () => 0.21)?.id, "f");
+  });
+  it("excluded tags and loops stay out, and untagged scenes too", () => {
+    const i = input(lib([]), {
+      ...out(clip("n", ["rw", "no"]), clip("l", ["rw", "lp"]), clip("u", [])),
+      policyTags: [{ id: "lp", name: "loop", rules: ["exposure"] } as DrawInput["policyTags"][number]],
+    });
+    const pool = rewardPool(i);
+    assert.deepEqual([pool.clips.length, pool.tagged, pool.excluded], [0, 2, 2]);
+  });
+  it("are no way around a level: a copy in a locked level keeps them out", () => {
+    const copy = { title: "Twin", ...unseen };
+    const l = lib([clip("y", ["t0"], unseen), clip("z", ["t1"], unseen), clip("a", ["t2"], copy)]);
+    assert.deepEqual(ids(input(l, out(clip("x", ["rw"], copy)))), []);
+    assert.deepEqual(ids(input(lib([clip("a", ["t0"], copy)]), out(clip("x", ["rw"], copy)))), ["x"]);
+  });
+  it("a broken tag means an unknown level, not none", () => {
+    const l = lib([], { malformed: [{ tagId: "bad", tagName: "Relax ?", problem: "st.level" }] });
+    assert.deepEqual(ids(input(l, out(clip("x", ["rw", "bad"], unseen)))), []);
+  });
+  it("don't open anything in the tree", () => {
+    const i = input(lib([clip("a")]), out(x));
+    assert.equal(i.library.scenes.length, 1);
+    assert.equal(i.graph.scenes.has("x"), false);
+  });
+});
+
 describe("order", () => {
   it("never drawn goes before drawn, recently played moves back, long ago played doesn't", () => {
     const l = lib([

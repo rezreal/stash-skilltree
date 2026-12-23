@@ -379,23 +379,28 @@ started counting holds the state, else the lowest id.
 - Dates are the browser's: a device whose clock is behind `since` can lose
   completions.
 
-**Drawing.** The pool is the tree's scenes with a reward tag, without excluded
+**Drawing.** The pool is every scene with a reward tag, without excluded
 tags and exposure loops. A clip must be open by the suggestions' own rules
 (`openClips` in `suggest.ts`: open level, triggers, daily series, performer
 chronology). That is never relaxed: with an empty pool the reward is kept and
 the card says why. So a performer's new clips come up only when they are next
-in date order; the rest of the pool is what was completed before. Scenes
-outside the tree aren't loaded and can't be drawn.
+in date order; the rest of the pool is what was completed before. Reward
+scenes outside the tree are loaded separately (`loadTaggedScenes`) and kept out
+of the library, so the tree, chronology and suggestions don't see them. They
+have no level and no date order and are always open, except when a copy in the
+tree isn't open or when one of their tags has broken `st.*` fields.
 
-- Same title and performers count as one clip; an excluded tag on one copy
-  excludes all.
+- Same title and performers (or none on either) count as one clip; scenes
+  without a title never do. An excluded tag on one copy excludes all.
 - Never drawn goes first, then the longest wait (the oldest quarter, at least
   three, so it stays a draw). A clip played within 30 days (`st.completed_at`
   or stash's `last_played_at`) waits as if drawn that day.
 - Within those, chance is weighted by performer: 8 in a daily series the viewer
-  is in, 4 favorite in stash, 2 played before, 1 otherwise.
-- One reward at a time: the next is drawn once the current one's day is over. A
-  drawn clip that left the tree before it was played is drawn again for free.
+  is in, 4 favorite in stash, 2 played before, 1 otherwise or without
+  a performer.
+- One reward at a time: the next is drawn once the current one's day is over. If a
+  drawn clip can't be found any more before it was played, the draw is repeated
+  for free.
 
 **Watching** (`src/session/RewardSession.tsx`, `?skilltree=reward`). There is no
 session behind it: no camera, microphone, checks, prompts, locks, nudges or

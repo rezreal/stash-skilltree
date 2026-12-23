@@ -23,7 +23,7 @@ describe("reward texts", () => {
   it("says why the pool is empty", () => {
     assert.match(emptyPoolText({ tagged: 0, excluded: 0 }), /No clip/);
     assert.match(emptyPoolText({ tagged: 2, excluded: 2 }), /excluded/);
-    assert.match(emptyPoolText({ tagged: 3, excluded: 2 }), /^1 reward clip in your tree, but none is open/);
+    assert.match(emptyPoolText({ tagged: 3, excluded: 2 }), /^1 reward clip, but none is open/);
   });
   it("the headset shows the label, no score and no Stop", () => {
     const m = rewardHudModel({ coins: "5", openUntil: "04:00" });

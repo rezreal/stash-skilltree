@@ -24,10 +24,10 @@ export function clock(d: Date): string {
 /** Why a voucher can't be drawn right now. */
 export function emptyPoolText(pool: Pick<RewardPool, "tagged" | "excluded">): string {
   const left = pool.tagged - pool.excluded;
-  if (pool.tagged === 0) return "No clip in your tree has the reward tag yet.";
-  if (left <= 0) return "Every reward clip in your tree is a loop or has a tag you excluded.";
+  if (pool.tagged === 0) return "No clip has the reward tag yet.";
+  if (left <= 0) return "Every reward clip is a loop or has a tag you excluded.";
   return (
-    `${plural(left, "reward clip")} in your tree, but none is open to you yet. ` +
+    `${plural(left, "reward clip")}, but none is open to you yet. ` +
     "They open with your levels, and new ones in each performer's date order."
   );
 }

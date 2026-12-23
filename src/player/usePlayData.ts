@@ -7,7 +7,7 @@ import type { Graph, LibraryInput, NodeKey, Progress, SceneInput, Visibility } f
 import type { TriggerEdge } from "../core/triggers.ts";
 import { buildGraph, computeProgress, computeVisibility, triggerEdges } from "../core/index.ts";
 import { createClient, type StashClient } from "../stash/client.ts";
-import { loadLibrary } from "../stash/load.ts";
+import { loadLibrary, loadTaggedScenes } from "../stash/load.ts";
 import {
   computeLedger,
   computeStreak,
@@ -19,6 +19,8 @@ import {
   rewardHome,
   settleRewards,
   startReward,
+  withOutside,
+  type OutsideScenes,
   type RewardState,
   type RewardStep,
   type RewardTagInput,
@@ -30,12 +32,16 @@ interface Raw {
   library: LibraryInput;
   policyTags: PolicyTagInput[];
   rewardTags: RewardTagInput[];
+  /** reward scenes that aren't in the library */
+  outside: OutsideScenes;
   loadedAt: number;
 }
 
 /** Reward videos (src/play/rewards.ts); only there when a tag has st.kind=reward. */
 export interface RewardData {
   tags: RewardTagInput[];
+  /** reward scenes outside the tree; not part of the library, so nothing else sees them */
+  outside: OutsideScenes;
   /** the tag holding the state */
   tagId: string;
   /** the stored state with every completion loaded so far counted in */
@@ -87,15 +93,23 @@ type RawState =
 
 async function loadRaw(onProgress: (msg: string) => void): Promise<Raw> {
   const c = client();
-  const [library, tags] = await Promise.all([loadLibrary(c, { onProgress }), loadPlayTags(c)]);
-  return { library, ...tags, loadedAt: Date.now() };
+  const tagged = async () => {
+    const tags = await loadPlayTags(c);
+    return { ...tags, found: await loadTaggedScenes(c, tags.rewardTags.map((t) => t.id)) };
+  };
+  const [library, { found, ...tags }] = await Promise.all([loadLibrary(c, { onProgress }), tagged()]);
+  const known = new Set(library.scenes.map((s) => s.id));
+  const outside = { ...found, scenes: found.scenes.filter((s) => !known.has(s.id)) };
+  return { library, ...tags, outside, loadedAt: Date.now() };
 }
+
+const allScenes = (raw: Raw): SceneInput[] => withOutside(raw.library, raw.outside).scenes;
 
 function rewardData(raw: Raw): RewardData | undefined {
   const home = rewardHome(raw.rewardTags);
   if (!home) return undefined;
-  const { state } = foldRewards(home.state, raw.library.scenes);
-  return { tags: raw.rewardTags, tagId: home.id, state, unsettled: state.since === undefined || state !== home.state };
+  const { state } = foldRewards(home.state, allScenes(raw));
+  return { tags: raw.rewardTags, outside: raw.outside, tagId: home.id, state, unsettled: state.since === undefined || state !== home.state };
 }
 
 /** the scenes with a commit in them, in case the reload after it failed */
@@ -178,7 +192,7 @@ export function usePlayData(): { state: PlayDataState } & PlayActions {
     async (commit?: SessionCommit) => {
       const home = cache && rewardHome(cache.rewardTags);
       if (!cache || !home) return undefined;
-      const scenes = commit ? withCommit(cache.library.scenes, commit) : cache.library.scenes;
+      const scenes = commit ? withCommit(allScenes(cache), commit) : allScenes(cache);
       // a tag that hasn't counted yet starts with this clip, or now
       const startAt = commit ? new Date(Date.parse(commit.completedAt) - 1).toISOString() : new Date().toISOString();
       const { state, steps } = await settleRewards(client(), home.id, scenes, startAt);
@@ -193,10 +207,10 @@ export function usePlayData(): { state: PlayDataState } & PlayActions {
       if (!rewards) return false;
       const now = new Date();
       const result = await drawReward(client(), rewards.tagId, {
-        scenes: data.library.scenes,
+        scenes: withOutside(data.library, rewards.outside).scenes,
         now,
         dayStartHour,
-        pick: (state) => drawClip({ ...data, tags: rewards.tags, state, now }),
+        pick: (state) => drawClip({ ...data, outside: rewards.outside, tags: rewards.tags, state, now }),
       });
       storeRewards(rewards.tagId, result.state);
       return result.status !== "empty";

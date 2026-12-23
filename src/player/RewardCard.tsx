@@ -1,7 +1,7 @@
 // Reward videos on the choice screen: the run so far, the voucher, or the
 // drawn clip and how long it stays open. Before the draw nothing says which
 // clip it will be. Rendered only when a tag has st.kind=reward.
-import { rewardPool, rewardStatus, rewardUntil, RUN_LENGTH, vouchers } from "../play/rewards.ts";
+import { rewardPool, rewardStatus, rewardUntil, RUN_LENGTH, vouchers, withOutside } from "../play/rewards.ts";
 import { stashUrl } from "../stash/client.ts";
 import { skilltreeSceneUrl } from "../stashplayer/handoff.ts";
 import { router } from "./api.ts";
@@ -49,13 +49,14 @@ export function RewardCard(props: { data: PlayData; settle: PlayActions["settle"
 
   const now = new Date(nowMs);
   const status = rewards ? rewardStatus(rewards.state, now, data.dayStartHour) : undefined;
-  const scene = status && status.status !== "none" ? data.library.scenes.find((s) => s.id === status.sceneId) : undefined;
+  const library = React.useMemo(() => withOutside(data.library, rewards?.outside), [data]);
+  const scene = status && status.status !== "none" ? library.scenes.find((s) => s.id === status.sceneId) : undefined;
   const left = rewards ? vouchers(rewards.state) : 0;
-  // a waiting clip that left the tree is drawn again
+  // a waiting clip that is gone from stash or the tag is drawn again
   const lost = status?.status === "waiting" && !scene;
   const canDraw = lost || (status?.status === "none" && left > 0);
   const pool = React.useMemo(
-    () => (rewards && canDraw ? rewardPool({ ...data, tags: rewards.tags, state: rewards.state, now: new Date() }) : undefined),
+    () => (rewards && canDraw ? rewardPool({ ...data, outside: rewards.outside, tags: rewards.tags, state: rewards.state, now: new Date() }) : undefined),
     [data, canDraw],
   );
   if (!rewards || !status) return null;
@@ -78,7 +79,7 @@ export function RewardCard(props: { data: PlayData; settle: PlayActions["settle"
   );
   if (scene && status.status !== "none") {
     const until = status.status === "open" ? status.until : rewardUntil(now, data.dayStartHour);
-    const names = scene.performerIds.map((id) => data.graph.performers.get(id)?.name).filter(Boolean).join(", ");
+    const names = scene.performerIds.map((id) => library.performers.find((p) => p.id === id)?.name).filter(Boolean).join(", ");
     return (
       <section className="stp-series-card stp-reward" aria-label="Your reward video">
         <div className="stp-series-thumb">
@@ -119,7 +120,7 @@ export function RewardCard(props: { data: PlayData; settle: PlayActions["settle"
         </span>
         <div className="stp-series-body">
           <h2 className="stp-card-title">
-            {lost ? "Your reward clip is no longer in the tree" : left > 1 ? `You earned ${left} reward videos` : "You earned a reward video"}
+            {lost ? "Your reward clip is no longer there" : left > 1 ? `You earned ${left} reward videos` : "You earned a reward video"}
           </h2>
           <div className="stp-soft">
             {pool.clips.length === 0

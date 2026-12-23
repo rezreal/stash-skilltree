@@ -465,4 +465,10 @@ describe("openClips", () => {
     for (const id of ["r1", "r5", "f1", "b1"]) assert.ok(open.has(id), id);
     for (const id of ["d1", "r4"]) assert.equal(open.has(id), false, id);
   });
+  it("a library clip without a level needs only the other conditions", () => {
+    const lib = base([scene("s1", []), scene("s2", [], { performerIds: ["P"], date: "2024-02-01" })]);
+    const open = openClips(input(lib));
+    assert.ok(open.has("s1"));
+    assert.equal(open.has("s2"), false); // P's earlier clips come first
+  });
 });

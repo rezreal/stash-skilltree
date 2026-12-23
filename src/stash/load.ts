@@ -165,6 +165,34 @@ export function mapScene(raw: RawScene): SceneInput {
   return scene;
 }
 
+function mapPerformer(p: NonNullable<RawScene["performers"]>[number]): PerformerInput {
+  const performer: PerformerInput = { id: p.id, name: p.name };
+  if (p.favorite) performer.favorite = true;
+  if (p.custom_fields && Object.keys(p.custom_fields).length > 0) performer.customFields = p.custom_fields;
+  return performer;
+}
+
+/** Every scene with one of the tags, in the tree or not, and their performers. */
+export async function loadTaggedScenes(
+  client: StashClient,
+  tagIds: string[],
+  pageSize = DEFAULT_PAGE_SIZE,
+): Promise<{ scenes: SceneInput[]; performers: PerformerInput[] }> {
+  const scenes = new Map<string, SceneInput>();
+  const performers = new Map<string, PerformerInput>();
+  for (let page = 1; tagIds.length > 0; page++) {
+    const { count, scenes: raws } = (
+      await client.gql<FindSkillScenesResult>(FIND_SKILL_SCENES, skillScenesVariables(tagIds, page, pageSize))
+    ).findScenes;
+    for (const raw of raws) {
+      scenes.set(raw.id, mapScene(raw));
+      for (const p of raw.performers ?? []) if (!performers.has(p.id)) performers.set(p.id, mapPerformer(p));
+    }
+    if (raws.length < pageSize || page * pageSize >= count) break;
+  }
+  return { scenes: [...scenes.values()], performers: [...performers.values()] };
+}
+
 export async function loadLibrary(client: StashClient, opts: LoadOptions = {}): Promise<LibraryInput> {
   const pageSize = opts.pageSize && opts.pageSize > 0 ? Math.floor(opts.pageSize) : DEFAULT_PAGE_SIZE;
   const progress = opts.onProgress ?? (() => {});
@@ -200,11 +228,7 @@ export async function loadLibrary(client: StashClient, opts: LoadOptions = {}): 
         seenScenes.add(raw.id);
         library.scenes.push(mapScene(raw));
         for (const p of raw.performers ?? []) {
-          if (performers.has(p.id)) continue;
-          const performer: PerformerInput = { id: p.id, name: p.name };
-          if (p.favorite) performer.favorite = true;
-          if (p.custom_fields && Object.keys(p.custom_fields).length > 0) performer.customFields = p.custom_fields;
-          performers.set(p.id, performer);
+          if (!performers.has(p.id)) performers.set(p.id, mapPerformer(p));
         }
       }
       const fetched = Math.min((page - 1) * pageSize + scenes.length, count);

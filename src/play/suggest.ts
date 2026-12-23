@@ -142,6 +142,18 @@ function triggerOf(edges: TriggerEdge[], graph: Graph, sceneId: Id): string | un
   return undefined;
 }
 
+/** the trigger and daily series filters, which hold for clips with and without a level */
+function notHeldBack(input: TreeInput): (id: Id) => boolean {
+  const { graph } = input;
+  const triggerOk = triggerAllowed(graph, input.edges);
+  const series = input.library.series ?? [];
+  const blocked =
+    series.length > 0
+      ? blockedSeriesScenes(series, graph.scenes, input.now ?? new Date(), input.dayStartHour)
+      : new Set<Id>();
+  return (id) => !blocked.has(id) && triggerOk(id);
+}
+
 /**
  * Clips in open, complete and gate nodes that pass the trigger and series
  * filters. Parts of daily series never come up as normal suggestions, except
@@ -151,13 +163,7 @@ function triggerOf(edges: TriggerEdge[], graph: Graph, sceneId: Id): string | un
  */
 function allCandidates(input: TreeInput, chrono: Chronology): Candidate[] {
   const { graph, progress, visibility } = input;
-  const triggerOk = triggerAllowed(graph, input.edges);
-  const series = input.library.series ?? [];
-  const blocked =
-    series.length > 0
-      ? blockedSeriesScenes(series, graph.scenes, input.now ?? new Date(), input.dayStartHour)
-      : new Set<Id>();
-  const allowed = (id: Id) => !blocked.has(id) && triggerOk(id);
+  const allowed = notHeldBack(input);
   const out: Candidate[] = [];
   for (const node of graph.nodes.values()) {
     const ps = progress.get(node.key)?.state ?? "locked";
@@ -189,12 +195,18 @@ function allCandidates(input: TreeInput, chrono: Chronology): Candidate[] {
 /**
  * Every clip the tree lets the viewer watch now, whatever it costs inside:
  * in an open or complete level, triggers installed, not held back by a daily
- * series, next in line for its performers (or watched before).
+ * series, next in line for its performers (or watched before). A clip of the
+ * library without a level (a series part) has only the other conditions.
  */
 export function openClips(input: TreeInput): Set<Id> {
   const out = new Set<Id>();
-  for (const c of allCandidates(input, chronology(input.library))) {
+  const chrono = chronology(input.library);
+  for (const c of allCandidates(input, chrono)) {
     if (c.inLine && c.state !== "gate") out.add(c.scene.id);
+  }
+  const allowed = notHeldBack(input);
+  for (const { id } of input.library.scenes) {
+    if (!input.graph.sceneNodes.get(id)?.length && allowed(id) && chrono.allowed(id)) out.add(id);
   }
   return out;
 }

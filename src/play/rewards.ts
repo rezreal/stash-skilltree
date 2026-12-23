@@ -18,7 +18,7 @@
 // _drawn_at/_started_at: vouchers = earned − drawn. The two never overwrite
 // each other's keys.
 
-import type { Id, LibraryInput, SceneInput } from "../core/types.ts";
+import type { Id, LibraryInput, PerformerInput, SceneInput } from "../core/types.ts";
 import { fieldNumber, fieldString, tagKind, type CustomFields, type StashTag } from "../stash/fields.ts";
 import { policyForScene } from "./policy.ts";
 import { dayStartDate, localDayOf, seriesStatus } from "./series.ts";
@@ -210,7 +210,15 @@ export function rewardMayPlay(until: Date, now: Date, ended: boolean): boolean {
 
 // --- drawing ----------------------------------------------------------------------
 
+/** Scenes with a reward tag that the library doesn't have: no level, no series. */
+export interface OutsideScenes {
+  scenes: SceneInput[];
+  /** performers the library may not know either */
+  performers: PerformerInput[];
+}
+
 export interface DrawInput extends TreeInput {
+  outside?: OutsideScenes;
   now: Date;
   policyTags: PolicyTagInput[];
   tags: readonly RewardTagInput[];
@@ -226,13 +234,28 @@ export interface PoolClip {
 
 export interface RewardPool {
   clips: PoolClip[];
-  /** clips of the tree with a reward tag, duplicates counted once */
+  /** clips with a reward tag, duplicates counted once */
   tagged: number;
   /** of those: left out by an excluded tag or as a loop */
   excluded: number;
 }
 
-/** Same title and same performers: one clip. Untitled scenes stand alone. */
+/** The library with the reward scenes outside the tree added; not for levels, only to look clips up. */
+export function withOutside(library: LibraryInput, outside: OutsideScenes | undefined): LibraryInput {
+  if (!outside || outside.scenes.length === 0) return library;
+  const scenes = new Set(library.scenes.map((s) => s.id));
+  const performers = new Set(library.performers.map((p) => p.id));
+  return {
+    ...library,
+    scenes: [...library.scenes, ...outside.scenes.filter((s) => !scenes.has(s.id))],
+    performers: [...library.performers, ...outside.performers.filter((p) => !performers.has(p.id))],
+  };
+}
+
+/**
+ * Same title and same performers (or none on either): one clip. A scene
+ * without a title is never a duplicate, whatever else it shares.
+ */
 export function duplicateKey(s: Pick<SceneInput, "id" | "title" | "performerIds">): string {
   const title = s.title.trim().toLowerCase().replace(/\s+/g, " ");
   return title === "" ? `#${s.id}` : `${title}|${[...s.performerIds].sort().join(",")}`;
@@ -248,9 +271,14 @@ function isLoop(s: SceneInput, policyTags: PolicyTagInput[]): boolean {
  * The clips that may be drawn now. A clip must be open to the viewer by the
  * suggestions' own rules (openClips); that is never relaxed, an empty pool
  * keeps the voucher. An excluded tag on one duplicate excludes them all.
+ *
+ * A reward scene outside the tree has no level to reach, so it is open, except
+ * when a copy of it in the tree isn't, or when one of its tags has broken
+ * st.* fields: then its level is unknown, not absent.
  */
 export function rewardPool(input: DrawInput): RewardPool {
-  const { library, state, now } = input;
+  const { state, now } = input;
+  const library = withOutside(input.library, input.outside);
   const rewardTags = new Set(input.tags.map((t) => t.id));
   const excludedTags = new Set(input.tags.flatMap((t) => t.excludeTagIds));
   const groups = new Map<string, SceneInput[]>();
@@ -261,6 +289,8 @@ export function rewardPool(input: DrawInput): RewardPool {
     else groups.set(key, [s]);
   }
   const open = openClips(input);
+  const known = new Set(input.library.scenes.map((s) => s.id));
+  const broken = new Set(input.library.malformed.flatMap((m) => ("tagId" in m ? [m.tagId] : [])));
   const recentFrom = now.getTime() - RECENT_DAYS * DAY_MS;
   const out: RewardPool = { clips: [], tagged: 0, excluded: 0 };
   for (const group of groups.values()) {
@@ -272,7 +302,9 @@ export function rewardPool(input: DrawInput): RewardPool {
       out.excluded++;
       continue;
     }
-    const scene = allowed.find((s) => open.has(s.id));
+    const inTree = group.filter((s) => known.has(s.id));
+    const outsideOpen = inTree.length === 0 || inTree.some((s) => open.has(s.id));
+    const scene = allowed.find((s) => (known.has(s.id) ? open.has(s.id) : outsideOpen && !s.tagIds.some((t) => broken.has(t))));
     if (!scene) continue;
     let last = Number.NEGATIVE_INFINITY;
     for (const s of group) {
@@ -327,7 +359,7 @@ export function performerWeights(library: LibraryInput, now: Date, dayStartHour?
 export function drawClip(input: DrawInput, random: () => number = Math.random): SceneInput | undefined {
   const turn = nextInTurn(rewardPool(input).clips);
   if (turn.length === 0) return undefined;
-  const weightOf = performerWeights(input.library, input.now, input.dayStartHour);
+  const weightOf = performerWeights(withOutside(input.library, input.outside), input.now, input.dayStartHour);
   const weights = turn.map((c) => weightOf(c.scene));
   let x = random() * weights.reduce((a, b) => a + b, 0);
   for (let i = 0; i < turn.length; i++) {
