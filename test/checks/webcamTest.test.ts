@@ -142,6 +142,9 @@ const ACTS: Record<ViewerAction, { on: FrameAt; off?: FrameAt }> = {
   turn_around: { on: () => ({ facePresent: false, pose: pose(STANDING) }) },
   drink: { on: () => ({ handToMouth: true, handToMouthReach: 0.4, pitch: 15 }) },
   sniff: { on: () => ({ handToNose: true, handToNoseReach: 0.6 }) },
+  slap_face: { on: (t) => ({ handToCheekReach: [t % 1000 < 200 ? 0.6 : 3, 4] }), off: () => ({ handToCheekReach: [0.6, 4] }) },
+  kiss_screen: { on: () => ({ mouthPucker: 0.8, faceSize: 0.4 }), off: () => ({ mouthPucker: 0.8 }) },
+  hand_on_throat: { on: () => ({ handToThroatReach: 0.5 }), off: () => ({ handToThroatReach: 1.25 }) },
 };
 
 function feed(t: WebcamTester, from: number, to: number, act: FrameAt): number {
@@ -190,8 +193,8 @@ describe("frames to results", () => {
     it(`${action}: passes on frames with only the models a clip runs for it`, () => {
       const needs = modelsFor(action);
       const check = createActionCheck(webcamTestSpec(action));
-      const FACE = ["eyeBlinkLeft", "eyeBlinkRight", "jawOpen", "mouthSmile", "pitch", "yaw", "roll", "faceSize"] as const;
-      const BODY = ["pose", "world", "handRaised", "handRaise", "handToMouth", "handToMouthReach", "handToNose", "handToNoseReach"] as const;
+      const FACE = ["eyeBlinkLeft", "eyeBlinkRight", "jawOpen", "mouthSmile", "mouthPucker", "lips", "pitch", "yaw", "roll", "faceSize"] as const;
+      const BODY = ["pose", "world", "handRaised", "handRaise", "handToMouth", "handToMouthReach", "handToNose", "handToNoseReach", "head", "handToCheekReach", "handToThroatReach"] as const;
       for (let at = 0; at < 4000; at += STEP) {
         const f: ViewerFrame = { t: at, facePresent: true, personPresent: true, pose: pose(STANDING), ...NEUTRAL, ...ACTS[action].on(at) };
         if (!needs.pose) for (const k of BODY) delete f[k];

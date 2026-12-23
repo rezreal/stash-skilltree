@@ -27,7 +27,7 @@ import type { PersonParts, ViewerNeeds } from "../perception/vision.ts";
 import { modelsFor } from "../prompts/cameraPick.ts";
 import { xrCanJudge } from "../prompts/xrBody.ts";
 import { isToyAction } from "../prompts/types.ts";
-import type { GazeTarget, PromptEvents, PromptPhase, PromptSpec } from "../prompts/types.ts";
+import type { GazeTarget, PromptAction, PromptEvents, PromptPhase, PromptSpec } from "../prompts/types.ts";
 
 export const DEFAULT_LEAD_SEC = 1;
 
@@ -56,9 +56,11 @@ export function usesWebcam(spec: Pick<PromptSpec, "check" | "target"> & { action
   return (spec.check === "action" && !sensorOnly(spec)) || (spec.check === "gaze" && spec.target === "eyes_closed");
 }
 
+const HAND_MODEL: readonly PromptAction[] = ["fist", "sniff", "slap_face", "hand_on_throat", "stroking", "edge"];
+
 /** The action is judged from the viewer's hand landmarks (ViewerSession.setHands). */
 export function needsViewerHands(action: PromptSpec["action"]): boolean {
-  return action === "fist" || action === "sniff" || action === "stroking" || action === "edge";
+  return action !== undefined && HAND_MODEL.includes(action);
 }
 
 /** The MediaPipe models a set of targets needs (pose always: it finds the person). */
@@ -200,7 +202,7 @@ export interface CheckSchedule {
   parts: PersonParts;
   /** the webcam should run at the action rate (action or eyes_closed gaze windows) */
   actionRate: boolean;
-  /** the webcam analysis should track the viewer's hands (fist and sniff windows) */
+  /** the webcam analysis should track the viewer's hands (fist, sniff, slap_face, hand_on_throat, ... windows) */
   viewerHands: boolean;
   /** the webcam models those windows need, together; undefined without one */
   viewerNeeds: ViewerNeeds | undefined;

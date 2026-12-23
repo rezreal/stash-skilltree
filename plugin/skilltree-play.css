@@ -1704,6 +1704,8 @@
 .skilltree-play .stp-camtest { align-items: start; display: grid; gap: 20px 24px; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); }
 .skilltree-play .stp-camtest-side { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 64px; }
 .skilltree-play .stp-camtest-view { flex: none; width: 100%; }
+.skilltree-play .stp-camtest-zone { fill: none; stroke: var(--st-text, #fff); stroke-dasharray: 5 4; stroke-opacity: 0.6; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.skilltree-play .stp-camtest-zone.is-lit { fill: var(--st-open); fill-opacity: 0.4; stroke: var(--st-open); stroke-dasharray: none; stroke-opacity: 1; stroke-width: 3px; }
 .skilltree-play .stp-camtest-views { display: grid; gap: 8px; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
 .skilltree-play .stp-camtest-3d { display: flex; flex-direction: column; gap: 6px; }
 .skilltree-play .stp-camtest-figures { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; }

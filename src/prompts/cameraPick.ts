@@ -79,11 +79,11 @@ const STROKE_PARTS = [POSE.leftShoulder, POSE.rightShoulder, POSE.leftHip, POSE.
 const WHOLE = [...STROKE_PARTS, POSE.leftKnee, POSE.rightKnee, POSE.leftAnkle, POSE.rightAnkle];
 
 /** these ask for something towards or away from the camera: the first one, which faces the viewer */
-const FIRST_CAMERA: readonly PromptAction[] = ["turn_around", "lean_in", "head_down", "palms", "drink"];
-const FACE: readonly PromptAction[] = ["nod", "shake_head", "eyes_closed", "eyes_open", "still", "mouth_open", "mouth_closed", "blink", "no_blink", "smile"];
+const FIRST_CAMERA: readonly PromptAction[] = ["turn_around", "lean_in", "head_down", "palms", "drink", "kiss_screen"];
+const FACE: readonly PromptAction[] = ["nod", "shake_head", "eyes_closed", "eyes_open", "still", "mouth_open", "mouth_closed", "blink", "no_blink", "smile", "kiss_screen"];
 /** besides the body poses; hand_raised only counts with a face */
-const BODY_ONLY: readonly PromptAction[] = ["stroking", "hands_off", "edge", "hand_to_mouth", "sniff", "fist"];
-const UPPER_ACTIONS: readonly PromptAction[] = ["hand_raised", "hand_to_mouth", "sniff", "fist", "salute", "arms_up", "hands_on_head", "hands_together"];
+const BODY_ONLY: readonly PromptAction[] = ["stroking", "hands_off", "edge", "hand_to_mouth", "sniff", "fist", "slap_face", "hand_on_throat"];
+const UPPER_ACTIONS: readonly PromptAction[] = ["hand_raised", "hand_to_mouth", "sniff", "fist", "salute", "arms_up", "hands_on_head", "hands_together", "slap_face", "hand_on_throat"];
 
 /** which of the webcam's models the action's check (and its choice of camera) goes by */
 export function modelsFor(action: PromptAction | undefined): { face: boolean; pose: boolean } {

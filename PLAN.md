@@ -180,7 +180,10 @@ Watch policy = rules composed per scene from its tags:
   at the nose from the pose - the nose zone reaches down past the mouth, since
   the two are too close to tell apart, but not to the chin; the mouth zone reaches
   about 8 cm further down, since the pose's finger points are the knuckles - and only the
-  gesture is judged; stroking / hands off: at least one hand (wrist, index knuckle, or index and
+  gesture is judged; a slap (a hand from away to a cheek within 0.3 s and off it again
+  within 0.7 s, ×N in the title counts), a kiss (pursed lips close or coming closer; a face lost during it
+  still counts) and a hand at the throat, placed from nose, mouth and shoulders in
+  shoulder widths (`gestureZones.ts`), limits estimated and not tried on a camera; stroking / hands off: at least one hand (wrist, index knuckle, or index and
   middle finger from the hand model) moving back and forth
   near the crotch, along the body axis (shoulders to hips) or, seen from the
   side, outward from it (from the front, across the axis is only sideways, like
@@ -602,7 +605,7 @@ result, measured value and limit.
 - When a checker passes, that is one detection, and a fresh one takes over: at
   once for movements (nod, head shake, blink), after 0.5 s of letting go for
   held actions, so one long hold counts once.
-- The hand model runs only while a group with a check that needs it (fist, sniff, stroking) is
+- The hand model runs only while a group with a check that needs it (fist, sniff, slap, hand on throat, stroking) is
   shown, as in a session. If the analysis falls below 70 % of the action rate,
   the page says so and suggests another group.
 - Pose and hand points are steadied before anything is measured on them, in

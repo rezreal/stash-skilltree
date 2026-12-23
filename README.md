@@ -128,6 +128,8 @@ panel. **Calibrate strokes** (`/skilltree/stroke-camera`) is next to it. Press *
   needs 1.0× or less" (1× is as far away as still counts). Held actions show how
   long you have to hold them. Every detection is counted; **Reset counts**
   starts over.
+- **Outlines in the picture** show where three checks look: the cheeks (slap),
+  the lips (kiss) and the throat. They light up when the check sees the gesture.
 - **Stroke speed:** while it detects stroking, the page shows about how many
   strokes per minute you make (there and back is one). Fast strokes need a high
   analysis rate: at 15 pictures per second it can tell up to about 240 a minute.
@@ -149,13 +151,21 @@ panel. **Calibrate strokes** (`/skilltree/stroke-camera`) is next to it. Press *
   or your crotch, and judges yoga poses seen from the wrong side. A result it
   decided says **3D pose**. Switch it off to compare.
 - **The groups** at the top show only some checks. If the analysis is slow, pick
-  a group without stroke, fist and sniff: finding single fingers takes extra time.
+  a group without strokes and hands: finding single fingers takes extra time.
 
 **Stroke** needs at least one hand moving back and forth near the crotch, along
 your body or, when the camera sees you from the side, outward from it. From the
 front, a hand moving sideways doesn't count. Your shoulders and hips have to be
 in the picture. It follows the wrist and the index and middle fingers of both
 hands, so strokes with only the fingers count too, and you can switch hands.
+
+**Slap** needs a hand that comes quickly from beside your face to a cheek and
+leaves it again. Only the movement counts, so a light pat is enough. A marker whose title ends in "×3"
+asks for three; without a number one passes. **Kiss** needs pursed lips with your
+face close to the camera or coming closer. **Hand on the throat** needs a hand
+resting there for a moment, between chin and collarbones. All three need only your
+face, shoulders and raised hand in the picture. The camera can't see depth: a hand
+that moves in front of your cheek or throat without touching it counts too.
 
 **Hands off** needs both hands well away: about 21 cm from the crotch (where
 the legs start) and 15 cm from the breasts, for an average torso. A hand

@@ -77,7 +77,7 @@ describe("uncheckableReason", () => {
     const vr = { ...all, camera: false, xrHands: true };
     const act = (action: PromptSpec["action"]) => spec({ check: "action", start: 0, end: 5, action });
     for (const a of ["nod", "stroking", "hands_off", "arms_up", "hand_to_mouth", "sniff"] as const) assert.equal(uncheckableReason(act(a), vr), undefined, a);
-    for (const a of ["kneel", "eyes_closed", "mouth_open", "still"] as const) {
+    for (const a of ["kneel", "eyes_closed", "mouth_open", "still", "slap_face", "kiss_screen", "hand_on_throat"] as const) {
       assert.equal(uncheckableReason(act(a), vr), NOT_IN_VR, a);
       // a camera doesn't make them checkable while XR judges actions
       assert.equal(uncheckableReason(act(a), { ...vr, camera: true }), NOT_IN_VR, a);

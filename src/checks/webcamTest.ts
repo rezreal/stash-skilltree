@@ -40,6 +40,7 @@ const GROUP_OF: Readonly<Record<ViewerAction, WebcamGroup>> = {
   smile: "face",
   mouth_open: "face",
   mouth_closed: "face",
+  kiss_screen: "face",
   nod: "head",
   shake_head: "head",
   head_down: "head",
@@ -47,6 +48,8 @@ const GROUP_OF: Readonly<Record<ViewerAction, WebcamGroup>> = {
   hand_raised: "hands",
   hand_to_mouth: "hands",
   sniff: "hands",
+  slap_face: "hands",
+  hand_on_throat: "hands",
   drink: "hands",
   fist: "hands",
   palms: "hands",
@@ -92,7 +95,7 @@ export const webcamGroupOf = (action: ViewerAction): WebcamGroup => GROUP_OF[act
 
 export const webcamActionsIn = (group: WebcamGroup): ViewerAction[] => WEBCAM_ACTIONS.filter((a) => GROUP_OF[a] === group);
 
-/** The shown groups include a check that needs the hand model, as fist and sniff prompts do in a session. */
+/** The shown groups include a check that needs the hand model, as fist, sniff and slap_face prompts do in a session. */
 export const groupsNeedHands = (groups: readonly WebcamGroup[]): boolean =>
   WEBCAM_ACTIONS.some((a) => needsViewerHands(a) && groups.includes(GROUP_OF[a]));
 
@@ -145,6 +148,8 @@ export interface WebcamCheckRow {
   /** holding: how long so far, and how long it takes (ms) */
   heldMs?: number;
   needMs?: number;
+  /** slap_face: the cheek of the last detection, 0 on the left of the unmirrored picture */
+  cheek?: 0 | 1;
   /** stroking: strokes per minute, steadied and rounded */
   strokesPerMin?: number;
 }
@@ -184,6 +189,8 @@ interface Entry {
   check: ActionCheck;
   count: number;
   lastAt: number | undefined;
+  /** slap_face: where */
+  cheek: 0 | 1 | undefined;
   /** this checker's pass was counted */
   counted: boolean;
   /** first frame since the action was last recognised */
@@ -226,6 +233,7 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
       check: createActionCheck(spec, options),
       count: 0,
       lastAt: undefined,
+      cheek: undefined,
       counted: false,
       awaySince: undefined,
       recent: [],
@@ -261,6 +269,7 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
       e.counted = true;
       e.count++;
       e.lastAt = f.t;
+      e.cheek = live.cheek;
     }
     if (live.state === "in") e.awaySince = undefined;
     else e.awaySince ??= f.t;
@@ -331,6 +340,7 @@ export function createWebcamTester(options: ActionCheckOptions = {}): WebcamTest
       const readings = readingsOf(e);
       const row: WebcamCheckRow = { action, label: actionWords(action), state, count: e.count, readings };
       if (e.lastAt !== undefined) row.lastAt = e.lastAt;
+      if (e.cheek !== undefined) row.cheek = e.cheek;
       if (live.camera !== undefined) row.camera = live.camera;
       if (live.combined) row.combined = true;
       if ((state === "detected" || state === "holding") && e.speeds.length > 0) {

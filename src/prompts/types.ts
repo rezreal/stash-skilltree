@@ -91,6 +91,11 @@ export const PROMPT_ACTIONS = [
   "drink",
   // a hand held at the nose; only the gesture is judged
   "sniff",
+  // a hand moving quickly to a cheek, pursed lips close to the camera, a hand
+  // held at the throat; only the gesture is judged, never its force
+  "slap_face",
+  "kiss_screen",
+  "hand_on_throat",
   // Toy Sync's pressure sensor (toyCheck.ts): the edge then hands off, no orgasm, an orgasm
   "edge",
   "no_orgasm",
@@ -130,7 +135,7 @@ export interface PromptSpec {
   end: number;
   /** repeat: phrase to say; spend: amount as text; say: keywords; answer: yes / no or the question */
   title: string;
-  /** repeat: times the phrase must be said (title suffix "×N"; default 1) */
+  /** repeat: times the phrase must be said, slap_face: slaps (title suffix "×N"; default 1) */
   count?: number;
   target?: GazeTarget;
   action?: PromptAction;
@@ -243,6 +248,21 @@ export interface PersonFrame {
   hands: NormPoint[][];
 }
 
+/** Where the viewer's face and neck are in the webcam picture (perception/gestureZones.ts); lengths in frame heights, x scaled by the aspect. */
+export interface HeadPlace {
+  aspect: number;
+  /** a shoulder width */
+  unit: number;
+  nose: { x: number; y: number };
+  /** the face's own "down", a unit vector */
+  down: { x: number; y: number };
+  /** how far the cheeks' middle is beside the nose (a turned head), shoulder widths */
+  cheeks: number;
+  mouth: { x: number; y: number };
+  /** the middle between the shoulders */
+  shoulders: { x: number; y: number };
+}
+
 /** One analysed webcam frame of the viewer. */
 export interface ViewerFrame {
   /** ms, performance.now() timebase */
@@ -284,6 +304,16 @@ export interface ViewerFrame {
   handToNose?: boolean;
   /** the nearest finger's distance to the nose, 1 = the edge of the zone that counts as at the nose */
   handToNoseReach?: number;
+  /** where the face and neck are (gestureZones.ts); kept for a moment while a hand hides them */
+  head?: HeadPlace;
+  /** the nearest hand's distance to the cheek on the left and on the right of the picture, 1 = the edge of the zone */
+  handToCheekReach?: [number, number];
+  /** the nearest hand's distance to the throat, 1 = the edge of the zone; over 1 at the mouth, chin or chest */
+  handToThroatReach?: number;
+  /** 0..1 from face blendshapes (mouthPucker): lips pursed as for a kiss */
+  mouthPucker?: number;
+  /** the lips in the face mesh: their middle, and half their width in frame widths */
+  lips?: { x: number; y: number; half: number };
   /** 0..1 from face blendshapes (mean of mouthSmileLeft/Right) */
   mouthSmile?: number;
   /** width of the face (landmark box) in frame widths: grows as the viewer comes closer */

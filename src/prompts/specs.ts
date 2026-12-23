@@ -21,6 +21,9 @@ export const DEFAULT_ACTION_WINDOWS: Readonly<Partial<Record<PromptAction, numbe
   orgasm: 30,
 };
 
+/** slap_face without an end: seconds per slap when that takes longer than the action window */
+export const SLAP_SEC = 1.5;
+
 /** "{performer}" in a repeat or say title: the scene's (first) performer's name ("say my name") */
 export const PERFORMER_PLACEHOLDER = "{performer}";
 
@@ -69,7 +72,7 @@ export function isPromptAction(s: string | undefined): s is PromptAction {
 
 /**
  * Specs for every marker with a valid `check`, sorted by start. repeat:
- * a "×N" suffix becomes spec.count; repeat and say: "{performer}" becomes
+ * a "×N" suffix becomes spec.count (slap_face too); repeat and say: "{performer}" becomes
  * the first performer's name. Skipped:
  * markers without check, spend (unless includeSpend), mail, gaze with a missing or
  * unknown target, action with a missing or unknown action, repeat with an
@@ -92,7 +95,8 @@ export function promptSpecs(markers: MarkerInput[], opts?: PromptSpecOptions): P
     const explicitEnd = m.endSeconds !== undefined && Number.isFinite(m.endSeconds) && m.endSeconds > start;
     const spoken = check === "repeat" || check === "say" || check === "answer";
     const actionWindow = check === "action" && isPromptAction(m.action) && opts?.windows?.action === undefined ? DEFAULT_ACTION_WINDOWS[m.action] : undefined;
-    const end = explicitEnd ? m.endSeconds! + (spoken ? repeatTail : 0) : start + (actionWindow ?? windows[check]);
+    const slaps = check === "action" && m.action === "slap_face" ? parseRepeatTitle(m.title).count : 1;
+    const end = explicitEnd ? m.endSeconds! + (spoken ? repeatTail : 0) : start + Math.max(actionWindow ?? windows[check], slaps > 1 ? slaps * SLAP_SEC : 0);
     const spec: PromptSpec = {
       markerId: m.id,
       check,
@@ -108,6 +112,7 @@ export function promptSpecs(markers: MarkerInput[], opts?: PromptSpecOptions): P
     } else if (check === "action") {
       if (!isPromptAction(m.action)) continue;
       spec.action = m.action;
+      if (slaps > 1) spec.count = slaps;
     } else if (check === "repeat" || check === "say") {
       let title = m.title;
       if (title.includes(PERFORMER_PLACEHOLDER)) {

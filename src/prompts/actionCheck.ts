@@ -21,6 +21,16 @@
 // hand_to_mouth; holds for min(holdSec, sniffMaxSec). One hold is enough in a
 // window of any length ("keep sniffing"). Only the gesture is judged: an
 // empty hand passes.
+// slap_face: a hand that was away from a cheek reaches it (viewerFrame.ts
+// handToCheekReach) within slapMs and leaves it within slapStayMs, so a cheek
+// or chin resting in the hand doesn't count. Only the movement counts, not how
+// hard: a light pat passes. spec.count (default 1) are needed. Gated on the pose.
+// kiss_screen: pursed lips (mouthPucker) with the face close to the camera or
+// clearly closer than before, for kissMs. Very close, the lips read badly and
+// the face fills or leaves the picture: pursed lips count a moment longer, and
+// a face lost while kissing or coming closer with pursed lips still counts.
+// hand_on_throat: a hand at the throat (viewerFrame.ts handToThroatReach),
+// gated on the pose; holds for min(holdSec, handOnThroatMaxSec).
 // stroking / hands_off: a wrist stroking at the lap (stroke.ts, with the
 // stroke-camera calibration from the options), or no stroking and both hands
 // away from the crotch and the breasts; gated on the pose. While the lap (for
@@ -119,6 +129,31 @@ export const ACTION_THRESHOLDS = {
   drinkPitchDeg: 4,
   drinkMaxSec: 0.8,
   sniffMaxSec: 0.8,
+  /** slap_face: a hand this far from the cheek (1 = the zone's edge, about 6 cm beyond it) is away ... */
+  slapAway: 2,
+  /** ... and must be at the cheek at most this much later, ms; at 15 pictures per second that is 4 of them */
+  slapMs: 300,
+  /** it stays there at most this long (longer: the head rests on it), ms */
+  slapStayMs: 700,
+  /** and is then at least this far from it again ... */
+  slapLeft: 1.5,
+  /** ... or out of the picture this long, ms */
+  slapLostMs: 200,
+  /** slaps closer together than this are one, ms */
+  slapGapMs: 120,
+  /** kiss_screen: mouthPucker at or above this */
+  kissPuckerMin: 0.5,
+  /** the face this many times its smallest size in the window ... */
+  kissGrowth: 1.2,
+  /** ... or at least this wide (frame widths) */
+  kissMinSize: 0.35,
+  kissMaxSec: 0.3,
+  /** pursed lips count this long after they were last read, ms */
+  kissPuckerMs: 600,
+  /** a face lost during a kiss counts this long, ms; it must have grown this much by then */
+  kissLostMs: 700,
+  kissLostGrowth: 1.1,
+  handOnThroatMaxSec: 0.8,
 } as const;
 
 /** What the viewer should change for the face and gesture actions. */
@@ -130,6 +165,11 @@ export const ACTION_HINTS = {
   headBack: "Tilt your head back",
   handToMouth: "Bring the drink to your mouth",
   handToNose: "Bring a hand to your nose",
+  handToCheek: "Bring a hand to your cheek",
+  offCheek: "Take your hand off your cheek again",
+  purseLips: "Purse your lips",
+  kissCloser: "Bring your lips to the screen",
+  handToThroat: "Rest a hand on your throat",
   offCrotch: "Move your hands further away from your crotch",
   offBreasts: "Move your hands away from your breasts",
   stopStroking: "Stop stroking",
@@ -155,8 +195,8 @@ export function scoredByShare(action: PromptAction | undefined): boolean {
   );
 }
 
-/** The action is a movement, over in a moment (a nod, a blink), not something held. */
-export const isMovementAction = (action: PromptAction | undefined): boolean => isHeadMotion(action) || action === "blink";
+/** The action is a movement, over in a moment (a nod, a blink, a slap), not something held. */
+export const isMovementAction = (action: PromptAction | undefined): boolean => isHeadMotion(action) || action === "blink" || action === "slap_face";
 
 const isHeadMotion = (action: PromptAction | undefined): boolean => action === "nod" || action === "shake_head";
 
@@ -208,6 +248,8 @@ export interface ActionLive {
   camera?: CameraId;
   /** decided by the 3D body combined from both webcams */
   combined?: boolean;
+  /** slap_face: the cheek of the last slap, 0 on the left of the picture */
+  cheek?: 0 | 1;
   /** stroking: strokes (there and back) per minute */
   strokesPerMin?: number;
 }
@@ -467,6 +509,7 @@ function createCameraCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionC
   }
 
   if (action === "blink" || action === "no_blink") return createBlinkCheck(spec, action);
+  if (action === "slap_face") return createSlapCheck(spec);
 
   let needSec = spec.holdSec;
   let tolerance = 0;
@@ -650,6 +693,57 @@ function createCameraCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionC
       measure = (f) => [reading("Hand to nose", f.handToNoseReach, "max", 1, "reach")];
       break;
     }
+    case "kiss_screen": {
+      needSec = Math.min(spec.holdSec, T.kissMaxSec);
+      tolerance = T.mouthFlickerMs;
+      label = "kiss";
+      const tracker = createHintTracker();
+      hints = tracker;
+      let smallest = Infinity;
+      let puckerAt = -Infinity;
+      /** the last frame with a face, and whether the kiss was on or coming */
+      let face: { t: number; kissing: boolean } | undefined;
+      const limit = () => Math.min(smallest * T.kissGrowth, T.kissMinSize);
+      classify = (f) => {
+        const size = f.faceSize;
+        let v: PostureVerdict;
+        if (!f.facePresent) {
+          const lost = face?.kissing && f.t - face.t <= T.kissLostMs;
+          v = lost ? { state: "in" } : { state: "unknown", hint: LIVE_HINTS.showFace };
+        } else if (size === undefined || !(size > 0) || f.mouthPucker === undefined) v = { state: "unknown" };
+        else {
+          smallest = Math.min(smallest, size);
+          if (f.mouthPucker >= T.kissPuckerMin) puckerAt = f.t;
+          const pursed = f.t - puckerAt <= T.kissPuckerMs;
+          const close = size >= limit();
+          face = { t: f.t, kissing: pursed && (close || size >= smallest * T.kissLostGrowth) };
+          v = pursed && close ? { state: "in" } : { state: "out", hint: pursed ? ACTION_HINTS.kissCloser : ACTION_HINTS.purseLips };
+        }
+        tracker.push(f.t, v);
+        return v.state;
+      };
+      measure = (f) => [
+        reading("Lips pursed", f.mouthPucker, "min", T.kissPuckerMin, "score"),
+        reading("Face width", f.faceSize, "min", limit(), "frame"),
+      ];
+      break;
+    }
+    case "hand_on_throat": {
+      needSec = Math.min(spec.holdSec, T.handOnThroatMaxSec);
+      tolerance = T.handToMouthFlickerMs;
+      label = "hand at throat";
+      const tracker = createHintTracker();
+      hints = tracker;
+      classify = (f) => {
+        const reach = f.handToThroatReach;
+        const v: PostureVerdict =
+          reach === undefined ? handNotSeen(f, ACTION_HINTS.handToThroat) : reach <= 1 ? { state: "in" } : { state: "out", hint: ACTION_HINTS.handToThroat };
+        tracker.push(f.t, v);
+        return v.state;
+      };
+      measure = (f) => [reading("Hand to throat", f.handToThroatReach, "max", 1, "reach")];
+      break;
+    }
     case "stroking":
     case "hands_off": {
       const camera = createStrokeTracker(opts?.stroke);
@@ -747,6 +841,8 @@ function createCameraCheck(spec: PromptSpec, opts?: ActionCheckOptions): ActionC
     action !== "hand_to_mouth" &&
     action !== "drink" &&
     action !== "sniff" &&
+    action !== "kiss_screen" &&
+    action !== "hand_on_throat" &&
     action !== "fist" &&
     action !== "turn_around" &&
     !isStrokeAction(action);
@@ -893,6 +989,95 @@ function headTiltedBack(f: ViewerFrame): boolean | undefined {
   const earY = ears.reduce((a, e) => a + e.y, 0) / ears.length;
   const sw = Math.hypot(ls.x - rs.x, ls.y - rs.y);
   return sw > 0 ? earY - nose.y >= 0.02 * sw : undefined;
+}
+
+/** no hand in view: with the head seen, the hand is somewhere else; else nothing can be told */
+const handNotSeen = (f: ViewerFrame, hint: string): PostureVerdict =>
+  f.head ? { state: "out", hint } : { state: "unknown", hint: POSTURE_HINTS.notInView };
+
+/** slap_face: at least spec.count (default 1) times a hand came quickly from away to a cheek and left it again (see the top). */
+function createSlapCheck(spec: PromptSpec): ActionCheck {
+  const T = ACTION_THRESHOLDS;
+  const need = Math.max(1, spec.count ?? 1);
+  type Cheek = {
+    /** when a hand was last away; undefined: not since it came */
+    away?: number | undefined;
+    /** a hand came quickly: when, and when it was last seen there */
+    came?: number | undefined;
+    there?: number | undefined;
+  };
+  let cheeks: [Cheek, Cheek] = [{}, {}];
+  let slaps = 0;
+  let slapAt = -Infinity;
+  let cheek: 0 | 1 | undefined;
+  let last: ViewerFrame | undefined;
+  const hints = createHintTracker();
+
+  /** the hand left this cheek */
+  function left(side: 0 | 1, t: number): void {
+    const c = cheeks[side];
+    if (c.came === undefined) return;
+    const quick = (c.there ?? c.came) - c.came <= T.slapStayMs;
+    c.came = undefined;
+    // both cheeks at once are one slap
+    if (!quick || t - slapAt < T.slapGapMs) return;
+    slaps++;
+    slapAt = t;
+    cheek = side;
+  }
+
+  return {
+    spec,
+    push(f) {
+      last = f;
+      const reach = f.handToCheekReach;
+      for (const side of [0, 1] as const) {
+        const c = cheeks[side];
+        const r = reach?.[side];
+        if (r === undefined) {
+          // out of the picture again; a shorter gap is a hand missed for a frame
+          if (c.there !== undefined && f.t - c.there >= T.slapLostMs) left(side, f.t);
+        } else if (r <= 1) {
+          if (c.away !== undefined && f.t - c.away <= T.slapMs) c.came = f.t;
+          c.away = undefined;
+          c.there = f.t;
+        } else {
+          if (r >= T.slapLeft) left(side, f.t);
+          if (r >= T.slapAway) c.away = f.t;
+        }
+      }
+      const resting = cheeks.some((c) => c.came !== undefined && f.t - c.came > T.slapStayMs);
+      const hint = resting ? ACTION_HINTS.offCheek : ACTION_HINTS.handToCheek;
+      hints.push(f.t, reach === undefined ? handNotSeen(f, hint) : { state: "out", hint });
+    },
+    live() {
+      if (!last) return { state: "unknown", readings: [] };
+      const reach = last.handToCheekReach;
+      const r: ActionLive = { state: reach || last.head ? "out" : "unknown", readings: [] };
+      const m = reach && reading("Hand to cheek", Math.min(...reach), "max", 1, "reach");
+      if (m) r.readings.push(m);
+      if (hints.latest !== undefined) r.hint = hints.latest;
+      if (cheek !== undefined) r.cheek = cheek;
+      return r;
+    },
+    result() {
+      const passed = slaps >= need;
+      const r: CheckResult = {
+        passed,
+        progress: passed ? 1 : slaps / need,
+        detail: need === 1 ? (passed ? "slap seen" : "no slap yet") : `${slaps} of ${need} slaps`,
+      };
+      if (slaps === 0 && hints.hint !== undefined) r.hint = hints.hint;
+      return r;
+    },
+    reset() {
+      slaps = 0;
+      slapAt = -Infinity;
+      cheek = last = undefined;
+      cheeks = [{}, {}];
+      hints.reset();
+    },
+  };
 }
 
 /**

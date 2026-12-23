@@ -300,6 +300,15 @@ describe("prompt specs from titles", () => {
     const fist = spec({ check: "action", action: "fist", start: 10, end: 15 });
     assert.equal(scheduleChecks([{ spec: fist, phase: "active" }], 12).viewerHands, true);
     assert.equal(scheduleChecks([{ spec: { ...fist, action: "sniff" }, phase: "active" }], 12).viewerHands, true);
+    for (const [action, hands, needs] of [
+      ["slap_face", true, { face: false, pose: true }],
+      ["hand_on_throat", true, { face: false, pose: true }],
+      ["kiss_screen", false, { face: true, pose: false }],
+    ] as const) {
+      const s = scheduleChecks([{ spec: { ...fist, action }, phase: "active" }], 12);
+      assert.equal(s.viewerHands, hands, action);
+      assert.deepEqual(s.viewerNeeds, needs, action);
+    }
     assert.equal(scheduleChecks([{ spec: fist, phase: "passed" }], 12).viewerHands, false);
     const sel = selectSpecs([say], { speechEnabled: false, videoAnalysis: true });
     assert.equal(sel.skipped.length, 1);

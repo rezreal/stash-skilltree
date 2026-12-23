@@ -4,7 +4,8 @@
 
 import { ACTION_THRESHOLDS } from "../prompts/actionCheck.ts";
 import { POSE } from "../prompts/types.ts";
-import type { NormPoint, Point3, ViewerFrame } from "../prompts/types.ts";
+import type { HeadPlace, NormPoint, Point3, ViewerFrame } from "../prompts/types.ts";
+import { GESTURE_ZONES, handToCheekReach, handToThroatReach, locateHead } from "./gestureZones.ts";
 import { headPoseFromMatrix } from "./headPose.ts";
 import { toNormPoints } from "./personFrame.ts";
 import type { LandmarkLike } from "./personFrame.ts";
@@ -315,6 +316,14 @@ export function faceSize(face: readonly LandmarkLike[] | undefined): number | un
   return hi > lo ? hi - lo : undefined;
 }
 
+/** The lips' middle and half width, from the mouth corners of the face mesh; undefined without a mesh. */
+export function lipsOf(face: readonly LandmarkLike[] | undefined): ViewerFrame["lips"] {
+  const a = face?.[61];
+  const b = face?.[291];
+  if (!a || !b) return undefined;
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, half: Math.abs(a.x - b.x) / 2 };
+}
+
 /** What the viewer analyzer got from MediaPipe for one webcam frame; a model that didn't run leaves its fields out. */
 export interface ViewerResults {
   /** FaceLandmarkerResult.faceLandmarks (first face is used) */
@@ -368,6 +377,7 @@ export interface ViewerFrameMapper {
 export function createViewerFrameMapper(): ViewerFrameMapper {
   let prev: { kind: "pose" | "face"; points: NormPoint[] } | undefined;
   let present = false;
+  let head: { t: number; place: HeadPlace } | undefined;
   const steadyPose = createPointSteadier();
   const steadyHands = createHandsSteadier();
   const steadyWorld = createWorldSteadier();
@@ -375,6 +385,7 @@ export function createViewerFrameMapper(): ViewerFrameMapper {
     reset() {
       prev = undefined;
       present = false;
+      head = undefined;
       steadyPose.reset();
       steadyHands.reset();
       steadyWorld.reset();
@@ -414,6 +425,16 @@ export function createViewerFrameMapper(): ViewerFrameMapper {
         frame.handToNose = noseReach <= 1;
         frame.handToNoseReach = noseReach;
       }
+      const place = locateHead(pose, frame.aspect);
+      if (place) head = { t, place };
+      else if (head && (t < head.t || t - head.t > GESTURE_ZONES.headMemoryMs)) head = undefined;
+      if (head) {
+        frame.head = head.place;
+        const cheeks = handToCheekReach(pose, frame.hands ?? [], head.place);
+        if (cheeks) frame.handToCheekReach = cheeks;
+        const throat = handToThroatReach(pose, frame.hands ?? [], head.place);
+        if (throat !== undefined) frame.handToThroatReach = throat;
+      }
       if (facePresent) {
         const shapes = r.blendshapes?.[0];
         const l = blendshapeScore(shapes, "eyeBlinkLeft");
@@ -425,6 +446,10 @@ export function createViewerFrameMapper(): ViewerFrameMapper {
         const sl = blendshapeScore(shapes, "mouthSmileLeft");
         const sr = blendshapeScore(shapes, "mouthSmileRight");
         if (sl !== undefined && sr !== undefined) frame.mouthSmile = (sl + sr) / 2;
+        const pucker = blendshapeScore(shapes, "mouthPucker");
+        if (pucker !== undefined) frame.mouthPucker = pucker;
+        const lips = lipsOf(face);
+        if (lips) frame.lips = lips;
         const size = faceSize(face);
         if (size !== undefined) frame.faceSize = size;
         const m = r.matrices?.[0];

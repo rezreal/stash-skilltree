@@ -29,6 +29,9 @@ describe("prompt wording", () => {
     assert.equal(actionWords("hands_on_head"), "Hands on your head");
     assert.equal(actionWords("shake_head"), "Shake your head");
     assert.equal(actionWords("sniff"), "Hand to your nose");
+    assert.equal(actionWords("slap_face"), "Slap your cheek");
+    assert.equal(actionWords("kiss_screen"), "Kiss the screen");
+    assert.equal(actionWords("hand_on_throat"), "Hand on your throat");
     for (const a of PROMPT_ACTIONS) assert.doesNotMatch(actionWords(a), /_/);
   });
 
@@ -36,6 +39,7 @@ describe("prompt wording", () => {
     assert.equal(promptInstruction({ check: "repeat", title: " I am listening " }), "Say: “I am listening”");
     assert.equal(promptInstruction({ check: "gaze", title: "", target: "mouth" }), "Look at their mouth");
     assert.equal(promptInstruction({ check: "action", title: "", action: "kneel" }), "Kneel");
+    assert.equal(promptInstruction({ check: "action", title: "", action: "slap_face", count: 3 }), "Slap your cheek ×3");
     assert.equal(promptInstruction({ check: "spend", title: "50" }), "Spend 50 coins");
   });
 });

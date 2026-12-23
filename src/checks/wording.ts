@@ -74,6 +74,9 @@ const ACTION_WORDS: Readonly<Record<PromptAction, string>> = {
   turn_around: "Turn around",
   drink: "Drink",
   sniff: "Hand to your nose",
+  slap_face: "Slap your cheek",
+  kiss_screen: "Kiss the screen",
+  hand_on_throat: "Hand on your throat",
   edge: "Edge, then hands off",
   no_orgasm: "Don't cum",
   orgasm: "Cum now",
@@ -104,7 +107,7 @@ function answerInstruction(title: string): string {
 }
 
 /** The instruction for a prompt in plain words. */
-export function promptInstruction(spec: Pick<PromptSpec, "check" | "title" | "target" | "action">): string {
+export function promptInstruction(spec: Pick<PromptSpec, "check" | "title" | "target" | "action" | "count">): string {
   switch (spec.check) {
     case "repeat":
       return `Say: “${spec.title.trim()}”`;
@@ -115,7 +118,7 @@ export function promptInstruction(spec: Pick<PromptSpec, "check" | "title" | "ta
     case "gaze":
       return spec.target ? gazeInstruction(spec.target) : "Look at the person";
     case "action":
-      return spec.action ? actionWords(spec.action) : "Follow the instruction";
+      return spec.action ? `${actionWords(spec.action)}${(spec.count ?? 1) > 1 ? ` ×${spec.count}` : ""}` : "Follow the instruction";
     case "spend":
       return isFreeSpend(spec.title) ? "Send any amount of coins" : `Spend ${spec.title.trim()} coins`;
     default:

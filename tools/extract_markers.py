@@ -51,6 +51,7 @@ ACTIONS = ["nod", "shake_head", "eyes_closed", "eyes_open", "hand_raised", "stil
            "butterfly", "shoulder_stand",
            "blink", "no_blink", "smile", "head_down", "lean_in", "sit", "all_fours",
            "bow", "salute", "fist", "palms", "turn_around", "drink", "sniff",
+           "slap_face", "kiss_screen", "hand_on_throat",
            "edge", "no_orgasm", "orgasm"]
 TYPES = ["repeat", "gaze", "action", "spend", "mail", "say", "answer"]
 
@@ -64,6 +65,9 @@ ACTION_WINDOWS = {"edge": 60.0, "no_orgasm": 60.0, "orgasm": 30.0}
 # (the plugin fills it in)
 PERFORMER = "{performer}"
 TIMES = "\u00d7"
+# slap_face titles take " ×N" too; seconds per slap (src/prompts/specs.ts: SLAP_SEC)
+SLAP_SEC = 1.5
+MAX_SLAPS = 99
 # spend title "?": the viewer picks the amount
 ANY_AMOUNT = "?"
 MAIL_ATTACH = ["photo", "video", "any"]
@@ -104,6 +108,10 @@ types. "phrase" carries the text for repeat, say, answer and mail.
   hand_to_mouth (hand up to the mouth, suck your fingers), drink (drink /
   take a shot / sip), sniff (hand to the nose: "sniff", "take a sniff", "take a
   hit", "inhale from the bottle", "bring the bottle to your nose"),
+  slap_face (slap your own face / cheek; only the face. phrase = "×N" when a
+  number is said: "slap yourself three times" -> "×3"), kiss_screen (kiss the
+  screen / kiss me, lips to the camera), hand_on_throat (put / hold a hand on
+  your throat or neck),
   head_down (lower / bow your head), lean_in (come closer to the screen), hand_raised, arms_up, hands_on_head, hands_together, fist
   (make a fist / clench), palms (show me your hands / palms), salute
   (military salute), stroking (touch / stroke yourself), hands_off (stop,
@@ -527,6 +535,19 @@ def repeat_title(phrase, text, args, performers=()):
     return (phrase + (" %s%d" % (TIMES, count) if count > 1 else "")), None
 
 
+def slap_title(phrase, text):
+    """(title, count): the text, with " ×N" when the phrase carries a count the
+    text names. A count that isn't there is dropped: one slap is enough then."""
+    m = COUNT_RE.search(" " + phrase.strip())
+    count = int(m.group(1)) if m else 1
+    if not (count in numbers_in(text) or (count == 2 and "twice" in norm(text))) or not 1 < count <= MAX_SLAPS:
+        count = 1
+    title = text[:120]
+    if count > 1:
+        title = "%s %s%d" % (text[:114].rstrip(), TIMES, count)
+    return title, count
+
+
 def say_title(phrase, text):
     """keywords "a, b/c": every keyword needs one alternative in the text"""
     text_words = norm(text)
@@ -657,6 +678,9 @@ def validate(item, chunk, args, audio_only=False, performers=()):
             return None, "action-not-asked-for"
         title, reason = text[:120], None
         fields["st.action"] = action
+        if action == "slap_face":
+            title, count = slap_title(phrase, text_plus)
+            marker["end_seconds"] = round(max(end_seconds, end + SLAP_SEC * count), 2)
     if title is None:
         return None, reason
     marker["title"] = title

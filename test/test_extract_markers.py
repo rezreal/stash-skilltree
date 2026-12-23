@@ -90,8 +90,9 @@ except SystemExit:
     pass
 # --- taxonomy extensions ------------------------------------------------------
 assert em.TYPES == ["repeat", "gaze", "action", "spend", "mail", "say", "answer"]
-assert em.ACTIONS[-17:-3] == ["blink", "no_blink", "smile", "head_down", "lean_in", "sit", "all_fours",
-                            "bow", "salute", "fist", "palms", "turn_around", "drink", "sniff"]
+assert em.ACTIONS[-20:-3] == ["blink", "no_blink", "smile", "head_down", "lean_in", "sit", "all_fours",
+                            "bow", "salute", "fist", "palms", "turn_around", "drink", "sniff",
+                            "slap_face", "kiss_screen", "hand_on_throat"]
 assert em.ACTIONS[-3:] == ["edge", "no_orgasm", "orgasm"]
 assert em.ACTION_WINDOWS == {"edge": 60, "no_orgasm": 60, "orgasm": 30}
 assert len(set(em.ACTIONS)) == len(em.ACTIONS)
@@ -182,6 +183,19 @@ assert ok(item("mail", 3, phrase="To: x | body", until=4))["end_seconds"] == 34.
 assert ok(item("action", 1, action="kneel", until=2))["end_seconds"] == 8 + 5
 assert ok(item("action", 1, action="drink"))["tag"] == "Prompt: action · drink"
 assert ok(item("action", 1, action="sniff"))["tag_fields"] == {"st.kind": "prompt", "st.check": "action", "st.action": "sniff"}
+# slaps: the count goes into the title when the transcript names it
+slap_text = "Now slap your face three times."
+assert em.slap_title("\u00d73", slap_text) == (slap_text + " \u00d73", 3)
+assert em.slap_title("x3", slap_text) == (slap_text + " \u00d73", 3)
+assert em.slap_title("\u00d75", slap_text) == (slap_text, 1), "a count nobody said"
+assert em.slap_title("", slap_text) == (slap_text, 1)
+assert em.slap_title("\u00d72", "Slap your cheek twice.")[1] == 2
+assert len(em.slap_title("\u00d73", "three " * 60)[0]) <= 120
+slap_cues = [{"i": 1, "start": 0.0, "end": 4.0, "text": "Slap your face ten times."}]
+m, r = em.validate(item("action", 1, action="slap_face", phrase="\u00d710"), slap_cues, args)
+assert m["title"] == "Slap your face ten times. \u00d710" and m["end_seconds"] == 4 + 15, (m, r)
+m, r = em.validate(item("action", 1, action="slap_face"), slap_cues, args)
+assert m["title"] == "Slap your face ten times." and m["end_seconds"] == 4 + 5, (m, r)
 # the action lists in the plugin and here are the same
 import re
 for path in ("src/prompts/types.ts", "src/ui/setupForm.ts"):

@@ -23,11 +23,13 @@ import {
   WEBCAM_GROUPS,
   webcamActionsIn,
   webcamCountText,
+  webcamGroupOf,
   webcamStateText,
   type WebcamBasis,
   type WebcamCheckRow,
   type WebcamGroup,
 } from "../checks/webcamTest.ts";
+import { ZONE_ACTIONS, zoneMarks } from "../checks/zoneMarks.ts";
 import { VIEWER_RATE } from "../perception/viewer.ts";
 import { POSE } from "../prompts/types.ts";
 import type { Body3D, CombineState, NormPoint, ViewerFrame } from "../prompts/types.ts";
@@ -110,6 +112,7 @@ export function WebcamTestScreen() {
   const detected = (on ? groups.flatMap(webcamActionsIn) : [])
     .map((a) => tester.row(a, now))
     .filter((r) => r.state === "detected");
+  const zoneRows = on ? ZONE_ACTIONS.filter((a) => groups.includes(webcamGroupOf(a))).map((a) => tester.row(a, now)) : [];
 
   return (
     <div className="skilltree-play">
@@ -174,11 +177,14 @@ export function WebcamTestScreen() {
             <div className="stp-camtest-side">
               <div className="stp-camtest-views">
                 {two ? (
-                  cameras.map((c, i) => <Picture key={i} stream={c.stream} frame={latest.current[i]} label={`Camera ${i + 1}`} caption />)
+                  cameras.map((c, i) => <Picture key={i} stream={c.stream} frame={latest.current[i]} label={`Camera ${i + 1}`} zones={zoneRows} caption />)
                 ) : (
-                  <Picture stream={cameras.find((c) => c.stream)?.stream} frame={latest.current[0]} label="Your camera" />
+                  <Picture stream={cameras.find((c) => c.stream)?.stream} frame={latest.current[0]} label="Your camera" zones={zoneRows} />
                 )}
               </div>
+              {zoneRows.length > 0 && (
+                <p className="stp-small stp-muted">The dashed outlines are where a slap, a kiss or a hand on the throat is looked for. They light up when it is seen.</p>
+              )}
               {combining && <Pose3D body={newest && freshBody(newest)} state={newest?.combine} />}
               <div className="stp-camtest-info">
                 {on ? <Basis basis={basis} two={two} /> : <p className="stp-muted">Starting the camera… allow it if the browser asks.</p>}
@@ -221,7 +227,7 @@ export function WebcamTestScreen() {
                 <p className="stp-small stp-orange">
                   The analysis is slow, so quick movements may be missed.
                   {two ? " Two cameras take twice the work: switch one off if you don't need both." : ""}
-                  {hands ? " Pick a group without stroke, fist and sniff: finding single fingers takes the most time." : ""}
+                  {hands ? " Pick a group without strokes and hands: finding single fingers takes the most time." : ""}
                 </p>
               )}
               {WEBCAM_GROUPS.filter((g) => groups.includes(g.id)).map((g) => (
@@ -260,7 +266,7 @@ function GroupButton(props: { label: string; on: boolean; onClick: () => void })
 }
 
 /** one camera's mirrored picture with the points found in it */
-function Picture(props: { stream: MediaStream | undefined; frame: ViewerFrame | undefined; label: string; caption?: boolean }) {
+function Picture(props: { stream: MediaStream | undefined; frame: ViewerFrame | undefined; label: string; zones: readonly WebcamCheckRow[]; caption?: boolean }) {
   const { stream, frame } = props;
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   React.useEffect(() => {
@@ -277,6 +283,10 @@ function Picture(props: { stream: MediaStream | undefined; frame: ViewerFrame | 
       <div className="stp-stroke-view stp-camtest-view" style={{ aspectRatio: String(frame?.aspect ?? 4 / 3) }}>
         <video ref={videoRef} muted playsInline autoPlay aria-label={props.label} />
         <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+          {frame &&
+            zoneMarks(frame, props.zones).map((z) => (
+              <polygon key={z.id} className={`stp-camtest-zone${z.lit ? " is-lit" : ""}`} points={z.points.map((p) => `${p.x},${p.y}`).join(" ")} />
+            ))}
           {frame?.pose && <Points points={frame.pose} aspect={frame.aspect} minVisibility={0.5} />}
           {frame?.hands?.map((h, i) => <Points key={i} points={h} aspect={frame.aspect} hand />)}
         </svg>
