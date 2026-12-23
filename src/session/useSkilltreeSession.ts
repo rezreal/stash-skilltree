@@ -56,7 +56,7 @@ import type { VideoHandle } from "../stashplayer/videoHandle.ts";
 import type { MarkerInput } from "../core/types.ts";
 import type { Region } from "../prompts/types.ts";
 import { isViewerPause, loopWorthSaving, playerRequest, spendDeadlineMs } from "./controller.ts";
-import { finishComplete, sessionWriter, storeExposure, type SaveState, type SessionWriter } from "./writes.ts";
+import { finishComplete, punishmentWriter, sessionWriter, storeExposure, type SaveState, type SessionWriter } from "./writes.ts";
 
 export type { SaveState } from "./writes.ts";
 
@@ -94,6 +94,11 @@ export interface SkilltreeSessionInput {
    * Default true.
    */
   persist?: boolean;
+  /**
+   * A punishment video: called instead of every other write when it was
+   * passed. No coins, completion, minutes or gaze regions.
+   */
+  pass?: () => Promise<unknown>;
   /**
    * The one place each tick's attention passes through, e.g. the checks
    * module's combineAttention(base, presence, required). Default: the
@@ -164,7 +169,9 @@ export interface SkilltreeSession {
 export function useSkilltreeSession(input: SkilltreeSessionInput): SkilltreeSession {
   const { handle, data, reload, settle } = input;
   // decided once: a session never switches between saving and not saving
-  const [writer] = React.useState(() => sessionWriter(data.client, input.persist !== false));
+  const [writer] = React.useState(() =>
+    input.pass ? punishmentWriter(input.pass) : sessionWriter(data.client, input.persist !== false),
+  );
 
   const [start] = React.useState<StartSnapshot>(() => ({
     scene: input.scene,
@@ -537,7 +544,7 @@ export function useSkilltreeSession(input: SkilltreeSessionInput): SkilltreeSess
     policy,
     exposureOnly,
     persists: writer !== undefined,
-    saveGazeRegions: writer?.saveGazeRegions,
+    saveGazeRegions: input.pass ? undefined : writer?.saveGazeRegions,
     session,
     outlook: outlookRef.current.shown,
     keepWatching,

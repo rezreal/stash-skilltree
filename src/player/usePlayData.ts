@@ -8,19 +8,29 @@ import type { TriggerEdge } from "../core/triggers.ts";
 import { buildGraph, computeProgress, computeVisibility, triggerEdges } from "../core/index.ts";
 import { createClient, type StashClient } from "../stash/client.ts";
 import { loadLibrary, loadTaggedScenes } from "../stash/load.ts";
+import { loadSceneById } from "../stash/testSearch.ts";
 import {
   computeLedger,
   computeStreak,
   drawClip,
+  drawPunishment,
   drawReward,
+  foldFails,
   foldRewards,
   loadPlayTags,
+  markFailed,
   normalizeDayStartHour,
+  passPunishment,
+  punishHome,
+  redrawPunishment,
   rewardHome,
+  settlePunishments,
   settleRewards,
   startReward,
   withOutside,
   type OutsideScenes,
+  type PunishState,
+  type PunishTagInput,
   type RewardState,
   type RewardStep,
   type RewardTagInput,
@@ -32,7 +42,8 @@ interface Raw {
   library: LibraryInput;
   policyTags: PolicyTagInput[];
   rewardTags: RewardTagInput[];
-  /** reward scenes that aren't in the library */
+  punishTags: PunishTagInput[];
+  /** reward and punishment scenes that aren't in the library */
   outside: OutsideScenes;
   loadedAt: number;
 }
@@ -50,11 +61,23 @@ export interface RewardData {
   unsettled: boolean;
 }
 
+/** Punishment videos (src/play/punishments.ts); only there when a tag has st.kind=punishment. */
+export interface PunishData {
+  tags: PunishTagInput[];
+  outside: OutsideScenes;
+  tagId: string;
+  /** failed clips in a row that draw one */
+  after: number;
+  /** the stored state with every attempt loaded so far counted in; sceneId: the open punishment */
+  state: PunishState;
+}
+
 export interface PlayData {
   client: StashClient;
   library: LibraryInput;
   policyTags: PolicyTagInput[];
   rewards?: RewardData;
+  punish?: PunishData;
   graph: Graph;
   progress: Progress;
   visibility: Map<NodeKey, Visibility>;
@@ -95,7 +118,7 @@ async function loadRaw(onProgress: (msg: string) => void): Promise<Raw> {
   const c = client();
   const tagged = async () => {
     const tags = await loadPlayTags(c);
-    return { ...tags, found: await loadTaggedScenes(c, tags.rewardTags.map((t) => t.id)) };
+    return { ...tags, found: await loadTaggedScenes(c, [...tags.rewardTags, ...tags.punishTags].map((t) => t.id)) };
   };
   const [library, { found, ...tags }] = await Promise.all([loadLibrary(c, { onProgress }), tagged()]);
   const known = new Set(library.scenes.map((s) => s.id));
@@ -110,6 +133,11 @@ function rewardData(raw: Raw): RewardData | undefined {
   if (!home) return undefined;
   const { state } = foldRewards(home.state, allScenes(raw));
   return { tags: raw.rewardTags, outside: raw.outside, tagId: home.id, state, unsettled: state.since === undefined || state !== home.state };
+}
+
+function punishData(raw: Raw): PunishData | undefined {
+  const home = punishHome(raw.punishTags);
+  return home && { tags: raw.punishTags, outside: raw.outside, tagId: home.id, after: home.after, state: foldFails(home.state, allScenes(raw)) };
 }
 
 /** the scenes with a commit in them, in case the reload after it failed */
@@ -134,6 +162,19 @@ export interface PlayActions {
   draw: (data: PlayData) => Promise<boolean>;
   /** the reward is about to play: until when, or undefined when it isn't open (any more) */
   start: (sceneId: string) => Promise<Date | undefined>;
+  punish: PunishActions;
+}
+
+/** Each gives the state that is stored now; undefined without a punishment tag. */
+export interface PunishActions {
+  /** reads the tag again, counts what is new and draws when it is due */
+  check: (data: PlayData) => Promise<PunishState | undefined>;
+  /** a rule ended an attempt at a normal clip */
+  fail: (data: PlayData, sceneId: string) => Promise<PunishState | undefined>;
+  /** the open punishment was passed */
+  pass: (sceneId: string) => Promise<PunishState | undefined>;
+  /** the open punishment doesn't play: draws another one, or lifts it */
+  redraw: (data: PlayData, sceneId: string) => Promise<PunishState | undefined>;
 }
 
 export function usePlayData(): { state: PlayDataState } & PlayActions {
@@ -228,6 +269,62 @@ export function usePlayData(): { state: PlayDataState } & PlayActions {
     [storeRewards, dayStartHour],
   );
 
+  const punish = React.useMemo<PunishActions>(() => {
+    const store = (tagId: string, state: PunishState): PunishState => {
+      if (cache) {
+        const raw = { ...cache, punishTags: cache.punishTags.map((t) => (t.id === tagId ? { ...t, state } : t)) };
+        cache = raw;
+        if (mounted.current) setRawState((prev) => (prev.status === "ready" ? { ...prev, raw } : prev));
+      }
+      return state;
+    };
+    const home = () => cache && punishHome(cache.punishTags);
+    // the pool is the library's as last loaded; the state is always read fresh
+    const picker = (data: PlayData, now: Date) => (not?: string) =>
+      data.punish && drawPunishment({ ...data, outside: data.punish.outside, tags: data.punish.tags, now }, not);
+    const check = async (data: PlayData, startAt = new Date().toISOString()) => {
+      const tag = home();
+      if (!tag || !cache) return undefined;
+      const now = new Date();
+      const state = await settlePunishments(client(), tag.id, {
+        scenes: allScenes(cache),
+        startAt,
+        now,
+        pick: picker(data, now),
+        exists: async (id) => (await loadSceneById(client(), id)) !== undefined,
+      });
+      return store(tag.id, state);
+    };
+    return {
+      check: (data) => check(data),
+      fail: async (data, sceneId) => {
+        if (!home()) return undefined;
+        const now = new Date();
+        const at = now.toISOString();
+        await markFailed(client(), sceneId, at);
+        const mark = (scenes: SceneInput[]) => scenes.map((s) => (s.id === sceneId ? { ...s, failedAt: at } : s));
+        if (cache) {
+          cache = {
+            ...cache,
+            library: { ...cache.library, scenes: mark(cache.library.scenes) },
+            outside: { ...cache.outside, scenes: mark(cache.outside.scenes) },
+          };
+        }
+        // a tag that hasn't counted yet starts with this clip
+        return check(data, new Date(now.getTime() - 1).toISOString());
+      },
+      pass: async (sceneId) => {
+        const tag = home();
+        return tag && store(tag.id, await passPunishment(client(), tag.id, sceneId, new Date()));
+      },
+      redraw: async (data, sceneId) => {
+        const tag = home();
+        const now = new Date();
+        return tag && store(tag.id, await redrawPunishment(client(), tag.id, sceneId, picker(data, now), now));
+      },
+    };
+  }, []);
+
   const raw = rawState.status === "ready" ? rawState.raw : undefined;
   const data = React.useMemo<PlayData | undefined>(() => {
     if (!raw) return undefined;
@@ -238,6 +335,7 @@ export function usePlayData(): { state: PlayDataState } & PlayActions {
       library: raw.library,
       policyTags: raw.policyTags,
       rewards: rewardData(raw),
+      punish: punishData(raw),
       graph,
       progress,
       visibility: computeVisibility(graph, progress),
@@ -258,5 +356,5 @@ export function usePlayData(): { state: PlayDataState } & PlayActions {
   } else {
     state = { status: "loading", message: rawState.status === "loading" ? rawState.message : "Loading…" };
   }
-  return { state, reload, settle, draw, start };
+  return { state, reload, settle, draw, start, punish };
 }

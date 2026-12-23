@@ -12,6 +12,7 @@ import {
   filterTags,
   formFromFields,
   isConfigured,
+  isPunishmentOpen,
   isValid,
   listTokens,
   opensAfter,
@@ -41,6 +42,7 @@ const KIND_LABELS: Record<SetupKind, string> = {
   "auto-marker": "auto-marker",
   replay: "replay (marker override)",
   reward: "reward (clips drawn as reward videos)",
+  punishment: "punishment (clips you have to pass after failing too often)",
 };
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -118,7 +120,7 @@ export function TagSetupPanel(props: TagSetupPanelProps) {
   const ctx = React.useMemo(() => setupContext(tags, selectedId), [tags, selectedId]);
 
   const save = async () => {
-    if (!tag || !change || isEmptyChange(change)) return;
+    if (!tag || !change || isEmptyChange(change) || isPunishmentOpen(tag.customFields)) return;
     setSaving(true);
     setStatus(undefined);
     try {
@@ -266,6 +268,7 @@ function TagEditor(props: TagEditorProps) {
   const valid = isValid(validation);
   const readOnly = readOnlyFields(tag.customFields);
   const kindOptions: string[] = [...SETUP_KINDS];
+  const locked = isPunishmentOpen(tag.customFields);
 
   return (
     <form
@@ -285,35 +288,42 @@ function TagEditor(props: TagEditorProps) {
         · <a href={stashUrl(`tags/${tag.id}`)}>open in stash</a>
       </p>
 
-      <div className="form-group">
-        <label htmlFor="skilltree-field-kind">
-          Kind <code className="skilltree-field-key">st.kind</code>
-        </label>
-        <select
-          id="skilltree-field-kind"
-          className="custom-select custom-select-sm"
-          value={form.kind}
-          onChange={(e) => onChange(withKind(form, e.target.value as SetupKind))}
-        >
-          {kindOptions.map((k) => (
-            <option key={k} value={k}>
-              {KIND_LABELS[k as SetupKind]}
-            </option>
-          ))}
-        </select>
-      </div>
+      {locked && (
+        <p className="skilltree-punish-lock" role="status">
+          A punishment video is open. This tag can be changed again once you have passed it.
+        </p>
+      )}
+      <fieldset disabled={locked}>
+        <div className="form-group">
+          <label htmlFor="skilltree-field-kind">
+            Kind <code className="skilltree-field-key">st.kind</code>
+          </label>
+          <select
+            id="skilltree-field-kind"
+            className="custom-select custom-select-sm"
+            value={form.kind}
+            onChange={(e) => onChange(withKind(form, e.target.value as SetupKind))}
+          >
+            {kindOptions.map((k) => (
+              <option key={k} value={k}>
+                {KIND_LABELS[k as SetupKind]}
+              </option>
+            ))}
+          </select>
+        </div>
 
-      {activeFields(form).map((spec) => (
-        <Field
-          key={spec.key}
-          spec={spec}
-          tags={props.tags}
-          form={form}
-          ctx={ctx}
-          error={validation.errors[spec.key]}
-          onChange={(text) => onChange(withValue(form, spec.key, text))}
-        />
-      ))}
+        {activeFields(form).map((spec) => (
+          <Field
+            key={spec.key}
+            spec={spec}
+            tags={props.tags}
+            form={form}
+            ctx={ctx}
+            error={validation.errors[spec.key]}
+            onChange={(text) => onChange(withValue(form, spec.key, text))}
+          />
+        ))}
+      </fieldset>
 
       {validation.warnings.length > 0 && (
         <ul className="skilltree-setup-warnings" aria-label="Warnings">

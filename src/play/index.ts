@@ -12,3 +12,5 @@ export * from "./queries.ts";
 export * from "./gazeRegions.ts";
 export * from "./rewards.ts";
 export * from "./rewardStore.ts";
+export * from "./punishments.ts";
+export * from "./punishStore.ts";

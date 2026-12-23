@@ -41,6 +41,11 @@ describe("sessionHudModel", () => {
     assert.deepEqual(poor.buttons.map((b) => b.id), ["spend-decline", "stop"]);
   });
 
+  it("a fail says so, and can't be watched on when a punishment is due", () => {
+    const m = sessionHudModel({ ...BASE, canRetry: false, aborted: { reason: "x", failed: true, early: true, canKeep: false } });
+    assert.equal(m.alert?.title, "You failed this clip");
+    assert.deepEqual(m.buttons, []);
+  });
   it("aborted: reason and Try again, no Stop and no prompts", () => {
     const banner: BannerView = { spec: {} as BannerView["spec"], tone: "active", instruction: "x", progress: 0, progressLabel: "" };
     const m = sessionHudModel({ ...BASE, banners: [banner], aborted: { reason: "You looked away too long." } });

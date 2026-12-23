@@ -21,7 +21,8 @@ Mockup: https://claude.ai/artifact/3w16htoe4NSEi9kctwkWAE (private)
   derived from data, never stored twice.
 - **A viewing session is a transaction.** Nothing is written until a clip is
   completed. Abort (Esc, auto-abort, a clip that can't pass any more, tab close,
-  crash) means it didn't happen.
+  crash) means it didn't happen. The one exception: with a punishment tag set up,
+  an attempt that a rule ended leaves `st.failed_at` on its scene.
 - **Coins are strictly virtual.** No way to buy or export them.
 - Works behind a reverse proxy with a path prefix: every request is built from
   stash's `<base href>`.
@@ -32,7 +33,7 @@ Mockup: https://claude.ai/artifact/3w16htoe4NSEi9kctwkWAE (private)
 
 | Key | Example | Meaning |
 |---|---|---|
-| `st.kind` | `interest` | `interest`, `trigger`, `policy`, `prompt`, `auto-marker`, `replay`, `reward` |
+| `st.kind` | `interest` | `interest`, `trigger`, `policy`, `prompt`, `auto-marker`, `replay`, `reward`, `punishment` |
 | `st.topic` | `fixation` | topic id (interest) |
 | `st.level` | `2` | depth inside the topic, 0 = entry (interest) |
 | `st.need` | `3` | completed scenes needed to complete this level (default 2, capped at the level's scene count) |
@@ -45,6 +46,9 @@ Mockup: https://claude.ai/artifact/3w16htoe4NSEi9kctwkWAE (private)
 | `st.reward_exclude` | `102,7` | reward tag: clips with one of these tag ids are never a reward |
 | `st.reward_since`, `st.reward_run`, `st.reward_earned` | | reward tag, written by the plugin: the run and the rewards earned, counted up to `since` |
 | `st.reward_drawn`, `st.reward_scene`, `st.reward_drawn_at`, `st.reward_started_at` | | reward tag, written by the plugin: rewards drawn, the clip drawn last, when it was drawn and first played |
+| `st.punish_after` | `3` | punishment tag: failed clips in a row that draw a punishment video (1–10, default 3) |
+| `st.punish_since`, `st.punish_fails` | | punishment tag, written by the plugin: the fails in a row, counted up to `since` |
+| `st.punish_scene`, `st.punish_drawn_at` | | punishment tag, written by the plugin, only while one is open: the clip and when it was drawn |
 
 ### Requirement grammar (`st.requires`)
 
@@ -62,7 +66,9 @@ Every level L > 0 implicitly requires `topic:L-1`.
 `st.completed_at`, `st.completions`, `st.earned`, `st.spent`,
 `st.exposure_seconds`, `st.markers_extracted_at`, `st.markers_model`;
 `st.quality` (0–1, or `unscored`) and `st.missed_prompts` of the latest
-completion, `st.rewarded_at` (last drawn as a reward video).
+completion, `st.rewarded_at` (last drawn as a reward video),
+`st.failed_at` (latest attempt a rule ended), `st.punished_at` (last drawn as a
+punishment video).
 
 ### Performers (written by the plugin)
 
@@ -411,6 +417,55 @@ runs across the boundary may go on to its end (seeking included), then the clip
 is locked. Stash's own play count and resume time work as for any play. The
 headset HUD shows the same label (`rewardHudModel`).
 
+## Punishment videos
+
+The counterpart: failing too often in a row draws a clip that has to be passed
+before Skilltree starts anything else. Logic in `src/play/punishments.ts`, writes
+in `src/play/punishStore.ts`, the block in `src/session/PunishGate.tsx`. Without a
+tag with `st.kind=punishment` nothing about it shows, is asked or written.
+
+**What is a fail.** An attempt that a rule ended: stopped early because it
+couldn't pass any more, away too long, below a threshold at the end, a declined
+spend prompt. Never a fail: stopping it, closing the tab, loops, test mode, an
+attempt in which the required camera went away. Stopping just before failing
+therefore avoids the count; that is accepted, since stopping must stay free.
+A passed clip of any quality sets the count to zero; loops and clips where nothing
+could be judged do neither.
+
+**State.** As with rewards: a fail writes `st.failed_at` on its scene, the tag
+holds a checkpoint, and `foldFails` replays what came after it, so a failed tag
+write is made up for and two tabs can't count twice. (Failing the same clip twice
+before a failed write is made up for counts once.) The write that uses up the
+fails also names the clip, so a reload can't draw again.
+
+**Drawing.** Every clip with the tag, whether its level is open or it is in the
+tree at all: the tag alone is enough. Left out: loops, clips with
+spend prompts (they could be unaffordable) and clips without a video. Never drawn
+goes first, then the longest wait. With nothing to draw there is no punishment and
+the count starts again. A clip deleted from stash is drawn again; one that
+doesn't play offers "Draw another clip", which lifts the punishment when there is
+no other. So there is always something to play.
+
+**Passing it.** `/scenes/42?skilltree=punishment` runs a full session under the
+clip's own rules, which never get easier, however often it fails,
+since failing on purpose would be the way around it. A prompt that is never recognised
+therefore holds the punishment until the prompt or the tag is changed in stash.
+A failed try writes nothing and adds no further punishment.
+Passing it is the only write: no completion, coins, reward run, series part or gaze
+regions. It doesn't expire.
+
+**What is blocked.** Everything Skilltree starts: suggestions, daily series,
+reward videos, test mode. The tag is read again before every attempt, so other tabs
+and devices follow; what already runs is not interrupted. A daily series can lose
+its run meanwhile, and the card says until when. A started reward's day goes on.
+Not blocked: the tree, Setup, calibration, the webcam test and playing a clip in
+plain stash.
+
+**No way around it**: no switch turns it off while one is open,
+and Setup doesn't change its tag until it is passed. Editing the tag in stash
+itself can't be prevented. Stopping the video always works, at once. Resetting all
+progress as the way out was discussed and is left for later.
+
 ## Daily series
 
 Stash groups keep their scenes in order (`scene_index`) and carry custom
@@ -501,6 +556,7 @@ the entry instead of adding one per keystroke):
 - `/skilltree/play?performer=12&short=20` — the same, only clips within 20 minutes
 - `/skilltree/play?test=1&funscript=1&prompts=1&tags=4,9&q=intro&page=2` — test mode with its search
 - `/scenes/42?skilltree=reward` — the drawn reward video; any other clip is locked there
+- `/scenes/42?skilltree=punishment` — the open punishment video; any other clip is refused there
 
 On the play page a link wins over the remembered performer / test mode and
 becomes the remembered choice; a bare /skilltree/play (the nav entry)

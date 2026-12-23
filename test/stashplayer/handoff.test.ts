@@ -84,3 +84,9 @@ test("a reward video is its own mode and wins over the others", () => {
   assert.equal(parseSkilltreeMode(loc("/scenes/42?skilltree=reward"))?.reward, true);
   assert.equal(parseSkilltreeMode(loc("/scenes/42?skilltree=1"))?.reward, undefined);
 });
+
+test("a punishment video is its own mode and never a loop", () => {
+  assert.equal(skilltreeSceneUrl("42", { punishment: true, loop: true, autoplay: true }), "/scenes/42?skilltree=punishment&autoplay=true");
+  const mode = parseSkilltreeMode(loc("/scenes/42?skilltree=punishment"));
+  assert.deepEqual([mode?.punishment, mode?.test, mode?.loop], [true, false, false]);
+});

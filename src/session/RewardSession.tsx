@@ -15,6 +15,7 @@ import type { StashPlayerContext } from "../stashplayer/patch.tsx";
 import { lockSkipButtons } from "../stashplayer/skipLock.ts";
 import { rewardHudModel } from "../xr/hudModel.ts";
 import { useStashXR, useXRFocus, XRWatchButtons } from "../xr/useXRWatch.tsx";
+import { PunishBlocked, usePunishGate } from "./PunishGate.tsx";
 import { Notice, Root, useAutoFullscreen } from "./StashSession.tsx";
 
 type Access =
@@ -27,7 +28,7 @@ type Access =
 export function RewardOverlay(props: { ctx: StashPlayerContext }) {
   const { handle, sceneId } = props.ctx;
   const { Link } = router();
-  const { state, reload, start } = usePlayData();
+  const { state, reload, start, punish } = usePlayData();
   const [access, setAccess] = React.useState<Access>({ status: "asking" });
   const [ended, setEnded] = React.useState(false);
   const endedRef = React.useRef(false);
@@ -37,6 +38,8 @@ export function RewardOverlay(props: { ctx: StashPlayerContext }) {
   React.useEffect(() => lockSkipButtons(handle), [handle]);
 
   const data = state.status === "ready" ? state.data : undefined;
+  // an open punishment video comes first
+  const gate = usePunishGate(data, { sceneId, punishment: false, attempt: 0, check: punish.check });
   const stored = data?.rewards && rewardStatus(data.rewards.state, new Date(nowMs), data.dayStartHour);
   // not this viewer's reward, or its day was over before it was opened
   const mine = stored !== undefined && stored.status !== "none" && stored.sceneId === sceneId;
@@ -60,7 +63,7 @@ export function RewardOverlay(props: { ctx: StashPlayerContext }) {
   /** play was pressed (or autoplay ran) while the clip was held */
   const wanted = React.useRef(false);
   // held until the start is stored
-  const canBegin = data !== undefined && !locked && access.status === "asking";
+  const canBegin = data !== undefined && !locked && gate.status === "open" && access.status === "asking";
   React.useEffect(() => {
     if (until) return;
     let begun = false;
@@ -160,6 +163,13 @@ export function RewardOverlay(props: { ctx: StashPlayerContext }) {
             Retry
           </button>
         </Notice>
+      </Root>
+    );
+  }
+  if (gate.status === "blocked" && !until) {
+    return (
+      <Root>
+        <PunishBlocked gate={gate} />
       </Root>
     );
   }

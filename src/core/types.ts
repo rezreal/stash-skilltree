@@ -74,6 +74,10 @@ export interface SceneInput {
   missedPrompts?: number;
   /** st.rewarded_at: last drawn as a reward video */
   rewardedAt?: string;
+  /** st.failed_at: the latest attempt that failed by a rule */
+  failedAt?: string;
+  /** st.punished_at: last drawn as a punishment video */
+  punishedAt?: string;
   /** stash's own last play of any kind */
   lastPlayedAt?: string;
   markers: MarkerInput[];

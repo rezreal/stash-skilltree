@@ -14,6 +14,7 @@ import {
   readOnlyFields,
   opensAfter,
   setupContext,
+  isPunishmentOpen,
   tagSummary,
   toggleListToken,
   validateForm,
@@ -406,5 +407,15 @@ describe("reward tags", () => {
     const fields = { "st.kind": "reward", "st.reward_exclude": "7", "st.reward_since": "x", "st.reward_run": 2, "st.reward_earned": 1 };
     assert.deepEqual(diffForm(fields, edit(formFromFields(fields), { "st.reward_exclude": "" })), { set: {}, remove: ["st.reward_exclude"] });
     assert.deepEqual(tagSummary(fields), { kind: "reward", detail: "1 tag excluded" });
+  });
+});
+
+describe("punishment tags", () => {
+  it("keep the player's state, and say when one is open", () => {
+    const f = { "st.kind": "punishment", "st.punish_after": 4, "st.punish_since": "x", "st.punish_scene": "7" };
+    assert.deepEqual(diffForm(f, formFromFields(f)), { set: {}, remove: [] });
+    assert.deepEqual([isPunishmentOpen(f), tagSummary(f).detail], [true, "open now"]);
+    const free = { "st.kind": "punishment" };
+    assert.deepEqual([isPunishmentOpen(free), tagSummary(free).detail], [false, "after 3 fails"]);
   });
 });

@@ -7,5 +7,9 @@ import { RewardOverlay } from "./RewardSession.tsx";
 import { SkilltreeStashOverlay } from "./StashSession.tsx";
 
 export function registerSkilltreeSession(): void {
-  registerStashPlayerPatch((ctx) => (ctx.reward ? <RewardOverlay ctx={ctx} /> : <SkilltreeStashOverlay ctx={ctx} />), { lockPause: false });
+  // the key: a clip that is its own punishment starts afresh on the same page
+  registerStashPlayerPatch(
+    (ctx) => (ctx.reward ? <RewardOverlay ctx={ctx} /> : <SkilltreeStashOverlay key={ctx.punishment ? "punishment" : "clip"} ctx={ctx} />),
+    { lockPause: false },
+  );
 }

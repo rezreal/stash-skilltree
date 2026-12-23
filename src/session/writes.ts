@@ -32,6 +32,15 @@ export function sessionWriter(client: StashClient, persist: boolean): SessionWri
   };
 }
 
+/** The writer of a punishment video: passing it is all that is stored. */
+export function punishmentWriter(pass: () => Promise<unknown>): SessionWriter {
+  return {
+    commit: async () => void (await pass()),
+    saveExposure: async () => undefined,
+    saveGazeRegions: async () => ({ totals: new Map(), failed: [] }),
+  };
+}
+
 export type SaveState =
   | { status: "idle" }
   | { status: "saving" }

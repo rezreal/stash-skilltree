@@ -24,6 +24,10 @@
 // A reward video (src/play/rewards.ts) is `skilltree=reward`: free watching,
 // no session at all.
 
+//
+// A punishment video (src/play/punishments.ts) is `skilltree=punishment`: a
+// full session that counts for nothing but itself.
+
 export const SKILLTREE_PARAM = "skilltree";
 
 export interface SkilltreeUrlOptions {
@@ -37,6 +41,8 @@ export interface SkilltreeUrlOptions {
   test?: boolean;
   /** a reward video: no session, nothing checked or counted; wins over the others */
   reward?: boolean;
+  /** the open punishment video; never a loop */
+  punishment?: boolean;
 }
 
 export interface SkilltreeMode {
@@ -48,11 +54,14 @@ export interface SkilltreeMode {
   test: boolean;
   /** a reward video */
   reward?: true;
+  /** the punishment video */
+  punishment?: true;
 }
 
-/** the marker's value for the options: 1, loop, test, test-loop, reward */
-export function skilltreeFlag(opts: Pick<SkilltreeUrlOptions, "loop" | "test" | "reward">): string {
+/** the marker's value for the options: 1, loop, test, test-loop, reward, punishment */
+export function skilltreeFlag(opts: Pick<SkilltreeUrlOptions, "loop" | "test" | "reward" | "punishment">): string {
   if (opts.reward) return "reward";
+  if (opts.punishment) return "punishment";
   if (opts.test) return opts.loop ? "test-loop" : "test";
   return opts.loop ? "loop" : "1";
 }
@@ -92,7 +101,14 @@ export function parseSkilltreeMode(location: { pathname: string; search: string 
   // same reading as stash's SceneLoader: Number(t), invalid -> 0
   const startAt = normalizeStart(Number(params.get("t") ?? ""));
   const test = flag === "test" || flag === "test-loop";
-  return { sceneId, startAt, loop: flag === "loop" || flag === "test-loop", test, ...(flag === "reward" ? { reward: true as const } : {}) };
+  return {
+    sceneId,
+    startAt,
+    loop: flag === "loop" || flag === "test-loop",
+    test,
+    ...(flag === "reward" ? { reward: true as const } : {}),
+    ...(flag === "punishment" ? { punishment: true as const } : {}),
+  };
 }
 
 function normalizeStart(t: number | undefined): number {

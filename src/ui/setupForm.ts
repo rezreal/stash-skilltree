@@ -9,9 +9,10 @@
 import type { NodeKey, Requirement } from "../core/types.ts";
 import { describeRequirement, nodeKey, normalizeTopic, parseRequirement } from "../core/requirements.ts";
 import { PROMPT_CHECKS, REPLAY_VALUES, fieldNumber, fieldString, type CustomFields } from "../stash/fields.ts";
+import { DEFAULT_FAILS, MAX_FAILS, parsePunishAfter } from "../play/punishments.ts";
 import type { FieldChange, FieldValue, SetupTag } from "../stash/tags.ts";
 
-export const SETUP_KINDS = ["none", "interest", "trigger", "policy", "prompt", "auto-marker", "replay", "reward"] as const;
+export const SETUP_KINDS = ["none", "interest", "trigger", "policy", "prompt", "auto-marker", "replay", "reward", "punishment"] as const;
 export type SetupKind = (typeof SETUP_KINDS)[number];
 export type ConfiguredKind = Exclude<SetupKind, "none">;
 
@@ -99,6 +100,10 @@ export const PLAYER_KEYS = [
   "st.reward_scene",
   "st.reward_drawn_at",
   "st.reward_started_at",
+  "st.punish_since",
+  "st.punish_fails",
+  "st.punish_scene",
+  "st.punish_drawn_at",
 ] as const;
 
 export type FieldType = "text" | "int" | "number" | "choice" | "list" | "requirement" | "tags";
@@ -312,6 +317,15 @@ export const FIELD_SPECS: readonly FieldSpec[] = [
     kind: "reward",
     type: "tags",
     help: "clips that also have one of these tags are never drawn. Loops are always left out, and only clips that are open to you are drawn; one without a level always is.",
+  },
+  {
+    key: "st.punish_after",
+    label: "Failed clips in a row",
+    kind: "punishment",
+    type: "int",
+    min: 1,
+    max: MAX_FAILS,
+    help: `this many draw a punishment video (default ${DEFAULT_FAILS}, at most ${MAX_FAILS}). Every clip with this tag can be drawn, whether its level is open or not; only loops and clips with spend prompts are left out.`,
   },
 ];
 
@@ -691,6 +705,11 @@ export function describeChange(original: CustomFields | null | undefined, change
   return lines;
 }
 
+/** A punishment is open: until it is passed its tag can't be changed, or that would be a way around it. */
+export function isPunishmentOpen(customFields: CustomFields | null | undefined): boolean {
+  return keyword(customFields?.["st.kind"]) === "punishment" && fieldString(customFields?.["st.punish_scene"]) !== undefined;
+}
+
 export interface TagSummary {
   /** lower-cased st.kind, undefined when unset */
   kind?: string;
@@ -720,6 +739,8 @@ export function tagSummary(customFields: CustomFields | null | undefined): TagSu
       const n = listTokens(f["st.reward_exclude"]).length;
       return { kind, detail: n > 0 ? `${n} tag${n === 1 ? "" : "s"} excluded` : undefined };
     }
+    case "punishment":
+      return { kind, detail: isPunishmentOpen(f) ? "open now" : `after ${parsePunishAfter(f)} fails` };
     default:
       return { kind };
   }

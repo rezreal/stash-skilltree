@@ -592,6 +592,27 @@
   .skilltree-play .stp-series-card.stp-reward .stp-btn { width: 100%; }
 }
 
+/* --- punishment videos ------------------------------------------------------------- */
+
+.skilltree-play .stp-punish { display: flex; flex-direction: column; gap: 10px; }
+.skilltree-play .stp-punish p { margin: 0; }
+.skilltree-play .stp-series-card.stp-punish-card { border-left-color: var(--st-error); }
+.skilltree-play .stp-punish-tag {
+  border: 1px solid var(--st-error);
+  border-radius: 4px;
+  color: var(--st-error);
+  font-family: var(--stp-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  padding: 2px 6px;
+}
+
+@media (max-width: 575px) {
+  .skilltree-play .stp-punish-card .stp-series-action { padding-right: 0; }
+  .skilltree-play .stp-punish-card .stp-btn { width: 100%; }
+}
+
 /* --- switch performer ----------------------------------------------------------- */
 
 .skilltree-play .stp-switch { display: flex; flex-direction: column; gap: 12px; }

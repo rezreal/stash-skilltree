@@ -24,6 +24,7 @@ import {
   formatSignedCoins,
   nodeLabel,
 } from "../player/format.ts";
+import { FAILED_TITLE } from "../player/punishView.ts";
 import type { PauseText } from "../player/gazeView.ts";
 import { HoldButton } from "../player/HoldButton.tsx";
 import { rewardStepText } from "../player/rewardView.ts";
@@ -32,6 +33,7 @@ import { abortReasonText, baseLabel, earlyStopText, fogLabel, newlyCompleted, ne
 import { OverlayInteractive } from "../stashplayer/OverlayHost.tsx";
 import type { RuleResult } from "./controller.ts";
 import { freeSpendDefault, parseChosenSpend } from "../player/markers.ts";
+import { PunishLink } from "./PunishGate.tsx";
 import type { OpenSpend, SaveState, StartSnapshot } from "./useSkilltreeSession.ts";
 
 export const TEST_NOT_SAVED = "Test mode – not saved";
@@ -72,7 +74,7 @@ function PauseIcon() {
  * already counts down.
  * Lets clicks through, so stash's controls stay usable.
  */
-export function InattentionOverlay(props: { text: PauseText; abortInSec: number; compact?: boolean; countdown?: boolean }) {
+export function InattentionOverlay(props: { text: PauseText; abortInSec: number; compact?: boolean; countdown?: boolean; fails: boolean }) {
   return (
     <div className={`stp-overlay stp-sp-passive${props.compact ? " is-compact" : ""}`} role="alertdialog" aria-label="Paused">
       <PauseIcon />
@@ -83,7 +85,7 @@ export function InattentionOverlay(props: { text: PauseText; abortInSec: number;
         </>
       )}
       {props.countdown !== false && (
-        <div className="stp-small stp-mono stp-orange">aborts in {formatCountdown(props.abortInSec)} · this attempt won’t count</div>
+        <div className="stp-small stp-mono stp-orange">aborts in {formatCountdown(props.abortInSec)} · {props.fails ? "then you fail this clip" : "this attempt won’t count"}</div>
       )}
     </div>
   );
@@ -166,11 +168,64 @@ export function SpendDialog(props: { open: OpenSpend; balance: number; onAccept:
   );
 }
 
-/** "Nothing was saved.", and where the coins sent during the attempt went: nowhere */
-function NothingSaved(props: { spent: number }) {
+/** "Nothing was saved." (a fail is counted, so there it only says what it didn't bring), and where the coins sent during the attempt went: nowhere */
+function NothingSaved(props: { spent: number; failed?: boolean }) {
   return (
     <div className="stp-small stp-muted">
-      Nothing was saved.{props.spent > 0 ? ` The ${formatCoins(props.spent)} stashcoins you sent stay in your balance.` : ""}
+      {props.failed ? "No coins and no progress." : "Nothing was saved."}{props.spent > 0 ? ` The ${formatCoins(props.spent)} stashcoins you sent stay in your balance.` : ""}
+    </div>
+  );
+}
+
+/** what a failed attempt did to the count (punishView's failText) */
+export interface FailNote {
+  /** being stored: what comes next isn't known yet */
+  saving?: boolean;
+  text?: string;
+  /** the punishment clip that is due now */
+  punishment?: string;
+}
+
+function FailLine(props: { fail?: FailNote }) {
+  const { fail } = props;
+  if (!fail) return null;
+  return (
+    <div className={fail.punishment !== undefined ? "stp-tone-red stp-strong" : "stp-soft"} role="status">
+      {fail.saving ? "Counting this attempt…" : fail.text}
+    </div>
+  );
+}
+
+/** A punishment video that was passed: nothing is counted, everything is open again. */
+export function PunishmentDone(props: { save: SaveState; onRetrySave: () => void }) {
+  const { save } = props;
+  const { Link } = router();
+  return (
+    <div className="stp-overlay stp-sp-active" role="dialog" aria-label="Punishment video">
+      <div className="stp-overlay-title">{save.status === "saved" ? "Punishment done" : "You passed it"}</div>
+      {save.status === "error" ? (
+        <>
+          <p className="stp-error" role="alert">
+            Could not save it, so the punishment is still open: {save.error}
+          </p>
+          <div className="stp-overlay-actions">
+            <button type="button" className="stp-btn stp-btn-orange" onClick={props.onRetrySave}>
+              Try saving again
+            </button>
+          </div>
+        </>
+      ) : save.status === "saved" ? (
+        <>
+          <div className="stp-soft">Everything is open again, and the count starts at zero. No coins, no progress.</div>
+          <div className="stp-overlay-actions">
+            <Link to={PLAY_ROUTE} className="stp-btn stp-btn-orange">
+              Back to choices
+            </Link>
+          </div>
+        </>
+      ) : (
+        <Saving>Saving…</Saving>
+      )}
     </div>
   );
 }
@@ -179,29 +234,51 @@ function NothingSaved(props: { spent: number }) {
  * The clip was stopped before its end because it can't be passed any more.
  * Keep watching goes on from here without anything counting.
  */
-export function EarlyStopOverlay(props: { reason: AbortReason | undefined; spent: number; onKeepWatching: () => void; onRetry: () => void }) {
+export function EarlyStopOverlay(props: {
+  reason: AbortReason | undefined;
+  spent: number;
+  /** without it (a punishment is due, or this is one) the clip can't be watched on */
+  onKeepWatching?: () => void;
+  onRetry: () => void;
+  /** a rule failed it (FAILED_TITLE) */
+  failed?: boolean;
+  fail?: FailNote;
+}) {
   const { Link } = router();
+  const { fail } = props;
+  const keep = props.onKeepWatching;
   return (
     <div className="stp-overlay stp-sp-active stp-sp-early" role="alertdialog" aria-labelledby="stp-sp-early-title" aria-describedby="stp-sp-early-why">
       <div id="stp-sp-early-title" className="stp-overlay-title">
-        This attempt can’t count any more
+        {props.failed ? FAILED_TITLE : "This attempt can’t count any more"}
       </div>
       <div id="stp-sp-early-why" className="stp-soft">
         {earlyStopText(props.reason)}
       </div>
-      <NothingSaved spent={props.spent} />
+      <FailLine fail={fail} />
+      <NothingSaved spent={props.spent} failed={props.failed} />
       <div className="stp-overlay-actions">
-        <button type="button" className="stp-btn stp-btn-orange" onClick={props.onKeepWatching}>
-          Keep watching
-        </button>
-        <button type="button" className="stp-btn stp-btn-outline" onClick={props.onRetry}>
-          Try again
-        </button>
+        {fail?.punishment !== undefined ? (
+          <PunishLink sceneId={fail.punishment} />
+        ) : (
+          <>
+            {keep && (
+              <button type="button" className="stp-btn stp-btn-orange" onClick={keep} disabled={fail?.saving}>
+                Keep watching
+              </button>
+            )}
+            <button type="button" className={`stp-btn ${keep ? "stp-btn-outline" : "stp-btn-orange"}`} onClick={props.onRetry} disabled={fail?.saving}>
+              Try again
+            </button>
+          </>
+        )}
         <Link to={PLAY_ROUTE} className="stp-btn stp-btn-outline">
           Back to choices
         </Link>
       </div>
-      <div className="stp-small stp-muted">If you keep watching, the rest plays without checks and nothing is saved.</div>
+      {keep && fail?.punishment === undefined && (
+        <div className="stp-small stp-muted">If you keep watching, the rest plays without checks and nothing is saved.</div>
+      )}
     </div>
   );
 }
@@ -228,22 +305,26 @@ export function NotCountedBar(props: { onRetry: () => void }) {
   );
 }
 
-export function AbortedOverlay(props: { reason: AbortReason | undefined; spent: number; onRetry: () => void; testResults?: RuleResult[] }) {
+export function AbortedOverlay(props: { reason: AbortReason | undefined; spent: number; onRetry: () => void; testResults?: RuleResult[]; failed?: boolean; fail?: FailNote }) {
   const { Link } = router();
   return (
     <div className="stp-overlay stp-sp-active" role="alertdialog" aria-label="Aborted">
       {props.testResults && <span className="stp-test-badge">{TEST_NOT_SAVED}</span>}
-      <div className="stp-overlay-title">This attempt doesn’t count</div>
+      <div className="stp-overlay-title">{props.failed ? FAILED_TITLE : "This attempt doesn’t count"}</div>
       <div className="stp-soft">{abortReasonText(props.reason)}</div>
       {props.testResults && <RuleResults results={props.testResults} />}
-      <NothingSaved spent={props.spent} />
+      <FailLine fail={props.fail} />
+      <NothingSaved spent={props.spent} failed={props.failed} />
       <div className="stp-overlay-actions">
-        <Link to={PLAY_ROUTE} className="stp-btn stp-btn-orange">
+        {props.fail?.punishment !== undefined && <PunishLink sceneId={props.fail.punishment} />}
+        <Link to={PLAY_ROUTE} className={`stp-btn ${props.fail?.punishment !== undefined ? "stp-btn-outline" : "stp-btn-orange"}`}>
           Back to choices
         </Link>
-        <button type="button" className="stp-btn stp-btn-outline" onClick={props.onRetry}>
-          Try again
-        </button>
+        {props.fail?.punishment === undefined && (
+          <button type="button" className="stp-btn stp-btn-outline" onClick={props.onRetry} disabled={props.fail?.saving}>
+            Try again
+          </button>
+        )}
       </div>
     </div>
   );

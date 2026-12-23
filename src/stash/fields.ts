@@ -17,7 +17,7 @@ export interface StashTag {
 
 export type ParseResult<T> = { ok: T } | { problem: string };
 
-export const KNOWN_KINDS = ["interest", "trigger", "policy", "prompt", "auto-marker", "replay", "reward"] as const;
+export const KNOWN_KINDS = ["interest", "trigger", "policy", "prompt", "auto-marker", "replay", "reward", "punishment"] as const;
 
 export const PROMPT_CHECKS = ["repeat", "gaze", "action", "spend", "mail", "say", "answer"] as const;
 export type PromptCheck = (typeof PROMPT_CHECKS)[number];
@@ -232,6 +232,8 @@ export interface SceneProgressFields {
   quality?: number;
   missedPrompts?: number;
   rewardedAt?: string;
+  failedAt?: string;
+  punishedAt?: string;
 }
 
 /** Progress the plugin wrote to a scene. Unparseable numbers count as 0. */
@@ -254,5 +256,9 @@ export function sceneProgressFields(customFields: CustomFields | null | undefine
   }
   const rewardedAt = fieldString(f["st.rewarded_at"]);
   if (rewardedAt !== undefined) out.rewardedAt = rewardedAt;
+  const failedAt = fieldString(f["st.failed_at"]);
+  if (failedAt !== undefined) out.failedAt = failedAt;
+  const punishedAt = fieldString(f["st.punished_at"]);
+  if (punishedAt !== undefined) out.punishedAt = punishedAt;
   return out;
 }

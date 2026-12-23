@@ -69,6 +69,28 @@ level and are always open. If none qualifies, your
 reward is kept and the choice screen says why. Clips you completed before setting
 this up don't count toward the run.
 
+## Punishment videos
+
+Fail three clips in a row and one more is drawn: a punishment video. Until you
+pass it, Skilltree starts nothing else: no suggestions, no daily series, no reward,
+no test mode. The choice screen shows how many you have failed.
+
+A clip counts as failed when a rule ends it: you missed too much, too many
+prompts or the script, were away too long, or declined to send coins. Stopping a
+clip yourself never counts, and neither do loops, test mode or a camera that drops
+out. Passing any clip sets the count back to zero.
+
+The punishment is judged like any other clip but earns nothing. You can stop it
+whenever you want and come back later; it stays until you pass it and never
+gets easier. There is no way to switch it off meanwhile. If a prompt in it is never
+recognised, correct or remove that prompt's marker in stash. A daily series can lose its run in that time, and the choice screen
+tells you by when. Playing clips in stash itself isn't affected.
+
+To set it up, open **Skilltree > Setup > Tags**, pick the tag your punishment clips
+have and set its kind to **punishment**. **Failed clips in a row** changes the three.
+Every clip with the tag can be drawn, whether its level is open or not, except loops
+and clips with spend prompts. If there is none, you get no punishment.
+
 ## How a clip is going
 
 The chip at the top right of a clip shows whether you are still going to pass:

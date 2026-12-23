@@ -1,6 +1,7 @@
 // The session's state -> the headset HUD's model (./hud.ts). Pure: the
 // session overlay passes in what it already computed for the desktop view.
 import type { BannerTone, BannerView } from "../checks/wording.ts";
+import { FAILED_TITLE } from "../player/punishView.ts";
 import { REWARD_LABEL } from "../player/rewardView.ts";
 import type { HudButton, HudModel, HudPrompt, HudTone } from "./hud.ts";
 
@@ -22,8 +23,8 @@ export interface SessionHudInput {
   spend?: { amount: string; balanceAfter: string; leftSec: number; affordable: boolean };
   /** a mail draft is open: it can only be written on the page */
   mail?: boolean;
-  /** early: it can't pass any more, the viewer may keep watching */
-  aborted?: { reason: string; early?: boolean };
+  /** failed: by a rule; early: it can't pass any more, the viewer may keep watching (unless canKeep is false) */
+  aborted?: { reason: string; failed?: boolean; early?: boolean; canKeep?: boolean };
   /** watching on after an early stop: nothing is checked or saved */
   unscored?: boolean;
   complete?: { title: string };
@@ -99,11 +100,11 @@ export function sessionHudModel(i: SessionHudInput): HudModel {
   let alert: HudModel["alert"];
   if (i.aborted) {
     alert = {
-      title: i.aborted.early ? "This attempt can’t count any more" : "This attempt doesn’t count",
+      title: i.aborted.failed ? FAILED_TITLE : i.aborted.early ? "This attempt can’t count any more" : "This attempt doesn’t count",
       detail: i.aborted.reason,
       tone: "red",
     };
-    if (i.aborted.early) buttons.push({ id: "keep-watching", label: "Keep watching", tone: "orange" });
+    if (i.aborted.early && i.aborted.canKeep !== false) buttons.push({ id: "keep-watching", label: "Keep watching", tone: "orange" });
     if (i.canRetry) buttons.push({ id: "retry", label: "Try again", tone: "blue" });
   } else if (i.complete) {
     alert = { title: i.complete.title, detail: "Take the headset off for the full summary.", tone: "green" };

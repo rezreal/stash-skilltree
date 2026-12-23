@@ -119,13 +119,20 @@ import {
   InattentionOverlay,
   LoopSaved,
   NotCountedBar,
+  PunishmentDone,
   SpendDialog,
   TEST_NOT_SAVED,
+  type FailNote,
 } from "./overlays.tsx";
+import { PunishBlocked, PunishBroken, usePunishGate, useVideoBroken } from "./PunishGate.tsx";
 import { CountsWhen, ScoreChip, SlimTimeline, useRecentChange, useRecentHint } from "./panels.tsx";
 import { useSkilltreeSession } from "./useSkilltreeSession.ts";
 import { bannerViews } from "../checks/wording.ts";
 import { abortReasonText, earlyStopText } from "../player/view.ts";
+import { policyForScene } from "../play/policy.ts";
+import type { WatchPolicy } from "../play/types.ts";
+import { countsAsFail, punishAttempt, type PunishState } from "../play/punishments.ts";
+import { failText, PUNISH_LABEL } from "../player/punishView.ts";
 import type { HudAction } from "../xr/hud.ts";
 import { sessionHudModel } from "../xr/hudModel.ts";
 import { canWatchInXR, useStashXR, useXRFocus, XRWatchButtons } from "../xr/useXRWatch.tsx";
@@ -199,8 +206,8 @@ export function useAutoFullscreen(ctx: StashPlayerContext): void {
 }
 
 export function SkilltreeStashOverlay(props: { ctx: StashPlayerContext }) {
-  const { handle, sceneId, test } = props.ctx;
-  const { state, reload, settle } = usePlayData();
+  const { handle, sceneId, test, punishment } = props.ctx;
+  const { state, reload, settle, punish } = usePlayData();
   const [attempt, setAttempt] = React.useState(0);
   const [dismissed, setDismissed] = React.useState(false);
   const pluginSettings = usePluginSettings();
@@ -214,16 +221,40 @@ export function SkilltreeStashOverlay(props: { ctx: StashPlayerContext }) {
   // then the mic gate, for clips with repeat prompts
   const [micPassed, setMicPassed] = React.useState(false);
   const treeScene = state.status === "ready" ? findTreeScene(state.data, sceneId) : undefined;
-  // test mode: any scene; one outside the library is loaded on demand
+  // an open punishment video comes before everything else
+  const punishGate = usePunishGate(state.status === "ready" ? state.data : undefined, {
+    sceneId,
+    punishment,
+    attempt,
+    check: punish.check,
+  });
+  const allowed = punishGate.status === "open";
+  // drawn right after failing this very clip: the player is still where it stopped
+  React.useEffect(() => {
+    if (!punishment || !(handle.currentTime() > 1)) return;
+    try {
+      handle.player()?.currentTime(0);
+    } catch {
+      // no player: the session starts wherever the video is
+    }
+  }, [handle, punishment]);
+  const broken = useVideoBroken(handle, punishment && allowed);
+  // test mode and punishments: any scene; one outside the library is loaded on demand
   const onDemand = useOnDemandScene(
     state.status === "ready" ? state.data.client : undefined,
-    test && state.status === "ready" && !treeScene ? sceneId : undefined,
+    (test || punishment) && state.status === "ready" && !treeScene ? sceneId : undefined,
   );
-  const scene = treeScene ?? (onDemand.state.status === "ready" ? onDemand.state.scene : undefined);
-  const gate = !!scene && needsCameraGate(webcamRequired, gatePassed);
-  const micGate = !!scene && !gate && !micPassed && clipNeedsMic(scene.markers, checkSettings);
-  const sceneLoading = test && !scene && (onDemand.state.status === "loading" || onDemand.state.status === "idle");
-  const waiting = state.status === "loading" || sceneLoading || gate || micGate;
+  const found = treeScene ?? (onDemand.state.status === "ready" ? onDemand.state.scene : undefined);
+  // the punishment is judged by the clip's own rules, however often it failed
+  const tried =
+    punishment && found && state.status === "ready" && punishGate.status === "open"
+      ? punishAttempt(found, policyForScene(found, state.data.policyTags))
+      : undefined;
+  const scene = tried?.scene ?? found;
+  const gate = !!scene && allowed && needsCameraGate(webcamRequired, gatePassed);
+  const micGate = !!scene && allowed && !gate && !micPassed && clipNeedsMic(scene.markers, checkSettings);
+  const sceneLoading = (test || punishment) && !scene && (onDemand.state.status === "loading" || onDemand.state.status === "idle");
+  const waiting = state.status === "loading" || !allowed || sceneLoading || gate || micGate;
 
   // the session can't watch yet: hold playback until the library (and the gates) are there
   React.useEffect(() => {
@@ -276,13 +307,37 @@ export function SkilltreeStashOverlay(props: { ctx: StashPlayerContext }) {
       </Root>
     );
   }
-  if (!scene && test) {
+  if (punishGate.status === "checking") {
+    return (
+      <Root>
+        <Notice>
+          <span className="spinner-border spinner-border-sm mr-2" aria-hidden="true" />
+          Skilltree: getting ready…
+        </Notice>
+      </Root>
+    );
+  }
+  if (punishGate.status !== "open") {
+    return (
+      <Root>
+        <PunishBlocked gate={punishGate} />
+      </Root>
+    );
+  }
+  if (broken) {
+    return (
+      <Root>
+        <PunishBroken onRedraw={() => punish.redraw(state.data, sceneId)} />
+      </Root>
+    );
+  }
+  if (!scene && (test || punishment)) {
     if (onDemand.state.status === "error" || onDemand.state.status === "missing") {
       return (
         <Root>
           <Notice tone="error" interactive>
             <span role="alert">
-              <span className="stp-test-tag">TEST</span>{" "}
+              {test && <span className="stp-test-tag">TEST</span>}{" "}
               {onDemand.state.status === "error"
                 ? `Skilltree could not load the scene: ${onDemand.state.error}`
                 : "Stash has no scene with this id."}
@@ -300,7 +355,7 @@ export function SkilltreeStashOverlay(props: { ctx: StashPlayerContext }) {
       <Root>
         <Notice>
           <span className="spinner-border spinner-border-sm mr-2" aria-hidden="true" />
-          <span className="stp-test-tag">TEST</span> Skilltree: loading the scene…
+          {test && <span className="stp-test-tag">TEST</span>} Skilltree: loading the scene…
         </Notice>
       </Root>
     );
@@ -339,6 +394,9 @@ export function SkilltreeStashOverlay(props: { ctx: StashPlayerContext }) {
         settle={settle}
         onRetry={retry}
         test={test}
+        policy={tried?.policy}
+        onFail={() => (punishment ? punish.check(state.data) : punish.fail(state.data, sceneId))}
+        pass={punishment ? () => punish.pass(sceneId) : undefined}
       />
     </Root>
   );
@@ -361,6 +419,11 @@ function NotInTree(props: { onDismiss: () => void }) {
   );
 }
 
+type PunishFail = () => Promise<PunishState | undefined>;
+
+/** a punishment changes nothing in the library */
+const NO_RELOAD = async () => undefined;
+
 function SessionOverlay(props: {
   handle: VideoHandle;
   scene: SceneInput;
@@ -370,8 +433,15 @@ function SessionOverlay(props: {
   onRetry: () => void;
   /** test mode: the session runs without a writer (persist: false) */
   test: boolean;
+  /** a punishment video: the rules of this try; default the clip's own */
+  policy?: WatchPolicy;
+  /** a rule ended this attempt; gives the punishment state after it */
+  onFail: PunishFail;
+  /** a punishment video: it was passed. Nothing else is written then. */
+  pass?: () => Promise<unknown>;
 }) {
   const { handle, data, test } = props;
+  const punishment = props.pass !== undefined;
   const rawSettings = usePluginSettings();
   const settings = checksSettings(rawSettings);
   const headset = detectVrHeadset();
@@ -429,8 +499,10 @@ function SessionOverlay(props: {
     scene: props.scene,
     handle,
     data,
-    reload: props.reload,
-    settle: props.settle,
+    reload: punishment ? NO_RELOAD : props.reload,
+    settle: punishment ? undefined : props.settle,
+    ...(props.policy ? { policy: props.policy } : {}),
+    ...(props.pass ? { pass: props.pass } : {}),
     adjustAttention,
     beforeEnd,
     centreRegion,
@@ -474,6 +546,34 @@ function SessionOverlay(props: {
   // --- checks: webcam presence + prompt checks ---
   const viewer = useViewerPresence({ enabled: presenceWanted({ required, permission, finished, headset }) });
   viewerRef.current = viewer;
+  // the required camera went away: failing for that isn't the viewer's fault
+  const cameraRef = React.useRef({ seen: false, lost: false });
+  if (required && !finished) {
+    if (viewer.state === "on") cameraRef.current.seen = true;
+    else if (cameraRef.current.seen || viewer.state === "error") cameraRef.current.lost = true;
+  }
+  const [failNote, setFailNote] = React.useState<FailNote | undefined>(undefined);
+  const wouldFail = (reason: typeof session.abortReason) => s.persists && countsAsFail(reason, { loop: exposureOnly, cameraLost: cameraRef.current.lost });
+  const failed = session.phase === "aborted" && wouldFail(session.abortReason);
+  const failCounted = React.useRef(false);
+  React.useEffect(() => {
+    if (!failed || !data.punish || failCounted.current) return;
+    failCounted.current = true;
+    const { after } = data.punish;
+    setFailNote({ saving: true });
+    props.onFail().then(
+      (state) =>
+        setFailNote(
+          state && {
+            text: failText(state, after, punishment),
+            ...(!punishment && state.sceneId !== undefined ? { punishment: state.sceneId } : {}),
+          },
+        ),
+      (err: unknown) => setFailNote({ text: `This attempt could not be counted: ${err instanceof Error ? err.message : String(err)}` }),
+    );
+  }, [failed]);
+  // watching on would be another way past a punishment
+  const mayWatchOn = !punishment && failNote?.punishment === undefined && !failNote?.saving;
   // where the gaze lands on the person: counted while the clip plays in front
   const readingRef = React.useRef(attention.reading);
   readingRef.current = attention.reading;
@@ -677,13 +777,19 @@ function SessionOverlay(props: {
         : {}),
       ...(openMail && !finished ? { mail: true } : {}),
       ...(session.phase === "aborted" && !unscored
-        ? { aborted: session.early ? { reason: earlyStopText(session.abortReason), early: true } : { reason: abortReasonText(session.abortReason) } }
+        ? {
+            aborted: {
+              reason: [session.early ? earlyStopText(session.abortReason) : abortReasonText(session.abortReason), failNote?.text].filter(Boolean).join(" "),
+              failed,
+              ...(session.early ? { early: true, canKeep: mayWatchOn } : {}),
+            },
+          }
         : {}),
       ...(unscored ? { unscored: true } : {}),
-      ...(session.phase === "complete" ? { complete: { title: s.persists ? "Clip complete" : "Test complete" } } : {}),
+      ...(session.phase === "complete" ? { complete: { title: punishment ? "You passed your punishment" : s.persists ? "Clip complete" : "Test complete" } } : {}),
       stopLabel,
       canStop,
-      canRetry: true,
+      canRetry: failNote?.punishment === undefined && !failNote?.saving,
     });
   const onHudAction = (a: HudAction) => {
     if (a === "stop") {
@@ -730,6 +836,11 @@ function SessionOverlay(props: {
             {!s.persists && (
               <span className="stp-test-tag" title={`${TEST_NOT_SAVED}: every check runs, nothing is written`}>
                 TEST
+              </span>
+            )}
+            {punishment && (
+              <span className="stp-punish-tag" title="Your punishment video: nothing else starts until you pass it">
+                {PUNISH_LABEL}
               </span>
             )}
             <span className={`stp-sp-state stp-tone-${phase.tone}`} title={phase.hint}>
@@ -799,7 +910,7 @@ function SessionOverlay(props: {
       {!finished && showCamera && cameraOn && <CameraPip viewer={viewer} onHide={() => setShowCamera(false)} />}
 
       {/* the callout has the countdown too: over a spiral it stays off the centre */}
-      {showInattention && <InattentionOverlay text={pauseText} abortInSec={abortIn} compact={!!callout} countdown={!callout || (!callout.away && !centre)} />}
+      {showInattention && <InattentionOverlay fails={wouldFail("inattention-timeout")} text={pauseText} abortInSec={abortIn} compact={!!callout} countdown={!callout || (!callout.away && !centre)} />}
       {callout && (
         <GazeCallout state={callout} {...calloutText(texts, showInattention ? formatCountdown(abortIn) : undefined)} />
       )}
@@ -833,18 +944,21 @@ function SessionOverlay(props: {
       )}
 
       {session.phase === "aborted" && !session.early && (
-        <AbortedOverlay reason={session.abortReason} spent={spentInSession(session.spends)} onRetry={props.onRetry} testResults={testResults} />
+        <AbortedOverlay reason={session.abortReason} spent={spentInSession(session.spends)} onRetry={props.onRetry} testResults={testResults} failed={failed} fail={failNote} />
       )}
       {session.phase === "aborted" && session.early && !unscored && (
         <EarlyStopOverlay
           reason={session.abortReason}
           spent={spentInSession(session.spends)}
-          onKeepWatching={s.keepWatching}
+          onKeepWatching={punishment ? undefined : s.keepWatching}
           onRetry={props.onRetry}
+          failed={failed}
+          fail={failNote}
         />
       )}
 
-      {session.phase === "complete" && (
+      {session.phase === "complete" && punishment && <PunishmentDone save={s.save} onRetrySave={s.retrySave} />}
+      {session.phase === "complete" && !punishment && (
         <CompleteSummary
           start={s.start}
           data={data}

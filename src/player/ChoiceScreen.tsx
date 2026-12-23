@@ -43,6 +43,7 @@ import { performerGazeSummary } from "./gazeRegionsView.ts";
 import { PerformerAvatar } from "./PerformerAvatar.tsx";
 import { loadCurrentPerformer, loadTestMode, saveCurrentPerformer, saveTestMode } from "./storage.ts";
 import { CameraMenu } from "./CameraMenu.tsx";
+import { FailLine, PunishCard, usePunishCheck } from "./PunishCard.tsx";
 import { RewardCard } from "./RewardCard.tsx";
 import { TestPanel } from "./TestPanel.tsx";
 import { EMPTY_TEST_LINK, SHORT_LIMITS, parsePlayLink, playLinkSearch, type PlayLink, type TestLink } from "./playLink.ts";
@@ -69,7 +70,7 @@ import {
 } from "./view.ts";
 
 export function ChoiceScreen() {
-  const { state, reload, settle, draw } = usePlayData();
+  const { state, reload, settle, draw, punish } = usePlayData();
   return (
     <DataGate state={state} onRetry={() => void reload()}>
       {() =>
@@ -81,6 +82,7 @@ export function ChoiceScreen() {
             reload={reload}
             settle={settle}
             draw={draw}
+            punish={punish}
           />
         ) : null
       }
@@ -95,6 +97,7 @@ interface ChoiceViewProps {
   reload: () => Promise<void>;
   settle: PlayActions["settle"];
   draw: PlayActions["draw"];
+  punish: PlayActions["punish"];
 }
 
 function ChoiceView(props: ChoiceViewProps) {
@@ -182,14 +185,21 @@ function ChoiceView(props: ChoiceViewProps) {
     [data, now, baseInput],
   );
 
+  const punishError = usePunishCheck(data, props.punish.check);
+  // an open punishment video replaces every other choice, test mode included
+  const punished = data.punish?.state.sceneId !== undefined;
+
   return (
     <div className="skilltree-play">
-      <PlayHeader balance={data.ledger.balance} streak={data.streak} testMode={testMode} onTestMode={setTestMode} />
+      <PlayHeader balance={data.ledger.balance} streak={data.streak} testMode={testMode && !punished} locked={punished} onTestMode={setTestMode} />
       <RefreshLine refreshing={props.refreshing} refreshError={props.refreshError} onRetry={() => void reload()} />
       <main className="stp-main">
-        <section className="stp-primary" aria-label={testMode ? "Test mode" : performerId ? "Suggestions" : "Start"}>
-          {!testMode && <RewardCard data={data} settle={props.settle} draw={props.draw} />}
-          {testMode ? (
+        <section className="stp-primary" aria-label={punished ? "Punishment" : testMode ? "Test mode" : performerId ? "Suggestions" : "Start"}>
+          {!testMode && !punished && <RewardCard data={data} settle={props.settle} draw={props.draw} />}
+          {!testMode && !punished && <FailLine data={data} error={punishError} />}
+          {punished ? (
+            <PunishCard data={data} seriesCards={seriesCards} />
+          ) : testMode ? (
             <TestPanel data={data} link={testLink} onChange={onTestChange} />
           ) : performerId === undefined || result === undefined ? (
             <StartView
@@ -214,13 +224,13 @@ function ChoiceView(props: ChoiceViewProps) {
             />
           )}
         </section>
-        <Sidebar data={data} options={shortResult ? shortCards(shortResult) : (result?.options ?? [])} />
+        <Sidebar data={data} options={punished ? [] : shortResult ? shortCards(shortResult) : (result?.options ?? [])} />
       </main>
     </div>
   );
 }
 
-function PlayHeader(props: { balance: number; streak: Streak; testMode: boolean; onTestMode: (on: boolean) => void }) {
+function PlayHeader(props: { balance: number; streak: Streak; testMode: boolean; locked: boolean; onTestMode: (on: boolean) => void }) {
   const { Link } = router();
   const { streak } = props;
   return (
@@ -240,11 +250,12 @@ function PlayHeader(props: { balance: number; streak: Streak; testMode: boolean;
         </Link>
       </nav>
       <div className="stp-spacer" />
-      <label className={`stp-test-switch${props.testMode ? " is-on" : ""}`} title="Test mode: every scene is open, nothing is saved">
+      <label className={`stp-test-switch${props.testMode ? " is-on" : ""}`} title={props.locked ? "Test mode is closed until you pass your punishment video" : "Test mode: every scene is open, nothing is saved"}>
         <input
           type="checkbox"
           role="switch"
           checked={props.testMode}
+          disabled={props.locked}
           aria-checked={props.testMode}
           onChange={(e: ChangeEvent<HTMLInputElement>) => props.onTestMode(e.target.checked)}
         />

@@ -217,10 +217,13 @@ export interface OutsideScenes {
   performers: PerformerInput[];
 }
 
-export interface DrawInput extends TreeInput {
+export interface PoolInput extends TreeInput {
   outside?: OutsideScenes;
   now: Date;
   policyTags: PolicyTagInput[];
+}
+
+export interface DrawInput extends PoolInput {
   tags: readonly RewardTagInput[];
   state: RewardState;
 }
@@ -267,21 +270,33 @@ function isLoop(s: SceneInput, policyTags: PolicyTagInput[]): boolean {
   return policyForScene(s, policyTags).rules.includes("exposure");
 }
 
+/** a clip with a pool tag that is open to the viewer, and its duplicates (itself included) */
+export interface TaggedClip {
+  scene: SceneInput;
+  group: SceneInput[];
+}
+
 /**
- * The clips that may be drawn now. A clip must be open to the viewer by the
+ * The clips of a pool (reward or punishment tag) that may be drawn now. A clip must be open to the viewer by the
  * suggestions' own requirements (openClips: levels, triggers, daily series, not
- * the performers' date order); that is never relaxed, an empty pool
- * keeps the voucher. An excluded tag on one duplicate excludes them all.
+ * the performers' date order), unless the pool takes any level. An excluded tag on one
+ * duplicate excludes them all. Loops are never drawn.
  *
- * A reward scene outside the tree has no level to reach, so it is open, except
+ * A scene outside the tree has no level to reach, so it is open, except
  * when a copy of it in the tree isn't, or when one of its tags has broken
  * st.* fields: then its level is unknown, not absent.
  */
-export function rewardPool(input: DrawInput): RewardPool {
-  const { state, now } = input;
+export function taggedClips(
+  input: PoolInput,
+  opts: {
+    tagIds: ReadonlySet<Id>;
+    excludedTagIds?: ReadonlySet<Id>;
+    fits?: (scene: SceneInput) => boolean;
+    /** the tag alone is enough: levels, triggers and series don't matter */
+    anyLevel?: boolean;
+  },
+): { clips: TaggedClip[]; tagged: number; excluded: number } {
   const library = withOutside(input.library, input.outside);
-  const rewardTags = new Set(input.tags.map((t) => t.id));
-  const excludedTags = new Set(input.tags.flatMap((t) => t.excludeTagIds));
   const groups = new Map<string, SceneInput[]>();
   for (const s of library.scenes) {
     const key = duplicateKey(s);
@@ -289,24 +304,40 @@ export function rewardPool(input: DrawInput): RewardPool {
     if (g) g.push(s);
     else groups.set(key, [s]);
   }
-  const open = openClips(input);
+  const open = opts.anyLevel ? undefined : openClips(input);
   const known = new Set(input.library.scenes.map((s) => s.id));
   const broken = new Set(input.library.malformed.flatMap((m) => ("tagId" in m ? [m.tagId] : [])));
-  const recentFrom = now.getTime() - RECENT_DAYS * DAY_MS;
-  const out: RewardPool = { clips: [], tagged: 0, excluded: 0 };
+  const out = { clips: [] as TaggedClip[], tagged: 0, excluded: 0 };
   for (const group of groups.values()) {
-    const tagged = group.filter((s) => s.tagIds.some((t) => rewardTags.has(t)));
+    const tagged = group.filter((s) => s.tagIds.some((t) => opts.tagIds.has(t)));
     if (tagged.length === 0) continue;
     out.tagged++;
-    const allowed = tagged.filter((s) => !isLoop(s, input.policyTags));
-    if (allowed.length === 0 || group.some((s) => s.tagIds.some((t) => excludedTags.has(t)))) {
+    const allowed = tagged.filter((s) => !isLoop(s, input.policyTags) && (opts.fits?.(s) ?? true));
+    if (allowed.length === 0 || group.some((s) => s.tagIds.some((t) => opts.excludedTagIds?.has(t)))) {
       out.excluded++;
+      continue;
+    }
+    if (!open) {
+      out.clips.push({ scene: allowed[0], group });
       continue;
     }
     const inTree = group.filter((s) => known.has(s.id));
     const outsideOpen = inTree.length === 0 || inTree.some((s) => open.has(s.id));
     const scene = allowed.find((s) => (known.has(s.id) ? open.has(s.id) : outsideOpen && !s.tagIds.some((t) => broken.has(t))));
-    if (!scene) continue;
+    if (scene) out.clips.push({ scene, group });
+  }
+  return out;
+}
+
+/** The reward clips that may be drawn now; an empty pool keeps the voucher. */
+export function rewardPool(input: DrawInput): RewardPool {
+  const { state, now } = input;
+  const recentFrom = now.getTime() - RECENT_DAYS * DAY_MS;
+  const pool = taggedClips(input, {
+    tagIds: new Set(input.tags.map((t) => t.id)),
+    excludedTagIds: new Set(input.tags.flatMap((t) => t.excludeTagIds)),
+  });
+  const clips = pool.clips.map(({ scene, group }): PoolClip => {
     let last = Number.NEGATIVE_INFINITY;
     for (const s of group) {
       // the tag knows the last draw even when the scene's own write failed
@@ -314,9 +345,9 @@ export function rewardPool(input: DrawInput): RewardPool {
       const played = Math.max(ms(s.completedAt), ms(s.lastPlayedAt));
       if (played >= recentFrom) last = Math.max(last, played);
     }
-    out.clips.push(Number.isFinite(last) ? { scene, last } : { scene });
-  }
-  return out;
+    return Number.isFinite(last) ? { scene, last } : { scene };
+  });
+  return { ...pool, clips };
 }
 
 /**

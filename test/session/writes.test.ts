@@ -8,7 +8,7 @@ import { SCENE_UPDATE_FIELDS } from "../../src/play/queries.ts";
 import { createSession, step } from "../../src/play/session.ts";
 import { DEFAULT_POLICY } from "../../src/play/types.ts";
 import type { Ledger, SessionState, Streak } from "../../src/play/types.ts";
-import { finishComplete, sessionWriter, storeExposure } from "../../src/session/writes.ts";
+import { finishComplete, punishmentWriter, sessionWriter, storeExposure } from "../../src/session/writes.ts";
 
 function spyClient(): { client: StashClient; calls: string[] } {
   const calls: string[] = [];
@@ -141,4 +141,15 @@ describe("the reward run", () => {
     const bad = await run(true, async () => Promise.reject(new Error("offline")));
     assert.equal(bad.status, "saved");
   });
+});
+
+it("a punishment video stores that it was passed and nothing else", async () => {
+  const passed: string[] = [];
+  const writer = punishmentWriter(async () => void passed.push("pass"));
+  const state = complete();
+  const build = () => buildCommit(state, sc, DEFAULT_POLICY, streak, ledger, "2024-06-01T12:00:00.000Z");
+  assert.equal((await finishComplete({ writer, build, reload: async () => undefined })).status, "saved");
+  await storeExposure(writer, "7", 60);
+  await writer.saveGazeRegions(["1"], {} as never);
+  assert.deepEqual(passed, ["pass"]);
 });

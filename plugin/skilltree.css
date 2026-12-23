@@ -920,3 +920,6 @@
 .skilltree-tagpick.is-hits li { padding: 0; }
 .skilltree-tagpick button { background: none; border: 0; color: inherit; min-height: 32px; min-width: 32px; padding: 0 10px; }
 .skilltree-tagpick button:hover { text-decoration: underline; }
+
+/* the punishment tag while a punishment video is open */
+.skilltree-punish-lock { border-left: 3px solid var(--st-error, #db3737); margin: 0 0 12px; padding: 4px 0 4px 10px; }

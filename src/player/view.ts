@@ -325,7 +325,7 @@ export function phaseView(phase: SessionPhase, policy: WatchPolicy, cause: Pause
         hint: `Attention left the video for more than ${policy.graceSec} s. Playback resumes when you come back.`,
       };
     case "aborted":
-      return { label: "Aborted", tone: "red", hint: "This attempt does not count. Nothing was saved." };
+      return { label: "Aborted", tone: "red", hint: "This attempt is over: no coins and no progress." };
     case "complete":
       return { label: "Counted", tone: "blue", hint: "All rules met. Coins are booked and the tree is updated." };
   }

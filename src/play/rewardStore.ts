@@ -5,21 +5,19 @@
 // Each step reads the tag fresh inside one Web Lock, so two tabs of a browser
 // take turns. Between devices the last draw wins: both write the same
 // st.reward_drawn, so only one voucher is used, and each reads the tag again
-// before the clip plays. (Without a secure context there are no Web Locks;
-// two tabs then behave like two devices.)
+// before the clip plays.
 
 import type { Id, SceneInput } from "../core/types.ts";
 import type { StashClient } from "../stash/client.ts";
-import { tagKind, type CustomFields } from "../stash/fields.ts";
+import { tagKind } from "../stash/fields.ts";
 import { updateTagFields } from "../stash/tags.ts";
 import { parsePolicyTag } from "./policy.ts";
+import { parsePunishTags, type PunishTagInput } from "./punishments.ts";
 import {
   FIND_POLICY_TAGS,
-  FIND_TAG_FIELDS,
   policyTagsVariables,
   SCENE_UPDATE_FIELDS,
   type FindPolicyTagsResult,
-  type FindTagFieldsResult,
 } from "./queries.ts";
 import {
   foldRewards,
@@ -31,29 +29,22 @@ import {
   type RewardStep,
   type RewardTagInput,
 } from "./rewards.ts";
+import { exclusively, readTagFields } from "./tagState.ts";
 import type { PolicyTagInput } from "./types.ts";
 
-/** The policy and reward tags, in one request. */
-export async function loadPlayTags(client: StashClient): Promise<{ policyTags: PolicyTagInput[]; rewardTags: RewardTagInput[] }> {
+/** The policy, reward and punishment tags, in one request. */
+export async function loadPlayTags(
+  client: StashClient,
+): Promise<{ policyTags: PolicyTagInput[]; rewardTags: RewardTagInput[]; punishTags: PunishTagInput[] }> {
   const { tags } = (await client.gql<FindPolicyTagsResult>(FIND_POLICY_TAGS, policyTagsVariables())).findTags;
-  return { policyTags: tags.filter((t) => tagKind(t) === "policy").map(parsePolicyTag), rewardTags: parseRewardTags(tags) };
+  return {
+    policyTags: tags.filter((t) => tagKind(t) === "policy").map(parsePolicyTag),
+    rewardTags: parseRewardTags(tags),
+    punishTags: parsePunishTags(tags),
+  };
 }
 
-interface Locks {
-  request<T>(name: string, run: () => Promise<T>): Promise<T>;
-}
-
-function exclusively<T>(run: () => Promise<T>): Promise<T> {
-  const locks = (globalThis.navigator as { locks?: Locks } | undefined)?.locks;
-  return locks ? locks.request("skilltree-rewards", run) : run();
-}
-
-async function readFields(client: StashClient, tagId: Id): Promise<CustomFields> {
-  const res = await client.gql<FindTagFieldsResult>(FIND_TAG_FIELDS, { ids: [tagId], filter: { per_page: -1 } });
-  const tag = res.findTags.tags.find((t) => t.id === tagId);
-  if (!tag) throw new Error("the reward tag is gone");
-  return tag.custom_fields ?? {};
-}
+const LOCK = "skilltree-rewards";
 
 const earningFields = (s: RewardState) => ({
   ...(s.since !== undefined ? { "st.reward_since": s.since } : {}),
@@ -71,8 +62,8 @@ export async function settleRewards(
   scenes: readonly SceneInput[],
   startAt: string,
 ): Promise<{ state: RewardState; steps: RewardStep[] }> {
-  return exclusively(async () => {
-    const stored = parseRewardState(await readFields(client, tagId));
+  return exclusively(LOCK, async () => {
+    const stored = parseRewardState(await readTagFields(client, tagId));
     const folded = foldRewards(stored.since === undefined ? { ...stored, since: startAt } : stored, scenes);
     if (folded.state.since !== stored.since) {
       await updateTagFields(client, tagId, { set: earningFields(folded.state), remove: [] });
@@ -109,9 +100,9 @@ export async function drawReward(
     pick: (state: RewardState) => SceneInput | undefined;
   },
 ): Promise<DrawResult> {
-  return exclusively(async () => {
+  return exclusively(LOCK, async () => {
     const { scenes, now } = input;
-    const fields = await readFields(client, tagId);
+    const fields = await readTagFields(client, tagId);
     const { state } = foldRewards(parseRewardState(fields), scenes);
     const current = rewardStatus(state, now, input.dayStartHour);
     const lost = current.status === "waiting" && !scenes.some((s) => s.id === current.sceneId);
@@ -151,8 +142,8 @@ export async function startReward(
   now: Date,
   dayStartHour?: number,
 ): Promise<{ status: "open"; until: Date; state: RewardState } | { status: "locked"; state: RewardState }> {
-  return exclusively(async () => {
-    let state = parseRewardState(await readFields(client, tagId));
+  return exclusively(LOCK, async () => {
+    let state = parseRewardState(await readTagFields(client, tagId));
     if (state.sceneId !== sceneId) return { status: "locked", state };
     if (rewardStatus(state, now, dayStartHour).status === "waiting") {
       state = { ...state, startedAt: now.toISOString() };
